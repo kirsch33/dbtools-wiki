@@ -250,6 +250,11 @@ Bindings use INotifyPropertyChanged sources or OneTime for immutable values.
 Raw templates use string keys with explicit fallbacks.
 <code>GmViewXaml</code> exposes embedded bytes for raw-XAML tests and hosted views.
 App Pure reads the GM assembly's fixed logical resources directly.</p>
+<p>Families and Usage source cells reserve space for badges before measuring the label. The badges sit beside the label.
+<code>DataGridTextCell</code> and <code>CutTextToolTip</code> expose the whole label when it is cut.
+The Duplicates and Shared Parameters trees measure their rows within the visible width.
+The Duplicates inspector and the <strong>SP Authoring</strong> list apply <code>RGap8</code> as scroll content padding.
+The padding leaves space between the right border of the content and the vertical scrollbar.</p>
 <p>Mapping target ComboBoxes use <code>GmComboBoxDropDownCommandBehavior</code>. It runs the selection command at Background
 priority when an open drop-down closes with a different logical item. It also runs the command when WPF changes a
 closed combo's selection through keyboard navigation or TextSearch. WPF uses Up and Down to select adjacent items
@@ -276,6 +281,11 @@ including NoopFamilyParameterQuery. Authoring receives a registered parameter-si
 <h2 id="data-and-contracts">Data and contracts</h2>
 <p>The <a href="gm-spec.html#data-and-contracts">architecture specification</a> defines project state, mapping intent, persistence, and execution results.</p>
 <h2 id="workflows">Workflows</h2>
+<h3 id="commit-review-feedback">Commit Review feedback</h3>
+<p><code>CommitReviewApplyOverlayWorkflow</code> reports progress synchronously during inline Revit work.
+Each report updates <code>BusyText</code> on the owner dispatcher and the operation overlay supplied by <code>RunAsync</code>.</p>
+<p><code>NestedFamilyWriter</code> uses <code>ElementDisplayName</code> to include the root family name and ID in applied and skipped messages.
+The name comes from the plan's family edit batch. If the name is missing, the messages use <code>Element (id &lt;id&gt;)</code>.</p>
 <h3 id="apply-and-family-types">Apply and family types</h3>
 <p>A family’s Apply box reflects the checked type rows. Checking the family checks the types that have a valid
 target. Clearing it excludes every type. A mix shows as partly checked. The plan takes replacements from checked
@@ -283,6 +293,8 @@ type intents. An unchecked type keeps its instances, and the source family stays
 <p>Apply exclusions are part of Mapping Intent. The row projections and automatic matching preserve them.
 On close, GM saves explicit exclusions with their target. The saved-mapping store restores rows without a
 target as excluded and reports malformed data without discarding the file.</p>
+<p><code>ReplacementParameterMigration</code> takes source type labels from <code>TypeReplacementOperation</code> and <code>CreateTypeOperation</code>.
+It reports the source type label and ID when the capture has no value for that type and parameter.</p>
 <h3 id="startup-performance">Startup performance</h3>
 <p>Startup logs Information-level elapsed time for five overlay steps.
 Before the overlay, it logs <code>GM startup: &quot;&lt;step&gt;&quot; ended in &lt;ms&gt; ms.</code> for the UI state load, the wait
@@ -301,6 +313,7 @@ the Views panel reads it for the selected row. A views-list double-click calls
 A parameter-example read that GM cancels finishes without a window error.</p>
 <p><code>ViewOpsQuery</code> checks a view-owned element only in the view group of its owner view: the primary view and its
 dependent views. Both the cross-view search of a navigation and the views list of a family use this rule.
+For cross-view navigation to a model element, it checks the open views before it searches the other views in name order.
 <code>QueryElementsByParam</code> walks the views in name order, stops at its cap, and reads the parameters of an element
 once when several views show it. Opening Duplicates reads the shared parameter file in one Revit call.
 It reuses the published family inventory and Usage index while their document revision is current.
@@ -310,25 +323,35 @@ A duplicate scan that refreshes Usage shares one style and material geometry sam
 <p>Shared Parameters authoring builds project state once for all authoring categories. It batches parameter-name reads,
 type samples, and coverage reads, then builds each category's rows in memory. Evidence and group changes rebuild the
 rows under the session operation gate and progress overlay.</p>
+<p>The By Parameter use scan reports the family count through the operation overlay. Cancel stops its token between family visits.</p>
 <p>Project state and Commit Review count placed family instances in one document collector pass. Both include sheet-owned
 instances. Parameter discovery prefers model-owned and visible view-owned instances before the remaining placements.
 Geometry scans discover owner IDs through a quick filter, then visit eligible owners with instances and apply Revit view
 visibility. Type IDs retain collector order and cache per project state. Style and material indexing read the style
-classification and sample IDs in one callback. Geometry stays in 25-instance chunks with separate geometry options. Family-dependent styles are visited once per usage build.
+classification and sample IDs in one callback. Each geometry callback processes up to 100 samples and checks cancellation between them.
+Each family contributes its dependent styles once per build. Styles use the sample view where available.
+Material bodies use view-independent geometry. Styles and material bodies share the geometry read when both use the same options and the same body.
 Each option-building pass owns immutable name profiles and retains numeric-suffix and multiset-bigram scoring.</p>
 <p><code>Features/Usage/FamilyFastIndex/UsageFamilyFastIndexCollector</code> records material and object-style
 evidence without Revit types. It keeps distinct paths, direct and nested usage flags,
 and maximum depth for each positive ID. <code>UsageFamilyFastIndexBuilder</code> reads a placed
-instance through Revit and supplies traversal contexts to the collector.</p>
+instance through Revit and supplies traversal contexts to the collector.
+When a reviewed family read lacks a source object style, planning finds placed samples and builds one style lookup.
+Each Revit call processes up to 100 samples. Review Plan yields between calls so Cancel can take effect.</p>
 <h3 id="row-refresh-and-ui-dispatch">Row refresh and UI dispatch</h3>
 <p><code>App/Sessions/RowRefresh/CrossPaneRowRefresh</code> owns every cross-pane row refresh trigger and its order:
 filter change, Usage page activation, startup, Usage publication, category change, Deep Scan,
 saved-mapping clear, and commit with Continue or Close. Each trigger is a named method that documents its order.
 FilterRefreshWorkflow, PageActivationWorkflow, and StartupRowWorkflow call these methods.</p>
+<p><code>MappingConflictWorkflow</code> hydrates resolved rows under the session's <code>MappingUpdateSuppression</code> lease.
+The lease publishes pending operations after the conflict report reflects the resolved choices.</p>
 <p><code>Domain/ProjectStates/ProjectStateStore</code> owns the family inventory: FamilyIds, the positive SymbolIds,
 FamilyInstanceCounts, and SymbolToFamily. A project-state replacement derives the inventory from the new state.
 A fresh family scan and a category snapshot restore replace it through ReplaceFamilyInventory.
-Name resolution, initialization, Deep Scan, and snapshot storage read the store when they run.</p>
+Name resolution, initialization, Deep Scan, and snapshot storage read the store when they run.
+Pending operation counts use the store's Deep Scan projections to check whether an object-style mapping affects a family.</p>
+<p><code>SharedParametersViewModel.ShowFamily</code> uses <code>ElementNamesCache</code> when the authoring category or row is missing.
+The error names the last known family and falls back to its ID.</p>
 <p>The session operation gate, pending page selection, Duplicates pane rebuilds, Usage publication,
 option rendering, and Family Mapping inline previews dispatch UI work through the GM window's dispatcher,
 which <code>WindowSessionServices</code> provides after the window exists. They do not use the ambient application dispatcher or the default owner registry.</p>
@@ -364,6 +387,11 @@ expected production outcomes are required repository baselines. Missing baseline
 false production results fail with the model path and running year. Fixture teardown and
 transaction-group finalization failures also fail and are aggregated with a primary test
 failure when both occur.</p>
+<p>Shared-parameter repair fixtures create disposable active projects. The end-to-end cases
+create the repair families, bindings, stored values, schedules, and view filters in the project.
+The grouped-label cases load the staged tag and footing families once per fixture and seed
+their project bindings. Revit 2027 also places a tag on a footing for the successful repair
+case. Each case opens the saved fixture project and closes it without saving.</p>
 <p>GM Local tests enter the native callback through <code>RevitHost</code> for work that finishes in the current turn.
 Active-document tests resolve the GM gate, Core transaction services, and GM writers and adapters from a bound App run scope.
 Native failure tests decorate the registered service or inject a Revit transaction failure.

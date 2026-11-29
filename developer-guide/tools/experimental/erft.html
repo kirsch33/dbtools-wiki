@@ -109,8 +109,9 @@ and repeats the manifest dimensions.</p>
 <code>ErftCompositionContractsTests</code> checks the hook registration.
 <code>FindTargetTabs</code> looks for <strong>Structural Columns</strong>, <strong>Structural Framing</strong> and
 <strong>Multi-Select</strong>, with <strong>Multi</strong> and <strong>Multi-Category</strong> as fallbacks.
-<code>EvaluateSelection</code> checks selected elements for structural column or framing
-category, a valid entity, <code>Tag</code> equal to <code>ERFT</code> and a nonblank <code>SystemId</code>.
+<code>ReadSelectedSystemIds</code> uses <code>CollectTaggedSelection</code> to filter IDs by
+structural category and ERFT schema before reading entities. A valid entity must have
+<code>Tag</code> equal to <code>ERFT</code> and a nonblank <code>SystemId</code>.
 <code>ContextualEditCommandType</code> names <code>ErftNewCommand</code>.</p>
 <p><code>ErftWindowInteractionBehavior</code> handles Escape and clicks outside grid rows.
 Model readers live in <code>Features/Operations/</code>. <code>PreviewSceneBuilder</code> prepares
@@ -119,10 +120,18 @@ the preview scene, and <code>PreviewProjector</code> converts it for the shared 
 <ul>
 <li><code>AddErft</code> scopes <code>AdjustmentPlanStore</code> per run (<code>ServiceCollectionExtensionsTests</code>).</li>
 <li><code>SourceSelectionCollector.IsValidSourceSelection</code> admits beams alone when
-one connects to a model column. <code>SourceSelectionValidator</code> checks copies
-of the beams (<code>SourceSelectionValidatorTests</code>).
+one connects to a model column. It collects columns with bounding boxes
+near the beam ends in plan. <code>SourceSelectionValidator</code> checks the exact
+connection in three dimensions on copies of the beams.
 <code>PlanPreparationBuilder.CompletePreparation</code> builds the graph from selected
 members.</li>
+<li><code>ColumnReader</code> and <code>BeamReader</code> require writable offsets with storage type
+<code>Double</code> for selected and restored members. <code>PlanPreparationBuilder</code> returns
+the member and the reason as a selection diagnostic if an offset is invalid.
+<code>FramingAdjustmentWorkflow</code> passes the reason and recovery step to the
+command's refusal banner.
+<code>AdjustmentWriter</code> checks the offsets again before it writes them.
+A pinned beam with writable numeric offsets passes this check.</li>
 <li>For a resolved top level, <code>ColumnReader</code> adds the top offset to the level's
 <code>ProjectElevation</code>.
 This uses the datum of the location line read by <code>BeamReader</code>.
@@ -165,7 +174,8 @@ is pending (<code>AdjustmentPlanExecutorTests</code>).</li>
 </ul>
 <h2 id="flow">FLOW</h2>
 <p><code>FramingAdjustmentWorkflow</code> calls <code>PlanPreparationBuilder.Prepare</code> for launch
-and <code>PrepareFromStoredPlan</code> for edit. See <code>EditReconstructionBuilder.TryCreatePlan</code>
+and <code>PrepareFromStoredPlan</code> for edit. For edit, it loads the saved plan before
+opening the transaction group. See <code>EditReconstructionBuilder.TryCreatePlan</code>
 for stored member resolution.</p>
 <p><code>FramingAdjustmentWorkflow.RunSession</code> starts the <code>Extreme Roof Framing Tool</code>
 transaction group before preparation. On success it assimilates the group
@@ -200,7 +210,7 @@ with <code>SystemRepository/DuplicateSystemRecords</code>.</p>
 <p><code>AdjustmentWriter.TagElement</code> sets <code>Tag</code>, <code>SystemId</code>, <code>MemberRole</code>,
 <code>OriginalOffset</code> and <code>Timestamp</code>. <code>StoredPlanMapperTests</code> checks the JSON
 shape and inclusion of every plan row.</p>
-<p><code>AdjustmentWriter.ValidateSchema</code>, <code>SystemPlanRepository.ValidateSystemSchema</code>
+<p><code>StorageSchema.GetOrCreateElementSchema</code>, <code>SystemPlanRepository.ValidateSystemSchema</code>
 and <code>StorageSchema.IsElementSchemaCompatible</code> compare schema names and required
 simple <code>string</code> fields. <code>StorageSchemaFieldValidatorTests</code> checks field
 names, types and containers. <code>EvaluateSelection</code> catches schema identity
@@ -220,23 +230,28 @@ tooltip. An underside miss can report the plan distance. A failed follower
 names the followed end and its support when available.</p>
 <p>For <strong>Apply</strong> alerts, see <code>WindowSession.ShowNoPlanToApply</code>, <code>ShowApplyFailure</code>
 and <code>ShowApplySuccess</code>. See <code>SourceSelectionPicker.ShowConcreteFilterToast</code>
-for the concrete-filter message and <code>WindowSession.ShowSelectionDiagnostic</code>
-for selection messages.</p>
-<p><code>ErftNewCommand.RunAsync</code> defines <code>New/RunFailed</code>.
-<code>ErftContextualRibbonInjector.RunEditFlow</code> defines <code>Edit/RunFailed</code>.
+for the concrete-filter message. <code>SelectionDiagnostic.Describe</code> formats
+selection messages.</p>
+<p><code>FramingAdjustmentWorkflow</code> sends terminal preparation and stored-plan
+refusals to the command boundary. Each refusal produces one warning with
+the underlying reason. <code>OffsetParameter</code> includes the element display name
+in offset refusals.
 <code>FramingAdjustmentFailure.Tag</code> formats codes as <code>[SpecFail/&lt;code&gt;]</code>.</p>
 <h2 id="tests">TESTS</h2>
 <pre><code class="lang-bash">dotnet test testing/Daemon/Pure/ERFT.Pure.Entry.csproj
 DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/ERFT.Hosted.Entry.csproj
 </code></pre>
 <p><code>ErftRevitTestBase</code> resolves <code>&lt;year&gt;/dbtools_test_model.rvt</code>.
+<code>OffsetParameterTests</code> checks the missing, read-only and nonnumeric
+offset cases through the same classifier that preparation and Apply use.
 <code>TargetGeometryReaderTests</code> checks a footprint roof's base-level label,
 projection to a steep roof's underside, and floor geometry cut by a joined
 column. It checks that a translated link's floor underside projects in host
 coordinates.
 <code>FramingAdjustmentEndToEndTests</code> runs New, Apply, and Edit in an inline
 scope. It checks one Apply transaction and reconstruction from the saved
-plan. After a failed Apply, it checks that the column offset and tag are
+plan. It checks that Apply reports the ID of a beam deleted after plan
+construction. After a failed Apply, it checks that the column offset and tag are
 unchanged and the attempted plan is absent. It also checks removal of
 retired entities and empty <code>DataStorage</code> records in a rollback-only group.
 <code>TargetSelectionPickerTests</code> checks the fallback to host selection after a

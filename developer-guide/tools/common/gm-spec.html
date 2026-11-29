@@ -333,6 +333,8 @@ Commit Review planning fails an applied style mapping with a nonpositive source 
 <code>MappingRowIntentProjection.ApplyTo</code> assigns <code>ApplySelection</code> after it sets the target and origin.
 When the row refuses inclusion, <code>ApplyTo</code> writes the resulting selection back to the intent store.
 Only intents that can produce planned operations count as pending operations. An included type with a valid target or create name counts when its source resolves to an owner family. A family intent supplies the target family and type-parameter write policy.
+<code>AffectedFamilyResolver</code> supplies the family usage and Deep Scan evidence for top-level object-style mappings.
+The pending count and the planner require at least one affected family.
 Signal-driven usage-linked family refreshes hold <code>MappingUpdateSuppression</code> while they project rows and refresh Apply indicators.
 FamilyMappingIntentRefreshRequested also reapplies accepted family intents to loaded type rows under suppression.
 Conflict/Rows owns row conflict matching. Detection consumes an immutable MappingSelectionSnapshot.
@@ -357,7 +359,12 @@ Family Mapping and Shared Parameters publish choices only from complete discover
 Their factories and consumers require IFamilyParameterQuery and ISharedParameterQuery.
 Shared Parameters also requires IAuthoringCategoryQuery.
 Duplicate parameter scoring requires complete discovery on both sides.
-Instance/Type suffixes are display labels. Parameter mappings retain scope and require equal source/target scope.</p>
+Instance/Type suffixes are display labels. Parameter mappings retain scope and require equal source/target scope.
+<code>ParameterMappingReview</code> checks the source storage type and target write access for each planned parameter copy.
+It reads project types and relevant placements; it opens no family document for this check. When the project
+gives no storage type or write access for the target, such as an instance parameter of an unplaced type, the plan
+stays eligible and Apply checks the live parameter. Saved mappings use the same check. A <code>MapParameterOperation</code>
+refusal appears in <strong>Problems</strong> and disables <strong>Apply</strong>. Apply checks the live parameters again.</p>
 <h4 id="element-identities">Element identities</h4>
 <p>Revit family, type, instance, material, style, view, and category IDs use long.
 Revit boundaries use ElementIdConverter.ToLong and FromLong.
@@ -594,9 +601,11 @@ project SharedParameterElements by name and adds family hints for each conflicti
 SharedParameterFamilyMigration computes placed elements by family once for that batch. It opens no family. The conflicts drive GuidWarnings in the SP Authoring pane and the
 <code>Two GUIDs in this project</code> status in By parameter.</p>
 <p>IParameterUseQuery (Revit/ParameterUse/ParameterUseQuery) wraps Core SharedParameterUseScan.Find through
-GmSessionDocumentGate. It resolves the company ExternalDefinition from the open shared parameter file and passes the
-instance categories that project bindings of the name hold. ParameterUseQueryCache keeps reports per query key and
-project-state version. SharedParameterAuthoringService writes and CommitReviewFinalizer (Keep) clear it, and a clear
+GmSessionDocumentGate. ParameterUseQueryCache matches the definition name and GUID, scan depth, document change stamp,
+project-state version, and the shared parameter file's path, modification time and size. A hit returns before Revit
+opens the file or reads the instance binding categories. On a miss, ParameterUseQuery resolves the company
+ExternalDefinition and passes the instance categories that project bindings of the name hold. SharedParameterAuthoringService
+writes and CommitReviewFinalizer (Keep) clear the cache, and a clear
 makes ParameterUseViewModel reload its group. By parameter reads project-only reports for browsing. In repair mode
 <strong>Scan Families</strong> and <strong>Scan Again</strong> run the repair scan under a cancelable overlay. For a family-only repair,
 <code>SharedParameterUseScan</code> opens editable families whose types or sampled placement show an old GUID. It also opens
@@ -608,10 +617,11 @@ A placed family can hide an old GUID inside a nested family even when its own ty
 That use can first appear on <strong>Scan Again</strong> after the repair moves the listed family uses. The binding move removes
 the old definition, so its scan opens every editable loadable family. Project bindings, values, schedules and filters
 are checked across the project.</p>
-<p>The command removes the selected definition's cached reports
-(ParameterUseQueryCache.Remove, no clear event) and scans again; the item keeps its earlier report until the new one
-arrives, and a cancel is not an error. LatestRepairScanReports feeds HandFix and WrongGuid to the category trim and the
-GUID warning text.</p>
+<p>The command removes the selected definition's cached reports (ParameterUseQueryCache.Remove, no clear event) and scans
+again. The query passes the operation token and a synchronous progress callback to <code>SharedParameterUseScan.FindWithProgress</code>. GM
+updates the overlay after each family document closes. It checks the overlay's Cancel request before opening another
+family. Cancel discards the unfinished report and displays an information banner. The item keeps its earlier report
+and checked rows. LatestRepairScanReports feeds HandFix and WrongGuid to the category trim and the GUID warning text.</p>
 <p>Family-table ticks write SharedParameterMappingIntentSnapshot entries through MappingIntentStore, one per family type,
 with the same keys that By family writes. Both views therefore share one intent store and one plan. The table omits a
 family whose complete discovery already has the definition name. ParameterUseSuggestionProjector scores Map From
@@ -740,7 +750,7 @@ The refresh workflow consumes ISessionOperationGate for busy state.</p>
 Returned outcomes rebuild the applied Shared Parameters tree.
 A successful continuation rescans Duplicates immediately when that page is active.</p>
 <h4 id="inline-previews">Inline previews</h4>
-<p>UsagePreviewScale maps Revit lengths to DIP for a view at 1/8&quot; = 1'-0&quot;: 192 DIP per paper inch for lines, 96 for fill patterns.
+<p>RevitPreviewScale maps Revit lengths to DIP for a view at 1/8&quot; = 1'-0&quot;: 192 DIP per paper inch for lines, 96 for fill patterns.
 Pen widths are the line weights of a Revit project that starts from no template (Imperial).
 The Revit API cannot read the Line Weights table of a project.
 GraphicsStyleCatalog returns line patterns in paper inches: even indexes are dashes, 0 is a dot, odd indexes are spaces.
@@ -750,8 +760,8 @@ With UseRenderAppearanceForShading, the shading color and transparency come from
 UsagePreviewBrushes starts the first dash of each grid at the grid origin, so grids that share an origin meet as in Revit.
 A hatch tile holds the lines that a grid shift takes to repeat, up to 32, with square dash ends; a longer shift uses a skew.
 A material pattern ID that names no FillPatternElement fails the read.
-GmStylePreviewStroke draws whole device pixels, at least one wide, with square dash ends.
-Its dash lengths are DIP, not multiples of the line width. UsagePreviewScale draws a line pattern dot 1.5 points long, as Revit does.
+RevitLinePreviewStroke draws whole device pixels, at least one wide, with flat dash ends.
+It takes absolute dash lengths in DIP. RevitPreviewScale draws a line pattern dot 1.5 points long, as Revit does.
 UsagePreviewBrushes draws a material swatch centered in its element: the surface on the left half, the cut on the right half.
 UsagePreviewService reads every uncached ID of one kind in one catalog call, and a request waits for a running read of the same ID.
 A request reads again when the request that started a read canceled it; any other cancellation of a read propagates.
@@ -1002,8 +1012,9 @@ and its ownership of original instances. Style availability depends on the famil
 <p>Verification runs only after an attempt in which no operation failed. It names each remaining source and each
 mismatched operation result by the plan's display labels, not by element ID.
 It reads symbol counts only for type, create-type and host operations, and style and material Usage only for material
-and object-style operations. It reads line-style Usage after every clean attempt, because that snapshot is the one
-CommitReviewLineStyleLifecycle hands to the post-commit Usage refresh.
+and object-style operations. A project-wide material or object-style operation adds a bounded project sample.
+Line-style replacements verify counts from the line-style snapshot. <code>CommitReviewLineStyleLifecycle</code> supplies a
+successful snapshot to the Usage refresh when one exists. The Usage refresh owns any remaining line-style read.
 Commit Review checks operation identity and successful operation results for all
 replacement kinds, including runtime replacements created by Create Type.
 Symbol and line-style counts can be checked against incoming populations.
@@ -1143,6 +1154,7 @@ graphics-style lookup. The matchers group each kind separately.
 <code>DuplicateDetectionEngineTests.DetectAsync_QueuesEachNameChunkAndBatchesPreviewsByCallback</code> checks the name and preview callbacks.
 Core's queued-turn policy determines which other waiting calls share a callback.</p>
 <h2 id="contracts">Contracts</h2>
+<h3 id="product-rules">Product rules</h3>
 <table>
 <thead>
 <tr>
@@ -1152,15 +1164,19 @@ Core's queued-turn policy determines which other waiting calls share a callback.
 </thead>
 <tbody>
 <tr>
+<td>GM shows <code>Initializing Global Mapper...</code> before the first project read. The shared-parameter group, shared-parameter category, and family category reads share one Revit turn.</td>
+<td><code>InitializationWorkflowTests.RunStartupAsync_ShowsInitializationProgressBeforeQueuingAllThreeReadsForOneRevitTurn</code></td>
+</tr>
+<tr>
 <td>GM opens on Families with only Generic Annotations checked and restores sort, threshold, and the three filter preferences.</td>
 <td><code>GmSessionJourneyTests.Startup_OpensFamiliesWithOnlyGenericAnnotationsAndRestoresMatchingPreferences</code></td>
 </tr>
 <tr>
 <td>Generic Annotations stays available. Other curated categories appear when they contain loadable families.</td>
-<td><code>FamilyCategoryFilterPolicyTests.GetAvailableCategories_KeepsGenericAnnotationsAndHidesOtherCategoriesWithoutFamilies</code></td>
+<td><code>CuratedCategoryQueryTests.Query_ReturnsGenericAnnotationsAndOtherCuratedCategoriesWithLoadableFamilies</code></td>
 </tr>
 <tr>
-<td>The Families checkboxes filter the loaded inventory in memory.</td>
+<td>The Families checkboxes select multiple categories and filter the loaded inventory in memory.</td>
 <td><code>GmSessionJourneyTests.ChangeFamilyCategory_FiltersTheLoadedInventoryWithoutAnotherRevitRead</code></td>
 </tr>
 <tr>
@@ -1172,8 +1188,24 @@ Core's queued-turn policy determines which other waiting calls share a callback.
 <td><code>GmSessionJourneyTests.ScanFamilies_OffersOnlySameCategoryFamilyTargets</code></td>
 </tr>
 <tr>
+<td>Families disables incompatible type targets and displays the placement reason.</td>
+<td><code>FamilyMappingSelectionWorkflowTests.TypeTargetOptions_DisableIncompatiblePlacementWithReason</code></td>
+</tr>
+<tr>
+<td>Review Plan refuses a curve-based to point-based type replacement.</td>
+<td><code>PlanSelectionResolverTests.ResolveSelections_RejectsCurveBasedToPointBasedTypeReplacement</code></td>
+</tr>
+<tr>
 <td>A zero-instance family stays mappable and supports <strong>Purge</strong> when Revit reports it unused.</td>
-<td><code>GmSessionJourneyTests.ZeroInstanceFamily_RemainsMappableAndCanBeSelectedForPurge</code> and <code>FamilyPurgePlanBuilderTests.BuildOperations_RefusesFamilyRevitDoesNotReportAsUnused</code></td>
+<td><code>GmSessionJourneyTests.ZeroInstanceFamily_RemainsMappableAndCanBeSelectedForPurge</code></td>
+</tr>
+<tr>
+<td>Review Plan refuses to purge a family unless Revit reports it unused.</td>
+<td><code>FamilyPurgePlanBuilderTests.BuildOperations_RefusesFamilyRevitDoesNotReportAsUnused</code></td>
+</tr>
+<tr>
+<td>Rolling back <strong>Purge</strong> restores both the family and its dependent elements.</td>
+<td><code>FamilyPurgeWriterTests.CommitReview_PurgesRevitUnusedFamilyAndRollbackRestoresItsCascade</code></td>
 </tr>
 <tr>
 <td>GM omits in-place families.</td>
@@ -1184,20 +1216,84 @@ Core's queued-turn policy determines which other waiting calls share a callback.
 <td><code>FamilyScannerFamiliesTests.FamilyQueries_CountFamilyPlacedOnlyOnSheet</code></td>
 </tr>
 <tr>
-<td>Browsing the workspace and choosing mapping targets leaves family documents closed.</td>
-<td><code>GmSessionJourneyTests.NavigateBetweenUsageAndFamilies_PublishesRowsAndKeepsTheSelectedMaterialTarget</code></td>
+<td>Browsing Usage and Families and choosing a mapping target leaves family documents closed.</td>
+<td><code>GmSessionJourneyTests.BrowseUsageAndFamilies_KeepsTheSelectedMaterialTargetAndLeavesFamilyDocumentsClosed</code></td>
 </tr>
 <tr>
 <td>Expanding a placed family batches its project reads in one callback and leaves family documents closed.</td>
 <td><code>GmSessionJourneyTests.ExpandPlacedFamily_ReadsFastUsageOnceAndKeepsFamilyDocumentsClosed</code></td>
 </tr>
 <tr>
-<td>An unplaced family's details require Deep Scan evidence. Expansion alone starts no Deep Scan.</td>
+<td>A family row expands and saves its expanded state after its usage, previews, and instance examples are ready. A failed or canceled read preserves the previous expansion.</td>
+<td><code>GmSessionJourneyTests.ExpandPlacedFamily_ExpandsOnlyAfterUsageAndParameterExamplesAreReady</code> and <code>GmSessionJourneyTests.ExpandPlacedFamily_FailedOrCanceledExampleReadPreservesThePreviousExpansion</code></td>
+</tr>
+<tr>
+<td>An unscanned family with no instances offers <strong>Scan Family</strong>. Expansion requires Deep Scan evidence.</td>
 <td><code>GmSessionJourneyTests.ExpandUnplacedFamily_LeavesDetailsGatedUntilAnExplicitDeepScan</code></td>
+</tr>
+<tr>
+<td><strong>Deep Scan Unscanned</strong> scans unscanned families with zero instances across the loaded project, including categories hidden in Families.</td>
+<td><code>GmSessionJourneyTests.DeepScanUnscanned_ScansOnlyUnscannedFamiliesWithNoInstancesAcrossCategories</code></td>
+</tr>
+<tr>
+<td>Deep Scan adds families to the Usage lists without increasing style or material quantities.</td>
+<td><code>UsageMatchingTests.DeepScan_AddsFamiliesToUsageListsWithoutIncreasingPlacedQuantities</code></td>
+</tr>
+<tr>
+<td>Deep Scan discards cache snapshots that omit family-document parameter discovery.</td>
+<td><code>DeepScanCacheStoreTests.Load_RequiresResultsThatIncludeFamilyDocumentParameters</code></td>
+</tr>
+<tr>
+<td><strong>Refresh Cache</strong> rebuilds browsing data and retains saved mapping choices.</td>
+<td><code>RefreshCacheWorkflowTests.RefreshCache_UpdatesBrowsingDataAndKeepsSavedMappingChoices</code></td>
+</tr>
+<tr>
+<td>Parameter discovery combines eligible names from the sampled placements of each type.</td>
+<td><code>FamilyScannerParameterNamesTests.ParameterDiscovery_unions_eligible_names_from_different_placements</code></td>
+</tr>
+<tr>
+<td>The <strong>Views</strong> panel reads the selected family's views when visible and reuses the list until a refresh.</td>
+<td><code>FamilyMappingViewModelInteractionTests.FamilySelection_ReadsTheViewsListOnlyWhileTheViewsPanelShowsAndOncePerFamily</code></td>
+</tr>
+<tr>
+<td>Families navigates from the <strong>Views</strong> panel. Opening a view selects its sample element in one Revit turn.</td>
+<td><code>GmQueuedTurnScenarioTests.ViewsCommand_SelectsTheSampleInOneLaterRevitTurn</code></td>
+</tr>
+<tr>
+<td>The <strong>Threshold</strong> filters Duplicates candidates.</td>
+<td><code>DuplicateGroupRowsBuilderTests.Build_MaterialCandidates_ProjectsThresholdedPairsInSimilarityOrder</code></td>
+</tr>
+<tr>
+<td>In Usage, the <strong>Threshold</strong> controls automatic target selection in Similarity mode.</td>
+<td><code>UsageViewModelWorkflowTests.MaterialOptionWorkflow_AppliesAlphabeticalChoiceAndSimilarityThreshold</code></td>
+</tr>
+<tr>
+<td><strong>Apply</strong> controls mapping inclusion. Clearing it retains the Usage target across changes to the threshold.</td>
+<td><code>UsageViewModelWorkflowTests.UsageRebuild_KeepsAnExplicitlyUncheckedTarget</code></td>
 </tr>
 <tr>
 <td>Accepting a family duplicate updates Families and adds type replacements to Review Plan.</td>
 <td><code>GmSessionJourneyTests.AcceptFamilyDuplicate_UpdatesTheFamiliesRowAndPlansTheTypeReplacement</code></td>
+</tr>
+<tr>
+<td>Duplicate acceptance prefers matching type names, then the best match at the threshold, and honors <strong>Edit Type Mapping</strong>.</td>
+<td><code>DuplicateRowChangeWorkflowTests.HandleRowPropertyChanged_AcceptedFamilyMapsSameNameAndBestMatchesAboveThresholdAndHonorsTypeMappingEdit</code></td>
+</tr>
+<tr>
+<td>The family <strong>Apply</strong> box toggles the child types and shows a mixed state when only some types are checked.</td>
+<td><code>TypeMappingRowBuilderTests.FamilyApply_TogglesAllChildTypesAndShowsMixedWhenOneIsUnchecked</code></td>
+</tr>
+<tr>
+<td>Suggested nested object style and material targets leave <strong>Apply</strong> off.</td>
+<td><code>NestedUsageRowBuilderTests.AutoSelectedTargets_LeaveNestedObjectStyleAndMaterialApplyOff</code></td>
+</tr>
+<tr>
+<td>A manually checked nested object style stages a mapping for its family and displays no Usage link badge.</td>
+<td><code>NestedUsageRowBuilderTests.ManualNestedObjectStyleApply_RecordsOnlyAFamilyMappingWithoutALinkBadge</code></td>
+</tr>
+<tr>
+<td>A Materials mapping sets linked family targets, <strong>Apply</strong>, and the MAT badge. Editing a nested target or <strong>Apply</strong> removes its link.</td>
+<td><code>GmSessionJourneyTests.MaterialsApply_LinksTheFamilyTargetAndApplyUntilTheNestedRowIsEdited</code></td>
 </tr>
 <tr>
 <td>A nested material Apply is independent of the parent type Apply.</td>
@@ -1205,43 +1301,178 @@ Core's queued-turn policy determines which other waiting calls share a callback.
 </tr>
 <tr>
 <td>Review Plan reads each root family affected by a style, material, or shared-parameter embed once.</td>
-<td><code>GmSessionJourneyTests.NestedMaterialApply_StaysIndependentOfParentAndReviewReadsEachFamilyOnce</code> and <code>CommitReviewPlanningWorkflowTests.ReviewPlan_reuses_the_family_read_until_Revit_reloads_it</code></td>
+<td><code>CommitReviewOperationBuilderTests.ReviewPlan_ReadsEachAffectedFamilyOnceForStyleMaterialAndParameterEmbeds</code></td>
 </tr>
 <tr>
 <td>Review Plan uses the family read to confirm usage evidence and choose which parts of the family to edit.</td>
 <td><code>CommitReviewOperationBuilderTests.ReviewPlan_reads_only_the_selected_family_and_uses_its_material_evidence</code></td>
 </tr>
 <tr>
+<td>Revit family reload invalidates the family's cached read for Review Plan.</td>
+<td><code>FamilyReviewReaderTests.ReadAsync_ReusesFamilyDataUntilRevitReloadsTheFamily</code></td>
+</tr>
+<tr>
 <td>If the project sample is truncated, Apply verification uses family coverage from Review Plan and checks current project references.</td>
 <td><code>CommitReviewPlanVerifierTests.VerifyAfterApplyAsync_UsesReviewReadCoverageForTruncatedPlanningSample</code></td>
 </tr>
 <tr>
-<td>Visiting Usage again retains mapping intent and reuses the loaded index.</td>
-<td><code>GmSessionJourneyTests.NavigateBetweenUsageAndFamilies_PublishesRowsAndKeepsTheSelectedMaterialTarget</code></td>
+<td>By family hides unselected categories with no work. <strong>Show All Categories</strong> makes those categories available.</td>
+<td><code>SharedParametersViewModelInteractionTests.ByFamily_HidesCategoriesWithoutWorkUntilShowAllOrNavigationRevealsThem</code></td>
 </tr>
 <tr>
-<td>A checked shared-parameter repair appears in pending changes and in Review Plan. The operation details list the label uses in the selected families.</td>
+<td>By parameter copies available <strong>Map From</strong> values and names any missing source.</td>
+<td><code>SharedParameterBulkMapFromTests.ByParameter_MapsAvailableValuesAndReportsTheMissingSourceWithoutChangingGroups</code></td>
+</tr>
+<tr>
+<td>By parameter leaves family documents closed until <strong>Scan Families</strong>.</td>
+<td><code>ParameterUseViewModelTests.Selecting_a_definition_leaves_family_documents_closed_until_scan_families</code></td>
+</tr>
+<tr>
+<td>A family-only repair scan can defer a hidden nested use until <strong>Scan Again</strong> after the listed uses move.</td>
+<td><code>SharedParameterUseScanTests.Family_only_repair_keeps_a_hidden_nested_use_for_the_next_scan</code></td>
+</tr>
+<tr>
+<td>A repair scan for a movable project binding inspects every editable loadable family.</td>
+<td><code>SharedParameterUseScanTests.Full_scan_reports_a_nested_family_use</code></td>
+</tr>
+<tr>
+<td>A scoped repair scan reports that a nested use can first appear on <strong>Scan Again</strong>.</td>
+<td><code>ParameterUseViewModelTests.Repair_hint_shows_the_nested_use_notice_only_after_a_scoped_scan</code></td>
+</tr>
+<tr>
+<td>A project binding repair moves the old GUID's family and project uses, and a failed repair restores them.</td>
+<td><code>SharedParameterRepairEndToEndTests.CommitReviewRepair_MovesEveryUseAndRollsBackAfterEachInjectedFailure</code></td>
+</tr>
+<tr>
+<td>One Apply can move multiple independent shared parameters.</td>
+<td><code>SharedParameterRepairEndToEndTests.CommitReviewRepair_AppliesIndependentRepairsInTheSameApply</code></td>
+</tr>
+<tr>
+<td>Review Plan refuses overlapping shared parameter repairs and names their shared input.</td>
+<td><code>CommitReviewPlanBuilderTests.BuildPlanAsync_RefusesOverlappingRepairsAndNamesTheSharedInput</code></td>
+</tr>
+<tr>
+<td>Review Plan requires shared parameter repairs to run separately from other mapping operations.</td>
+<td><code>CommitReviewPlanBuilderTests.BuildPlanAsync_EmptyPlanFromARepairWithOtherOperations_GivesTheRepairIssueAsItsOneBanner</code></td>
+</tr>
+<tr>
+<td>A checked shared-parameter repair enters pending changes and Review Plan. Its details list label uses from the checked families.</td>
 <td><code>GmSessionJourneyTests.TickSharedParameterRepair_EnablesReviewPlanAndPlansTheSameRepair</code></td>
 </tr>
 <tr>
-<td>In Revit 2027, eligible label repair ungroups the detail group and moves its label while retaining its members.</td>
+<td>In Revit 2027, <strong>Ungroup and repair</strong> moves eligible labels to the company GUID and preserves their formatting and group member locations.</td>
 <td><code>SharedParameterRepairLabelTests.CommitReviewRepair_ungroups_and_moves_the_UI_made_grouped_foundation_tag_and_keeps_its_members_in_place</code></td>
+</tr>
+<tr>
+<td>In Revit 2026, repair refuses to move a valued parameter when its label use cannot be read.</td>
+<td><code>SharedParameterRepairGroupedLabelTests.CommitReviewRepair_blocks_grouped_labels_with_two_old_bindings_on_2027_and_values_with_unread_labels_on_2026</code></td>
+</tr>
+<tr>
+<td>By family keeps <strong>Embed in Family</strong> on for a Formula and displays the reason.</td>
+<td><code>AuthoringEventBinderTests.AttachHandlers_FormulaRow_RefusesEmbedOffAndShowsTheReason</code></td>
+</tr>
+<tr>
+<td>By parameter keeps <strong>Embed in Family</strong> on while an applied type uses a Formula.</td>
+<td><code>ParameterUseViewModelTests.By_parameter_refuses_embed_off_if_any_applied_type_uses_formula</code></td>
+</tr>
+<tr>
+<td>Line Styles changes grouped curves only when their group type has one placement.</td>
+<td><code>StyleReplacementWriterTests.LineStyles_RestyleGroupMembersOnlyWhenTheirGroupTypeHasOnePlacement</code></td>
+</tr>
+<tr>
+<td>Object Styles changes members of groups with one placement and warns when it skips members of repeated groups.</td>
+<td><code>FamilyBatchExecutorExecutionTests.ObjectStyles_RestyleSinglePlacementGroupsAndWarnForRepeatedGroups</code></td>
+</tr>
+<tr>
+<td>Family material replacement copies the project target's shading color and transparency into the family.</td>
+<td><code>FamilySharedMaterialProjectionTests.RestoreProjectValues_CreatesOrUpdatesFamilyMaterialsWithProjectColorAndTransparency</code></td>
+</tr>
+<tr>
+<td>An empty plan leaves Commit Review closed.</td>
+<td><code>CommitReviewSessionTests.ShowAsync_APlanWithNoOperation_OpensNoReviewWindow</code></td>
+</tr>
+<tr>
+<td>Review Plan shows the reason for a rejected mapping in one GM banner when the plan is empty.</td>
+<td><code>CommitReviewPlanBuilderTests.BuildPlanAsync_EmptyPlanFromARejectedMapping_GivesTheRejectionAsItsOneBanner</code></td>
+</tr>
+<tr>
+<td>Opening Commit Review hides any pending planning overlay.</td>
+<td><code>ToolWindowRegistryTests.ModalShown100MillisecondsAfterOverlayRun_HidesPendingOwnerOverlay</code></td>
 </tr>
 <tr>
 <td>Commit Review disables hit testing on the GM workspace while the dialog is open and restores it on close.</td>
 <td><code>CommitReviewWindowPresenterTests.ShowAsync_DisablesWorkspaceInputOnlyWhileTheReviewIsOpen</code></td>
 </tr>
 <tr>
-<td>A kept apply assimilates one transaction group named <code>Global Mapper: Apply</code>. Roll Back leaves no Undo entry.</td>
-<td><code>CommitReviewApplyTransactionGroupTests.ApplyAsync_TypeReplacement_ReplacesTheInstancesInsideOneAssimilatedGroupCall</code> and <code>RollbackAsync_RestoresTheOriginalTypesWithoutKeepingAnUndoEntry</code></td>
+<td>Commit Review routes its banners to the review while it is open and to GM after it closes.</td>
+<td><code>GmCommitReviewWindowViewModelTests.Banners_ShowOnTheReviewWindowWhileItIsOpenAndOnGmWhenItIsNot</code></td>
+</tr>
+<tr>
+<td>A failed operation supplies the Apply failure reason and stops verification.</td>
+<td><code>CommitReviewApplyWorkflowTests.ApplyAsync_WhenAnOperationFails_TheFailureIsTheReasonAndVerificationDoesNotRun</code></td>
+</tr>
+<tr>
+<td>Apply records the native refusal when Revit rejects a type replacement.</td>
+<td><code>CommitReviewApplyTransactionGroupTests.Apply_ShowsRevitRefusalTextWhenATypeIsInvalidForThePlacedInstance</code></td>
+</tr>
+<tr>
+<td>For a Revit refusal, the Apply banner and <strong>Problems</strong> name the mapping and include the Revit reason.</td>
+<td><code>GmCommitReviewWindowViewModelTests.Apply_WhenRevitRejectsAMapping_TheBannerAndProblemNameTheMappingWithRevitsText</code></td>
+</tr>
+<tr>
+<td>A kept Apply assimilates one session transaction group.</td>
+<td><code>CommitReviewApplyTransactionGroupTests.ApplyAsync_TypeReplacement_ReplacesTheInstancesInsideOneAssimilatedGroupCall</code></td>
+</tr>
+<tr>
+<td><strong>Roll back</strong> restores the model without keeping an Undo entry.</td>
+<td><code>CommitReviewApplyTransactionGroupTests.RollbackAsync_RestoresTheOriginalTypesWithoutKeepingAnUndoEntry</code></td>
+</tr>
+<tr>
+<td>Cancel during Apply rolls back that attempt.</td>
+<td><code>CommitReviewApplyWorkflowTests.RunAsync_WhenOverlayTokenCancels_CancelsApplyWorkAndRollsBack</code></td>
+</tr>
+<tr>
+<td>Forced close restores the owner and rolls back the session group.</td>
+<td><code>CommitReviewWindowPresenterTests.ShowAsync_ForcedRetirementRestoresOwnersAndLeavesRollbackToTheModalCallback</code></td>
+</tr>
+<tr>
+<td>Closing Commit Review after an attempt that kept nothing rolls back without prompting.</td>
+<td><code>GmCommitReviewWindowViewModelTests.WindowX_AfterAnAttemptThatKeptNothing_ClosesWithoutAskingToRollBack</code></td>
+</tr>
+<tr>
+<td>Saved and pending mappings follow a reloaded family's identity without duplicate entries.</td>
+<td><code>SavedMappingRestoreWorkflowTests.ReloadedFamilyIdentityPreservesSavedAndPendingSelectionsWithoutDuplicateKeys</code></td>
+</tr>
+<tr>
+<td>The inline preview follows a target change made during an outstanding read.</td>
+<td><code>NestedUsageInlinePreviewCoordinatorTests.TargetChangedDuringTheRead_KeepsTheNewTargetPreviewWhenTheOldReadFinishes</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="other-contracts">Other contracts</h3>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Review Plan checks parameter mappings from project types and placements and opens no destination family; known read-only or storage-incompatible targets are refused, and an unplaced target is left to Apply's live check.</td>
+<td><code>ParameterMappingReviewTests.SavedMappingUsesCurrentParameterAccessBeforeApply</code> and <code>FamilyReviewParameterReaderTests.ProjectReader_ReportsInstanceAccessOnlyForPlacedTypes</code></td>
+</tr>
+<tr>
+<td>Visiting Usage again retains mapping intent and reuses the loaded index.</td>
+<td><code>GmSessionJourneyTests.BrowseUsageAndFamilies_KeepsTheSelectedMaterialTargetAndLeavesFamilyDocumentsClosed</code></td>
 </tr>
 <tr>
 <td>Inline line style, object style, and material previews use the appearance of the corresponding Revit element.</td>
 <td>Inspect the preview in a running GM window with the corresponding Revit element.</td>
 </tr>
 <tr>
-<td>The inline preview follows the row's current target, including a change made during an outstanding read.</td>
-<td><code>NestedUsageInlinePreviewCoordinatorTests.TargetChangedInCode_ShowsTheNewTargetWithoutRereadingTheSource</code> and <code>TargetChangedDuringTheRead_KeepsTheNewTargetPreviewWhenTheOldReadFinishes</code></td>
+<td>A target change updates the inline preview without rereading the source.</td>
+<td><code>NestedUsageInlinePreviewCoordinatorTests.TargetChangedInCode_ShowsTheNewTargetWithoutRereadingTheSource</code></td>
 </tr>
 <tr>
 <td>A blank or invalid target clears its inline preview.</td>

@@ -146,20 +146,26 @@ Each selector resolves its keyed outcome template in <code>VtcWindow.xaml</code>
 A standalone view uses the empty fallback.</li>
 <li><strong>Comparison state.</strong> <code>DiffTreeNode</code> holds comparison and selection state.
 <code>TemplateApplyOutcomeProjection</code> maps <code>TemplateApplyResult</code> to setting
-keys for row feedback and filtering.</li>
+keys for row feedback and filtering. <code>TemplateRuntime</code> reuses snapshots
+and display observations for the current <code>DocumentChangeStamp</code>.
+The document change stamp invalidates snapshots after writes. Link actions restore staged
+category edits and their selected sides after the comparison refreshes.</li>
 <li><strong>Apply.</strong> <code>TemplateApplier.BatchApply</code> runs one transaction with one
 subtransaction per setting. It reports an expected failure after
 confirming rollback of that row. An unconfirmed rollback raises
 <code>BatchApplyException</code>. An unsupported category visibility change can
-report a conflict and keep a successful graphics write.</li>
+report a conflict and keep a successful graphics write. <code>VtcWindowBatchWorkflow</code>
+executes the operations in the confirmed <code>TemplateApplyPreviewViewModel</code>.</li>
 <li><strong>Create Merged.</strong> <code>TemplateMaterializer</code> copies the Left template and
 keeps destination types on duplicate-type conflicts. <code>TemplateRuntime</code>
 groups template creation, selected rows, and pending edits into one
 <code>Create Merged View Template</code> Undo entry. An unexpected failure rolls
 back the group.</li>
 <li><strong>Library.</strong> <code>TemplateStorage</code> owns paths under
-<code>AppPaths.GetToolDataDir(&quot;VTC&quot;)</code>. <strong>Load</strong> applies captured differences in
-its own transaction and refuses a document with an open transaction.</li>
+<code>AppPaths.GetToolDataDir(&quot;VTC&quot;)</code>. <code>TemplateMaterializer</code> checks saved
+filters and link references before starting the load transaction.
+In a workshared target, it also checks worksets with explicit visibility.
+<strong>Load</strong> also refuses a document with an open transaction.</li>
 </ol>
 <h2 id="flow">FLOW</h2>
 <ol>
@@ -174,8 +180,9 @@ the command context and constructs <code>TemplateRuntime</code>.</li>
 and library. It returns the <code>VtcWindowComposition</code> used by
 <code>VtcWindowViewModel</code>.</li>
 <li>The launcher creates <code>VtcWindowSession</code> through <code>ToolWindowFactory</code>.
-On <code>Loaded</code>, the session attaches its owner and initializes the
-comparison once. The launcher retires each modal session and gives
+On <code>Loaded</code>, the session attaches its owner and progress overlay.
+The first comparison starts after first paint. Comparison and <strong>Process</strong>
+use the window's progress overlay. The launcher retires each modal session and gives
 dialog failures precedence over retirement failures.</li>
 </ol>
 <h2 id="data">DATA</h2>
@@ -183,9 +190,22 @@ dialog failures precedence over retirement failures.</li>
 <code>SettingDifference</code> carries typed <code>SettingValue</code> cases for each side.
 <code>TemplateDifferenceEvaluator</code> compares them. <code>TemplateStorage</code> saves
 snapshots as JSON and accepts omitted optional members.</p>
+<p><code>TemplateExtractor.GetLinePatterns</code> reads native segment lengths for
+<code>LinePatternData</code>. An empty list draws a continuous stroke for a solid
+pattern or a successful read with no dash sequence. A null list marks a
+failed read or unsupported pattern as unavailable. The
+line and category editors preserve the selected pattern identity. They
+use <code>RevitPreviewScale</code> and <code>RevitLinePreviewStroke</code> for the samples.</p>
+<p><code>CategoryOverrideViewModel</code> applies transparency to the surface pattern
+brush. <code>TransparencyViewModel</code> uses the active side's visible surface
+foreground color or projection line color. <code>RevitPreviewBrushes</code> supplies
+white paper and the default black ink.</p>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
 <p><code>VtcWindowCommandRuntime</code> reports refusals as <code>VTC &lt;operation&gt;</code>. Apply
-errors include the exception message and any underlying Revit reason.
+errors include the setting's display name and any underlying Revit reason.
+Filter extraction identifies the filter by name when Revit resolves it.
+Otherwise, it gives the template name and the filter's position in Filter Order.
+Link copy alerts show the name and a short reason for each refused link target.
 <code>VtcWindowBatchWorkflowApplyTests</code> checks both messages in the error alert.
 A library load alert combines apply results with any comparison refresh failure.
 If saving or deleting succeeds and the list refresh fails, the warning

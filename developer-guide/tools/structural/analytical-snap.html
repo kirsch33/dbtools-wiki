@@ -98,8 +98,9 @@ entry     AnalyticalSnapToLevelCommand
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
 <p><code>AnalyticalSnapToLevelCommand</code> reads the selection.
-<code>AnalyticalSnapToLevelWorkflow</code> prompts for a target level and passes
-its elevation and the selected IDs to <code>AnalyticalSnapper</code>.
+<code>AnalyticalSnapToLevelWorkflow</code> classifies the selection before prompting
+for a level. It passes the selection entries and target level to
+<code>AnalyticalSnapper.Run</code>.
 See <a href="../../../user-guide/tools/analytical-snap.html">Analytical Snap To Level</a>.</p>
 <h2 id="structure">STRUCTURE</h2>
 <table>
@@ -120,7 +121,7 @@ See <a href="../../../user-guide/tools/analytical-snap.html">Analytical Snap To 
 </tr>
 <tr>
 <td><code>Features/AnalyticalSnapper.cs</code></td>
-<td><code>Run</code> checks selected elements and writes Revit curves.</td>
+<td><code>ReadSelectionEntry</code> checks the selection. <code>Run</code> writes Revit curves.</td>
 </tr>
 <tr>
 <td><code>Features/AnalyticalSegment.cs</code></td>
@@ -133,22 +134,27 @@ See <a href="../../../user-guide/tools/analytical-snap.html">Analytical Snap To 
 <li><code>SnapTo</code> sets both endpoint Z values for a <code>Beam</code>. For a <code>Column</code>, it
 changes the Z of the nearer endpoint, using the start on a tie.
 It preserves X and Y. <code>AnalyticalSegmentTests</code> checks the endpoint rules.</li>
-<li>See <code>AnalyticalSnapper.Run</code> and <code>TryResolveRole</code> for member and role checks.
+<li>See <code>ReadSelectionEntry</code> and <code>TryResolveRole</code> for member and role checks.
 <code>AnalyticalSnapToLevelWorkflowTests</code> checks the column curve and the
 skips for arcs, unsupported roles and curves that would collapse.</li>
-<li><code>AnalyticalSnapToLevelWorkflowTests</code> checks that <code>Execute</code> refuses an
-empty selection or a cancelled picker before changing member curves.
+<li><code>AnalyticalSnapToLevelWorkflowTests</code> checks that <code>Execute</code> refuses a
+selection with no eligible member before opening the picker. It also checks
+picker cancellation and selection of skipped members.
 <code>AnalyticalSnapWorkflowTests</code> checks the completion alert's window title,
-bullet list, skip reason grouping, and ID limit.</li>
+bullet list, skip reason grouping and sample limit.</li>
 </ul>
 <h2 id="flow">FLOW</h2>
 <ol>
+<li><code>ReadSelectionEntry</code> classifies each selected element. A straight
+analytical member with the Beam or Column role qualifies for the picker.</li>
 <li><code>ReadLevelOptions</code> reads each level's name and elevation.
 <code>PickTargetLevel</code> passes these values to <code>IAlertService.SelectSingle</code>.</li>
 <li><code>AnalyticalSnapper.Run</code> owns the transaction and curve writes.
 See <code>BuildAdjustedCurve</code> for the short-curve check.</li>
-<li><code>CreateCompletionRequest</code> builds the completion alert from the
-processed count and the skip reasons.</li>
+<li><code>CreateCompletionRequest</code> groups the skipped members by reason and lists
+up to ten display names with IDs per group.</li>
+<li><strong>Select Skipped</strong> closes the modal alert. <code>SelectSkippedMembers</code> sets the
+selection to the skipped analytical members through the inline call gate.</li>
 <li>After the alert, <code>Execute</code> calls <code>EnsureWindowIfDebugMode</code>.
 <code>AnalyticalSnapToLevelWorkflowTests.Execute_HappyPath_SnapsSelectionShowsSummaryAndEnsuresLoggerWindow</code>
 checks the alert request and the logger call.</li>

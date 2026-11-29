@@ -160,11 +160,13 @@ stored footing elevation when <code>Top Level</code> is unconnected.
 <code>Run_WithNoPierWithinThreshold_ClearsElevationOrReportsRefusal</code> checks
 both bindings of <code>Associated Pier Elevation</code>. When no pier is in range,
 <code>TryClearDouble</code> calls <code>SharedParameterValue.Clear</code> and checks <code>HasValue</code>.
-<code>RecordParameterWrite</code> logs clear refusals with the element ID and
-parameter name. The updater shares one ten-entry warning limit across
-pier, footing and repeated-group details.</li>
+<code>UpdateRunState</code> captures up to three skipped elements with their reasons
+for the result. It logs up to ten failure details.</li>
 <li><code>RequireSourceUIDocument</code> limits result selection to the source document
-(<code>FoundationTagsFeatureOwnerTests</code>).</li>
+(<code>FoundationTagsFeatureOwnerTests</code>). <code>FoundationTagsCommandTests</code> checks
+manual <strong>Select Skipped</strong> and the automatic warning when every candidate is skipped.</li>
+<li>Both runners identify the settings list when it contains no valid patterns.
+<code>FoundationTagsCommandTests</code> checks the resulting warnings in both commands.</li>
 </ol>
 <h2 id="flow">FLOW</h2>
 <ol>
@@ -176,10 +178,10 @@ checks pruning. See <code>CombinedFoundationTagsUpdater.Run</code> for transacti
 <li><code>SelectCornerByViewOrientation</code> matches <code>Top Right</code>, <code>Top Left</code>,
 <code>Bottom Right</code>, and <code>Bottom Left</code> case-insensitively.
 <code>TryGetTaggedFooting</code> checks both host and loaded link references.
-<code>TryGetFootingCornersInHost</code> applies the link transform to linked corners.
-See <code>GetDesiredCornerName</code> and <code>MoveTag</code> for name and position handling.
-<code>CombinedTagsTests.MoveCombinedTags_WithTransientTaggedFooting_ChangesTagHeadPosition</code>
-checks the tag position in the active model.</li>
+The move reuses the corners of each footing in each link placement for
+the duration of the run. <code>TryGetFootingCornersInHost</code> applies the link transform.
+<code>CombinedTagsTests.MoveCombinedTags_reads_each_footing_once_and_moves_all_its_tags</code>
+checks geometry reads and tag positions.</li>
 <li>Both view-activation tasks use <code>PanelScopedViewActivationTask</code> for <strong>Structural</strong>.
 <code>PrerequisiteMonitorTask</code> checks the active project on view activation when
 its document version changes. It reuses the warning decision when you return
@@ -188,7 +190,12 @@ to an unchanged project and retries transient results on <code>Idling</code>.
 status read fails, the warning stays active and the next activation checks again.
 Auto-update admits floor and ceiling plans with
 <code>AutoUpdateEnabled</code> on and the warning inactive.
-See <code>CombinedFoundationTagsAutoUpdateTask.ExecuteInternalAsync</code> for execution.</li>
+It uses the monitor decision for the current document version. It records a
+plan as processed with the document version after the update and the pier
+and footing patterns. A version or pattern change requires another update.
+Automatic runs exclude group-only skips from the Skipped selection set.
+<code>UpdateRunMessage</code> publishes a warning when an automatic run reports a failure.
+It logs dispatcher and native window exceptions from banner delivery.</li>
 </ol>
 <h3 id="prerequisites-and-repair">Prerequisites and repair</h3>
 <p><code>EnsureInstalledAndValid</code> asks before removing schedule fields or view filter
@@ -250,10 +257,10 @@ DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/FoundationTags
 <p><code>CombinedTagsTests</code> uses <code>dbtools_test_model.rvt</code>. <code>FoundationTagsGroupedLabelTests</code>
 loads the exported tag family inside a rollback-only group.
 <code>FoundationGeometryTests</code> checks distance and corner matching.
-<code>CombinedFoundationTagsAutoUpdateTaskTests</code> checks admission.
-It creates two projects in the isolated profile for the native activation test.
-View activation sets the prerequisite warning for the project with missing
-bindings and clears it for the project with the required bindings.</p>
+<code>CombinedFoundationTagsAutoUpdateTaskTests</code> checks floor and ceiling plan
+admission, reuse on unchanged activation and the prerequisite warning on
+project switches. <code>MoveRunMessageTests</code> checks the warning for skipped tags.
+<code>UpdateRunMessageTests</code> checks the automatic warning and its sample limit.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="../../projects/core.html#shared-parameter-migration">Shared parameter migration</a>,
 <a href="../../developing/feature-warnings.html">Feature Warnings</a>,

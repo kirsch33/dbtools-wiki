@@ -231,9 +231,12 @@ header and sill clearances at jambs in every representative state and girt
 clearances in the seeded states.</p>
 </li>
 <li><p><strong>Framing analysis and write order.</strong> <code>WallAnalysisFramingTypeAnalyzer</code>
-groups types by family and cross-section shape. Square and rectangular HSS
-form separate groups. The analyzer calibrates one sample and solves each
-eligible role. Probe inputs are the type parameter values and the initial
+builds the type lists from the loaded symbols. It analyzes the seed and
+row types, including opening segments. The row editors request analysis
+for a selected type before applying its defaults. The analyzer groups
+types by family and cross-section shape. Square and rectangular HSS
+form separate groups. The analyzer calibrates a sample when it needs
+defaults for that group. Probe inputs are the type parameter values and the initial
 instance parameter values and Flip capability for the role's probe axis.
 They exclude Revit identity metadata and IFC export GUIDs. A type can reuse
 a failed role from the sample or from a previous variant with matching inputs. Each type
@@ -248,7 +251,7 @@ A channel jamb must have a measured toe direction away from the opening.
 A Z girt seats its exterior flange below its interior flange.
 An angle girt seats the back of its long leg flat on the target plane,
 facing the exterior, with the short leg at the bottom toward the interior.
-The analyzer captures each type's profile and reads its Start and End
+The analyzer captures the requested type's profile and reads its Start and End
 Extension limits in a rollback transaction. For each rotation and Flip,
 it measures the separate Y and Z justification translations and combines
 them for mixed settings. It checks that the samples share the same pose,
@@ -257,6 +260,8 @@ geometry to check seating and verifies the combined profiles for mixed
 defaults against those measurements. A saved row outside the
 orientation catalog can still supply a profile. The session reuses results
 while the type parameter values, target frame and sample settings match.
+The plan retains analysis for an accepted type change so Undo and Redo
+reuse the same profile and orientation.
 The writer checks
 the recorded extension limits for each girt segment before member writes.
 Profile warming and placement set rotation, Flip, Y and Z justification,
@@ -356,9 +361,9 @@ warning dependents. Revit can keep a verified warning for the remaining
 members that share the Mark. The writer copies and verifies Mark,
 Comments, and IfcGUID after deletion. IfcGUID preserves
 the element's identity for IFC export. The writer registers the new
-<code>UniqueId</code> as the owner and reports <code>Recreated</code> with both element IDs and
-the reason. When Update recreates a matched member, its transaction
-deletes only the <code>GeneralFailures.DuplicateValue</code> warning for a
+<code>UniqueId</code> as the owner and reports <code>Recreated</code> with the source member's
+name, both element IDs and the reason. When Update recreates a matched
+member, its transaction deletes only the <code>GeneralFailures.DuplicateValue</code> warning for a
 replacement whose Mark other framing members also carry. SGT checks
 that the warning names Mark, identifies the replacement, and lists
 only marked framing members. Revit determines which Marks it treats
@@ -394,7 +399,9 @@ with no <code>x:Class</code> and no WPF-derived type in the payload.
 <code>WallTargetSelectionWorkflow.PickTarget</code>. It asks for a linked wall
 (<code>LinkedWallSelectionFilter</code>), then, after Esc, for a host foundation
 wall (<code>FoundationWallSelectionFilter</code>). <code>ContextualEditHook</code> reads the
-selected system IDs instead, through <code>ContextualEditTargetEvaluator</code>.</li>
+selected system IDs through <code>ContextualEditTargetEvaluator</code>. The evaluator
+filters the selected IDs by Structural Framing and the SGT tag schema
+before reading the ownership and system ID fields.</li>
 <li><code>SgtWindowSession.Start</code> begins the group and purges.
 <code>WindowSessionBuilder</code> creates the opening row and parent row editors
 with a shared <code>OpeningRoleOptions</code> for the session plan. Role warnings
@@ -436,7 +443,19 @@ their anchors and gaps when a short pier is omitted. Inner-end drags
 and opening-edge snap offers are limited to the current solid span,
 including end spans bounded by the wall.
 The opening draft and native grid edit end before the refresh. A refresh that changes
-girt row identities runs on the dispatcher after the edit. Each replay checks the
+girt row identities runs on the dispatcher after the edit. The refresh dismisses
+the girt segment flyout when its ordered segment keys change.
+<code>SegmentFlyoutView</code> shares column widths between headers and rows. The
+justification columns fit the longest labels at the default font size.
+The Type column takes the remaining width.
+Both segment flyout headers reserve the list's themed scrollbar width.
+<code>Sgt--girt-segments.png</code> shows the header over a scrollable list.
+<code>BulkEditFlyoutViewModel</code> restores the selected type ID after replacing the
+type options. <code>PlanStore</code> retains deferred Bulk Edit type analysis without
+advancing the edit version. A profile failure disables the type in the list.
+<code>BulkApplySelectedCommand</code> commits an open opening row before it resolves
+the applicable roles. <code>BulkEditApplyExecutor</code> counts changed girt and opening rows and
+returns the result after the plan accepts the edit. Each replay checks the
 current plan version in the same <code>PlanStore.Update</code> that restores the
 editable state. If another write supersedes that version, SGT clears the
 stale history when a commit or replay encounters a version conflict.
@@ -451,7 +470,8 @@ as they are. <code>UIEdit</code> validates input and renders the stored plan.
 <code>RenderOnly</code> renders the stored plan. <code>PlanMutation</code> normalizes the
 baseline from analysis or Change Review, which starts a fresh history.
 A merge records the openings it joins as bypassed, so recompute preserves
-the merged member. With <strong>Live Preview</strong> on, startup waits for the elevation
+the merged member. <code>AnalysisSessionWorkflow</code> sends inline progress to the
+active overlay with <code>AsProgress</code>. With <strong>Live Preview</strong> on, startup waits for the elevation
 refresh and paint inside the analysis progress overlay. With <strong>Live Preview</strong>
 off, startup keeps the current preview mode and finishes without waiting for
 paint. SGT logs one warning when the elevation takes longer than 10 seconds. Click <strong>Cancel</strong>
@@ -463,10 +483,15 @@ delivery to the SGT window's boundary at <code>ContextIdle</code>, below the pro
 paint frame's exit priorities. The session records the delivered failure
 and rolls back.</li>
 <li>After an edit startup, <code>ChangeReviewWorkflow</code> opens <strong>Change Review</strong> when
-<code>ChangeReviewEvaluator</code> reports <code>NeedsAttention</code>. Confirm analyzes the
+<code>ChangeReviewEvaluator</code> reports <code>NeedsAttention</code>. In a manual review with
+no items needing attention, Confirm returns <code>Unchanged</code> when the candidate
+has the same editable rows, settings and ledger as the initial draft.
+For other candidates, Confirm analyzes the
 reviewed plan and saves only the decision ledger (<code>SaveLedgerAsync</code>).
 It publishes the draft, clears the window's Undo history and shows an
-information banner. Commands become available after the session processes
+information banner. <code>RevitChangeReviewSnapshotReader</code> keeps read exceptions
+in the reason for an unreadable wall observation. Relink shows the reason
+when it refuses a wall. Commands become available after the session processes
 the review or system retirement outcome. Opening measures and manual edits use <code>OpeningAlong</code>
 to convert between each wall's exterior left end and its plan start.
 <code>ChangeReviewRowSuggestionBuilder</code> infers spacing from the most frequent
@@ -488,7 +513,9 @@ command. Place and Update validate the input and stop if recompute would
 change the committed framing. SGT logs and displays a framing check
 exception once per plan version. Place and Update run preflight on the
 accepted plan, then call <code>PlacementWorkflow</code>, <code>PlacementExecutor</code> and
-<code>WallSystemWriter</code>. The writer places members, tags them and calls
+<code>WallSystemWriter</code>. <code>PlacementWorkflow</code> forwards progress synchronously
+to the active overlay with a <code>MonotonicProgressAdapter</code>. The writer
+places members, tags them and calls
 <code>ISystemRepository.Save</code> in one transaction. A successful write closes
 the window with a commit; a failed or canceled write closes it with a
 rollback. A refused preflight keeps the window open.
@@ -496,7 +523,10 @@ For all SGT committed writes requested during progress painting,
 <code>CommittedWrite</code> queues the transaction at <code>ContextIdle</code> so it runs
 after the paint frame. Dispatcher refusal or abort reports
 <code>TransactionNotCommitted</code> with the transaction name when the caller's token
-has not been canceled.</li>
+has not been canceled.
+<code>WallSystemWriter</code> uses the same tag selection for retirement confirmation
+and the write. <code>RetireSystemAsync</code> compares the confirmed IDs with the current
+selection in the transaction. A changed selection returns <code>Retirement/TargetsChanged</code>.</li>
 <li><code>FinalizeSession</code> releases the preview and window, then assimilates or
 rolls back the group. The UI state saves in the background.</li>
 </ol>
@@ -579,7 +609,16 @@ when identifying storage owned by SGT.</p>
 <code>[SGT.Place.Cutback]</code>. A plan rejection is a <code>SpecFailure</code> with the text
 <code>[SpecFail/&lt;area&gt;/&lt;rule&gt;] &lt;detail&gt;</code> (<code>SpecFailureCodes</code>). A UI error shows
 <code>&lt;action&gt;: [SGT.UI.&lt;area&gt;.&lt;name&gt;] &lt;detail&gt;</code> (<code>UserErrorCodes</code>).
-<code>DiagnosticsPreflightLogger</code> records analysis outcomes. The orientation
+<code>WindowSessionDialogs</code> projects counts and warnings for every Update Summary.
+Its <strong>Member</strong> column uses <code>UpdateChange.MemberLabel</code>. The writer captures
+the label before changing or deleting an existing member, and at creation
+for a member with no prior match.
+<code>PlacementElementTagStore</code> uses <code>ElementDisplayName</code> for foreign-copy warnings.
+Retirement prompts use the analyzed or stored wall type. Facing and orientation
+refusals use family and type names from the catalog when available.
+<code>DiagnosticsPreflightLogger</code> records analysis outcomes. The girt type list
+shows the type name when profile analysis returns without a girt orientation.
+The orientation
 warning counts girt families and opening role/family groups with failed or
 missing orientation results for eligible types. Wall geometry build messages
 log at Debug. Per-segment preview cutbacks log at Trace, which the application
