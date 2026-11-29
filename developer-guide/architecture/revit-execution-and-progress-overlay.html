@@ -263,12 +263,18 @@ scope after it verifies thread and API access.</p>
 <li>Items queued during a turn wait for the next turn.</li>
 <li>After the first item, a turn starts no new item once its 50 ms budget (<code>RevitCallGateTask.DrainBudget</code>) is used.</li>
 <li>A failed or canceled item completes its own task; the turn continues with the next item.</li>
-<li>An item that leaves a transaction open in any document ends the turn. Revit discards what a callback leaves open only when the callback returns, so the next item must run in a later turn.</li>
+<li>An item that leaves a document modifiable ends the turn. The next item waits for a later turn.</li>
 <li>An item that creates a transaction group through <code>RevitTransactionGroups.Begin</code> also ends the turn.</li>
 <li>Nested <code>Auto</code> calls run inline. <code>ForceQueue</code> defers to a later turn.</li>
 </ul>
 <p>A caller that needs several reads for one user action makes them in one <code>RunAsync</code> body, or starts independent calls together so that one turn runs them all.</p>
-<p>A transaction group without an open transaction is not visible to the open-transaction check. Production code therefore creates every <code>TransactionGroup</code> through <code>RevitTransactionGroups.Begin(document, name, validateStart)</code>. The factory calls <code>RevitCallGateTurnBoundary.EndAfterCurrentCall()</code>, so the current turn ends when the running call returns, then constructs and starts the group and disposes it if the start fails. The build contract suite (<code>TransactionGroupTurnBoundaryContractTests</code>) inspects the compiled production assemblies and rejects <code>TransactionGroup</code> construction outside that factory.</p>
+<p>An open group with its inner transactions closed can leave the document unmodifiable.
+<code>RevitTransactionGroups.Begin</code> calls <code>RevitCallGateTurnBoundary.EndAfterCurrentCall()</code>
+before it starts the group. The request stops the current drain after the running call.
+A group and its committed inner writes can survive into the next native turn.
+The next turn can run work in that group until its owner finalizes it.
+The build contract suite (<code>TransactionGroupTurnBoundaryContractTests</code>) inspects the
+compiled production assemblies and rejects <code>TransactionGroup</code> construction outside that factory.</p>
 <p>A caller on the Revit thread, outside <code>Execute</code> and outside a progress-overlay paint frame, raises at once.
 A worker posts its raise to the Revit dispatcher at <code>Normal</code> priority. Work left after a turn
 raises after <code>Execute</code> returns. A raise received during a paint frame is posted after the frame
@@ -355,13 +361,22 @@ reloadable object, for any callback that Revit can keep after the call.</p>
 <li>If the document is already modifiable, <code>BeginAsync</code> creates no group, <code>IsActive</code> becomes <code>true</code>, and <code>FinalizeAsync</code> only resets state.</li>
 <li><code>LastFinalizationOutcome</code> reports <code>Committed</code> or <code>RolledBack</code> when Revit confirms that result, including when a later cleanup step fails. It is <code>Unconfirmed</code> before confirmation and resets when a new session begins.</li>
 <li><code>FinalizeAsync</code> accepts only <code>TransactionGroupFinalization.Commit</code> (assimilate) and <code>Rollback</code>; another value fails before the inactive-session check. Finalization always clears the active group state and attempts disposal of the owned group. If the operation and the cleanup both fail, the operation failure comes first in an ordered aggregate.</li>
-<li>Revit rolls back a group that is still open when the API callback that started it returns, and <code>RevitTransactionGroups.Begin</code> ends the queued turn after the current call. Separate <code>BeginAsync</code> and <code>FinalizeAsync</code> calls therefore keep one group only on an <code>InlineUi</code> gate inside one callback, as the modal Super Girt Tool (SGT) and Transfer Drafting Views (TDV) commands use them.</li>
+<li>The caller explicitly finalizes the group while it has Revit API access.
+Super Girt Tool (SGT), GM Commit Review, and Transfer Drafting Views (TDV)
+finalize their groups inside their modal callbacks. TDV owns a separate
+group for the destination document.</li>
 </ul>
-<p>Queued modeless work uses <code>IAtomicTransactionGroup.RunAsync(name, work, keep, ct)</code>, which <code>TransactionGroupService</code> also implements; GM commit review constructs it directly for its gate. In one gate call it begins the group, runs the work, then assimilates the group when <code>keep(result)</code> is <code>true</code> and rolls it back otherwise. The group is one Revit undo entry also under the queued gate.</p>
+<p><code>TransactionGroupService</code> also implements <code>IAtomicTransactionGroup.RunAsync</code>.
+In one gate call it begins the group, runs the work, and assimilates the
+group when <code>keep(result)</code> is <code>true</code>. Otherwise it rolls the group back.
+GM Commit Review uses this operation for each apply attempt inside its modal session.
+Assimilation creates one Revit undo entry, including under a queued gate.</p>
 <ul>
 <li>An exception, or a cancellation seen at any point before finalization (also after the work returns), rolls the group back and propagates.</li>
 <li>A document that already has an open transaction is refused before any work, because the group would own nothing to roll back.</li>
-<li>The work must complete inside the callback, where its gate calls run inline. Work still pending when the callback returns is canceled and the group is rolled back.</li>
+<li>The work must complete inside the callback, where its gate calls run inline.
+If the work returns an incomplete task, the service cancels its work token
+and attempts rollback before returning from the callback.</li>
 <li>The outcome is classified by the group status Revit reports: only <code>RolledBack</code> counts as discarded and only <code>Committed</code> as kept. Any other status throws <code>TransactionGroupOutcomeUnknownException</code>, and the caller must not report the work as discarded.</li>
 </ul>
 <h2 id="progress-overlay">Progress overlay</h2>

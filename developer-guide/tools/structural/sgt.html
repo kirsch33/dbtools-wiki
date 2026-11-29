@@ -639,11 +639,11 @@ DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/SGT.HostedTurn
 <tbody>
 <tr>
 <td><code>dbtools.SGT.Portable.Pure.Tests</code></td>
-<td>Domain geometry, profile loop matching, opening-row projection, wall frame construction, orientation decisions, flyout state and storage mapping</td>
+<td>Domain geometry, profile loop matching, opening-row projection, wall frame construction, orientation decisions, preview queries and storage mapping</td>
 </tr>
 <tr>
 <td><code>dbtools.SGT.Pure.Tests</code></td>
-<td>Window lifecycle, view models, plan synchronization, segment flyout edits, startup feedback, UI state, preflight diagnostics and wall pick cancellation</td>
+<td>Window lifecycle, view models, plan synchronization, opening and Bulk Edit commands, preview edits, startup feedback, UI state, preflight diagnostics and wall pick cancellation</td>
 </tr>
 <tr>
 <td><code>dbtools.SGT.Local.Tests</code></td>
@@ -655,27 +655,39 @@ DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/SGT.HostedTurn
 </tr>
 </tbody>
 </table>
-<p>Pure view-model tests use <code>SafeExecutor</code> and pump the window dispatcher while awaiting analysis,
-placement, preview, and UI state operations. They drain queued dispatcher
-work after the operation completes. Wall analysis posts <code>Background</code> work
-to that dispatcher before it calls the plan builder.</p>
+<p>Pure view-model tests use <code>AddSgtSessionServices</code>, <code>WindowSessionBuilder</code>, and <code>SafeExecutor</code>.
+Opening, Bulk Edit, and preview commands write through <code>PlanSynchronizationCoordinator</code> to <code>PlanStore</code>.
+Analysis tests pump the window dispatcher while awaiting analysis, placement, preview, and UI state operations.
+Wall analysis posts <code>Background</code> work to that dispatcher before it calls the plan builder.</p>
 <p>Preview tests observe <code>PreviewDataUpdated</code>, <code>PreviewScene3DUpdated</code>, and the
-startup elevation-paint outcome. The placement parity fixture acknowledges
-the published elevation sequence during Edit startup.</p>
-<p><code>ContextualEditHookHostedTurnTests</code> waits for Revit's selection event and the
-command on Revit's contextual ribbon. Revit can update the ribbon after
+startup elevation-paint outcome. <code>PreviewPlacementParityTests</code> acknowledges
+the published elevation sequence during Edit startup. The fixture also checks
+that Edit analysis propagates cancellation after a successful analysis.</p>
+<p><code>ContextualEditHookHostedTurnTests</code> checks the button's initial state and waits for Revit's selection event.
+It runs <strong>Edit SGT Wall</strong> on <strong>Modify | Structural Framing</strong> and checks the system ID in the next Revit turn.
+Revit can update the ribbon after
 <code>SelectionChanged</code>. The fixture records tab identities at hook entry and at
 its next dispatcher callback. On failure it also records the SGT panel and
 the Edit button's visible and enabled states. When no Structural Framing tab
 matches, the hook logs the available tab titles at Information.</p>
+<p><code>WallSelectionFilterTests</code> checks the foundation-wall restriction and resolves saved Revit UniqueIds.
+<code>SgtWindowSessionTests</code> edits girts and openings through a composed session on a model copy.
+It checks one Undo entry each for Place and Update. It declines <strong>Delete System</strong>, cancels Edit, and checks the stored system and its framing.
+The fixture supplies alert results and shows the SGT window without a blocking modal.</p>
 <p>The Local tests open <code>dbtools_test_model.rvt</code> and its link,
 <code>_LinkedModels/sgt_test_linked_model.rvt</code>
 (<a href="../../developing/testing-tools.html#model-paths">Model paths</a>). Without the
 model, they fail.</p>
+<p><code>WallGeometryBuilderTests</code> checks document ownership, wall geometry and link
+transforms against the staged model. It checks the failure codes for a missing
+host wall, link instance or linked wall.
+<code>SystemRepositoryTests</code> loads a damaged storage row through the session's
+repository and checks that it returns the mapper failure without a warning.</p>
 <p><code>OpeningProfileLoopExtractor</code> reads Revit side-face edges in host coordinates.
 <code>OpeningProfileLoopResolver</code> identifies the perimeter and compares opening bounds
 in along-wall and elevation coordinates. <code>OpeningQueryTests</code> checks extraction
-from a wall with two rectangular openings. It also checks the rejection detail
+from a wall with two rectangular openings. It checks the bounds and the position
+of each loop on the transformed wall faces. It also checks the rejection detail
 when the query cannot read a discovered insert. The Portable tests check loop
 selection and deduplication.</p>
 <h2 id="see-also">SEE ALSO</h2>

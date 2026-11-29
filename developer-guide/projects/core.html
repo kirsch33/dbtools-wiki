@@ -224,25 +224,37 @@ coordinates the process-wide logger when generations overlap.</p>
 <tr>
 <td><code>dbtools.Core.Pure.Tests</code></td>
 <td><code>net10.0-windows</code></td>
-<td>Desktop Core behavior, including command preflight, call-gate scheduling and view-activation admission and failure handling. Revit stub assemblies supply type identity.</td>
+<td>Call-gate scheduling, command preflight, and view-activation admission policy. Revit stub assemblies supply type identity.</td>
 </tr>
 <tr>
 <td><code>dbtools.Core.Local.Tests</code></td>
 <td><code>net10.0-windows</code></td>
-<td>Revit-hosted fixtures. Has a test-only reference to <code>dbtools.Presentation</code>, which owns the overlay control, the tool window host and the window owner handles.</td>
+<td>Native document, transaction, hook and window contracts within one Revit callback.</td>
 </tr>
 <tr>
 <td><code>dbtools.Core.HostedTurns.Local.Tests</code></td>
 <td><code>net10.0-windows</code></td>
-<td>Fixtures that need real native Revit turns (the <code>RevitHostedTurns</code> category).</td>
+<td>Native Revit turn delivery, queued hook attachment, contextual edit events, and selection-driven ribbon refresh. Use the <code>RevitHostedTurns</code> category.</td>
 </tr>
 </tbody>
 </table>
-<p>Core test projects use explicit <code>&lt;Compile&gt;</code> membership. Test files mirror the owner folders under <code>Tests/</code>; when a test file moves, update the compile links in the Pure and Local projects in the same change.</p>
+<p>Core test projects use explicit <code>&lt;Compile&gt;</code> membership. Test files mirror their owner folders under <code>Tests/</code>. Command and hook fixtures use the production registration methods.
+The <code>UIApplication</code> type initializer throws in the stub runtime. Scope fixtures that
+need a non-null application use the hosted <code>UIApplication</code>.</p>
 <p><code>RevitCallGateTaskTests</code> checks that the next queued call stays pending when
 a call leaves a transaction or transaction group open. Each case rolls back
 within the hosted callback. The daemon fails a hosted turn if a document is
 still modifiable at the turn boundary.</p>
+<p><code>RevitCallGateNativeBoundaryTests</code> checks that the group and its committed
+inner write survive into the next native turn. It verifies that
+<code>TransactionGroupSession</code> rolls back the group and removes the write.</p>
+<p><code>RevitCallGateModelessHostedTurnCertificationTests</code> reports elapsed time and
+native turn counts for sequentially awaited calls and for a batch. A
+controlled-clock case checks that calls waiting together share one turn within
+the drain budget.</p>
+<p><code>SharedParameterScheduleSnapshotTests</code> checks the refusal to carry a calculated
+field. A hosted check for formula and percentage fields needs a staged project
+that contains them. <code>ScheduleDefinition.AddField</code> rejects these field types.</p>
 <h2 id="revit-execution-and-transactions">Revit execution and transactions</h2>
 <p><a href="../architecture/revit-execution-and-progress-overlay.html">Revit Execution and Progress Overlay</a> owns the design of run scopes, call gates, queued turns, <code>ITransactionRunner</code>, transaction groups and the progress overlay.</p>
 <table>
@@ -776,7 +788,7 @@ Core registration. The Settings tool needs no Core friend access.</p>
 <h3 id="type-resolution-and-availability">Type resolution and availability</h3>
 <p><code>ToolTypeResolver</code> resolves a manifest type only from the assemblies the caller supplies; it never scans all loaded assemblies. Command types resolve against the manifest's tool assembly. Availability types resolve against the tool assembly, Core and the App runtime assembly, so startup cannot bind to a stale or unrelated assembly.</p>
 <p>Generic availability predicates (active document, active view, selection) are in <code>Tools/Availability</code>. <code>HasCategorySelection</code> and <code>HasStructuralFramingSelection</code> read the <code>CategorySet</code> that Revit passes to <code>IsCommandAvailable</code>, not the selected elements. A tool-specific predicate stays with the tool feature that owns the rule. <code>ToolCommand</code> implements <code>IExternalCommandAvailability</code> through <code>IsCommandAvailableCore</code> and <code>RequiresActiveDocument</code>. When a manifest omits <code>availabilityType</code>, <code>ToolRegistration.FromManifest(...)</code> infers the command type if it implements that interface. An explicit separate availability type uses the existing resolver and validation route. An explicit type equal to the command type is rejected with tool and command context. The direct registration constructor retains nullable availability metadata.</p>
-<p><code>CommandAvailabilityValidator.Validate(...)</code> reuses the executing instance when its exact type and the registered availability type equal the command type. Contextual edits have no executing command instance, so the validator constructs the declared availability type once. It also constructs separate availability classes once. Null availability metadata skips the check. Both paths create the Revit category set and use the same refusal messages.</p>
+<p><code>CommandAvailabilityValidator.Validate(...)</code> reuses the executing instance when its exact type and the registered availability type equal the command type. Contextual edits have no executing command instance, so the validator constructs the declared availability type once. It also constructs separate availability classes once. Null availability metadata skips the check. Preflight builds the category set from the active selection. The ribbon check uses the category set supplied by Revit.</p>
 <h3 id="toolmodule"><code>ToolModule</code></h3>
 <pre><code class="lang-csharp">public abstract class ToolModule
 {
