@@ -89,299 +89,65 @@
         <article data-uid="">
 <h1 id="hooks">Hooks</h1>
 
-<p>Hooks attach tool behavior to Revit application events. Core's <code>HookHost</code>
-resolves registered implementations, owns the shared ViewActivated subscription,
-and coordinates initialization, rollback, and shutdown. Tool-owned lifecycle
-hooks manage subscriptions that need their own event adapters.</p>
-<p>Use <code>IViewActivationTask</code> for work triggered by a view change. Use
-<code>IHookLifecycle</code> for owned subscriptions such as contextual ribbon UI or dialog
-suppression. Register services through the tool module. Do not attach another
-copy of Core's ViewActivated handler.</p>
-<h2 id="hook-architecture">Hook architecture</h2>
-<pre><code class="lang-mermaid">flowchart LR
-    Revit[Revit events] --&gt; Host[HookHost]
-    Registry[ToolRegistry and DI] --&gt; Host
-    Host --&gt; View[ViewActivationHook]
-    Host --&gt; Lifecycle[IHookLifecycle implementations]
-    View --&gt; Tasks[IViewActivationTask services]
+<h2 id="name">NAME</h2>
+<p>hooks - attach tool work to Revit application events</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="lang-text">source      src/dbtools.Core/Tools/Hooks/
+owner       HookHost
+view task   IViewActivationTask
+lifecycle   IHookLifecycle
 </code></pre>
-<p>Core's <code>AddDbtHookRuntimeServices</code> registers the single <code>ViewActivationHook</code>
-service beside <code>HookHost</code>. The hook collects <code>IEnumerable&lt;IViewActivationTask&gt;</code>
-from DI; tools contribute tasks, not hook registrations.
-<code>ViewActivationHookDispatcher</code> owns the outer safe-execution boundary.
-<code>ViewActivationTaskRunner</code> evaluates admissions and executes admitted tasks.</p>
-<p><code>ToolRegistry</code> records only lifecycle hooks, in registration order, through
-<code>RegisterLifecycleHook&lt;T&gt;()</code>. <code>HookCatalog</code> resolves the required
-<code>ViewActivationHook</code> service and each registered lifecycle implementation from
-the service provider. Resolution fails when the view-activation hook or a
-lifecycle service is missing, or when a lifecycle service does not implement
-<code>IHookLifecycle</code>.</p>
-<p>Hooks run in response to Revit UI callbacks. Returning Task does not move API
-work to a background thread. Use asynchronous I/O where appropriate, avoid
-blocking the UI, and reacquire a valid Revit call gate before API work after an
-await. <a href="modularity.html#revit-run-scopes-and-call-gates">Modularity</a> describes the
-synchronous callback restriction.</p>
-<h2 id="registering-hooks">Registering hooks</h2>
-<p>Register both the concrete service and its lifecycle registration:</p>
-<pre><code class="lang-csharp">public override void RegisterServices(IServiceCollection services, ToolManifest manifest)
-{
-    services.AddSingleton&lt;ContextualEditHook&gt;();
-}
-
-public override void RegisterHooks(ToolRegistry registry, ToolManifest manifest)
-{
-    registry.RegisterLifecycleHook&lt;ContextualEditHook&gt;();
-}
-</code></pre>
-<p>This excerpt assumes a tool-owned <code>ContextualEditHook : IHookLifecycle</code> whose
-constructor dependencies are registered. Manifest and module setup is described
-in <a href="new-tool-guide.html">Creating New Tools</a>.</p>
-<p>View-activation tasks use a factory registration. The Elevation Tags task needs
-manifest warning IDs in addition to its registered service dependencies:</p>
-<pre><code class="lang-csharp">var warning = manifest.GetSingleSettingsPack().GetSingleWarning(manifest.Id);
-var warningIds = new[] { warning.Id };
-services.AddSingleton&lt;ElevationTagAlignmentService&gt;();
-services.AddSingleton&lt;IViewActivationTask&gt;(sp =&gt; new AlignOnViewActivatedTask(
-    sp.GetRequiredService&lt;ISettingsProvider&gt;(),
-    sp.GetRequiredService&lt;SettingsSection&lt;ElevationTagsSettings&gt;&gt;(),
-    sp.GetRequiredService&lt;ISettingsWarningService&gt;(),
-    sp.GetRequiredService&lt;ElevationTagAlignmentService&gt;(),
-    sp.GetRequiredService&lt;IBannerNotifier&gt;(),
-    sp.GetRequiredService&lt;ILogger&lt;AlignOnViewActivatedTask&gt;&gt;(),
-    warningIds));
-</code></pre>
-<p>This excerpt follows Elevation Tags' <code>App/Composition/ServiceCollectionExtensions.cs</code>.
-The <code>IReadOnlyCollection&lt;string&gt; warningIds</code> constructor argument comes from the
-manifest, not automatic DI resolution. Every task must have a nonblank unique
-<code>TaskId</code>. All entries in <code>WarningIdsToSetOnFailure</code> must match registered warning
-definitions. The task registry validates these identities at construction.</p>
-<h2 id="the-iviewactivationtask-system">The IViewActivationTask System</h2>
-<p>The public contract separates admission from execution:</p>
-<pre><code class="lang-csharp">public interface IViewActivationTask
-{
-    string TaskId { get; }
-    string DisplayName { get; }
-    IReadOnlyCollection&lt;string&gt; WarningIdsToSetOnFailure { get; }
-    Task&lt;ViewActivationAdmission?&gt; AdmitAsync(
-        UIApplication uiapp, ViewActivatedEventArgs args, CancellationToken ct);
-}
-</code></pre>
-<p><code>AdmitAsync</code> returns null to skip the attempt. A non-null
-<code>ViewActivationAdmission</code> captures the state that attempt will use:</p>
-<pre><code class="lang-csharp">new ViewActivationAdmission(executionCt =&gt; ExecuteAsync(snapshot, executionCt));
-</code></pre>
-<p>The hook invokes the returned admission callback once for that attempt.
-Create a new admission for each event so it captures that event's state.</p>
-<h3 id="viewactivationtask">ViewActivationTask</h3>
-<p>Derive from <code>ViewActivationTask&lt;TSettings&gt;</code> for an auto-update task with typed
-settings. <code>TSettings</code> must implement <code>IAutoUpdateSettings</code> and have a public
-parameterless constructor. Its base constructor receives:</p>
-<pre><code class="lang-csharp">ViewActivationTask(
-    ISettingsProvider settingsProvider,
-    SettingsSection&lt;TSettings&gt; settingsSection,
-    ISettingsWarningService warnings,
-    IBannerNotifier notifier,
-    ILogger logger,
-    string taskId,
-    string displayName,
-    IReadOnlyCollection&lt;string&gt; warningIds);
-</code></pre>
-<p>The base admission sequence is:</p>
+<h2 id="description">DESCRIPTION</h2>
+<p><code>HookHost</code> owns the application hook lifecycle and one <code>ViewActivated</code>
+subscription. Tools contribute tasks or register their own lifecycle hooks
+through their modules.</p>
+<h2 id="structure">STRUCTURE</h2>
+<h3 id="the-iviewactivationtask-system">The IViewActivationTask system</h3>
+<p>Register an <code>IViewActivationTask</code> in the module's service collection.
+<code>ViewActivationTaskRegistry</code> checks task IDs and warning references.
+<code>ViewActivationTaskRunner</code> evaluates admission and executes admitted work.</p>
+<h3 id="contextual-ribbon-injectors">Contextual ribbon injectors</h3>
+<p><code>ContextualRibbonInjector</code> owns selection tracking, injected controls and
+the edit external event. A derived injector supplies tab matching,
+selection evaluation, the button and the edit flow. <code>CommandPreflight</code>
+applies the normal command policy to contextual edits.</p>
+<h2 id="contracts">CONTRACTS</h2>
 <ol>
-<li>Check cancellation and read the current typed settings.</li>
-<li>Skip when <code>AutoUpdateEnabled</code> is false.</li>
-<li>Skip when any configured warning is active.</li>
-<li>Call the optional <code>ShouldRunInternalAsync</code> predicate.</li>
-<li>Capture that settings snapshot in an admission calling <code>ExecuteInternalAsync</code>.</li>
+<li><code>AdmitAsync</code> reads event arguments before its first await. Return a
+<code>ViewActivationAdmission</code> that captures this attempt's state, or null to skip.
+<code>ViewActivationTask&lt;TSettings&gt;</code> reads the saved settings once and skips
+when auto-update is off or a configured warning is active.</li>
+<li>Register an <code>IHookLifecycle</code> both as a concrete service and through
+<code>ToolRegistry.RegisterLifecycleHook&lt;T&gt;</code>. Implement
+<code>InitializeAsync</code>, <code>RollbackAsync</code> and synchronous <code>Shutdown</code>. The
+interface documents callback and cleanup requirements.</li>
+<li>Release subscriptions and queued UI work during shutdown. See
+<a href="../projects/core.html#dispatcher-operation-retirement">Dispatcher operation retirement</a>.</li>
 </ol>
-<p>Override these methods with the exact signatures:</p>
-<pre><code class="lang-csharp">protected override Task&lt;bool&gt; ShouldRunInternalAsync(
-    UIApplication uiapp, ViewActivatedEventArgs args,
-    MyToolSettings settings, CancellationToken ct)
-{
-    var view = args.CurrentActiveView;
-    return Task.FromResult(view != null &amp;&amp;
-        (view.ViewType == ViewType.FloorPlan || view.ViewType == ViewType.CeilingPlan));
-}
-
-protected override Task ExecuteInternalAsync(
-    UIApplication uiapp, ViewActivatedEventArgs args,
-    MyToolSettings settings, CancellationToken ct)
-{
-    return _updater.UpdateAsync(uiapp, args.CurrentActiveView, settings, ct);
-}
-</code></pre>
-<p>This excerpt assumes a tool-owned updater with that operation. Inject its real
-implementation. Filter cheap conditions before expensive work. Use shared
-transaction services for modifications and synchronous callbacks inside them.
-Do not create a transaction around asynchronous work.</p>
-<p>The base exposes <code>Logger</code> and a protected banner helper. It reads no settings
-again during execution, so the admitted values remain consistent and
-settings-read failures occur at admission.</p>
-<h3 id="dispatch-and-failure-policy">Dispatch and failure policy</h3>
-<p>The hook resolves the document from <code>args.CurrentActiveView</code> and returns when
-there is no active document/view. It visits tasks in DI registration order.
-Each task is evaluated and executed through the safe executor.</p>
-<table>
-<thead>
-<tr>
-<th>Outcome</th>
-<th>Result</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Null admission</td>
-<td>Skip the task for this event.</td>
-</tr>
-<tr>
-<td>Admission failure</td>
-<td>Record a document-session failure and activate the task's warning IDs.</td>
-</tr>
-<tr>
-<td>Execution failure</td>
-<td>Show the canonical auto-update failure banner and record a document-session failure. Do not automatically activate feature warnings.</td>
-</tr>
-<tr>
-<td>Cancellation</td>
-<td>Preserve the canceled outcome rather than classify it as a runtime failure.</td>
-</tr>
-</tbody>
-</table>
-<p>A runtime failure suppresses subsequent attempts for the task/document session.
-The gate uses <code>DocumentSessionKey</code>. Save As or the first save can create a new
-key, and reopening a document starts a new session. Clearing a feature warning
-alone does not erase the recorded runtime failure for that key.</p>
-<p>Tool prerequisite checks may explicitly activate an actionable warning and
-return without executing the update. Unexpected updater exceptions propagate.
-<a href="feature-warnings.html">Feature Warnings</a> owns the distinction between invalid
-configuration, admission failure, and execution failure.</p>
-<p>Core suppresses routine logs and presentation on the outer event dispatch.
-Admission uses error-only banners without start/completion logs. An admitted
-execution logs start/completion, suppresses generic executor banners, and uses
-one canonical runtime-failure banner. Keep detailed probes at Trace and log
-meaningful state changes. Do not suppress failure logs unless another published
-lifecycle owner observes and records that exact failure.</p>
-<h2 id="ihooklifecycle">IHookLifecycle</h2>
-<p>Lifecycle hooks implement three operations:</p>
-<pre><code class="lang-csharp">public interface IHookLifecycle
-{
-    Task InitializeAsync(UIControlledApplication application, CancellationToken ct);
-    Task RollbackAsync(UIControlledApplication application, CancellationToken ct);
-    void Shutdown(UIControlledApplication application);
-}
-</code></pre>
-<p><code>InitializeAsync</code> acquires subscriptions and other owned state. If initialization
-fails partway, the implementation must undo its own partial work and preserve
-both initialization and cleanup failures. Record ownership immediately after
-subscription, before later logging or callbacks can fail.</p>
-<p><code>RollbackAsync</code> reverses attachment when later startup work fails. It can queue
-into a valid Revit context because its continuation may run outside the original
-UI callback. <code>Shutdown</code> runs synchronously in Revit's shutdown callback. It must
-finish owned unsubscribe/removal work before returning. It has no cancellation
-token and cannot publish background work for later completion.</p>
-<h3 id="host-ordering-and-rollback">Host ordering and rollback</h3>
-<p><code>HookHost.AttachAsync</code> resolves handlers, initializes lifecycle actions in
-registration order, then force-queues its ViewActivated subscription. It
-publishes attached state only after all actions succeed.</p>
-<p>The host records each attempted owner before initialization begins. Successfully
-initialized actions roll back in reverse order if attachment fails. The failing
-initializer owns its partial cleanup. Normal shutdown also reaches attempted
-owners whose initialization or rollback is incomplete.</p>
-<p><code>HookAttachAction</code> cancels pending attachment, prevents later initialization or
-rollback dispatch after shutdown is requested, and makes completed shutdown
-idempotent. Cancellation failure does not prevent its shutdown callback.
-A failed callback remains available for retry. Late asynchronous attachment
-completion cannot invoke Revit shutdown callbacks from a background thread.
-<code>HookLifecycleCoordinator</code> attempts every reverse-order teardown action and
-aggregates contextual failures.</p>
-<p>Hooks and view tasks follow registration order. Group dependent operations
-in one hook or task when their ordering is part of the behavior.</p>
-<h2 id="contextual-ribbon-injectors">Contextual ribbon injectors</h2>
-<p><code>dbtools.Core.Tools.Hooks.ContextualRibbon.ContextualRibbonInjector</code> implements
-<code>IHookLifecycle</code> and <code>IDisposable</code>. Derive from it for tool-specific Edit buttons
-on contextual tabs. Super Girt Tool (SGT) supplies <code>ContextualEditHook</code> as an
-example.</p>
-<p>The derived type supplies tool/button/event names, the registered contextual
-command type, target tabs, selection evaluation, button construction, and edit
-flow. The base owns selection-change observation, injected controls, system-ID
-state, safe execution, and the edit ExternalEvent.</p>
-<p>Initialization queues API work to create the edit event, subscribe to selection
-changes, and evaluate the initial state. A partial failure immediately attempts
-unsubscribe, contextual UI removal, and edit-event disposal. Rollback uses the
-queued cleanup path. Normal shutdown uses synchronous cleanup and the exact
-detach action captured at successful subscription.</p>
-<p>The injector reads the selection on the Revit callback and applies it to the
-matching contextual tabs. If an eligible selection has no matching tab, it
-checks the ribbon up to ten more times at 50 ms intervals on the dispatcher.
-The retries use the stored system IDs and stop on a match or an injection
-failure. A new selection or hook teardown cancels pending ribbon work.
-Deselection removes the injected controls.</p>
-<p>Create <code>ExternalEvent</code> objects only in valid Revit API contexts. Autodesk ribbon
-command callbacks are not such a context. The base creates/refreshes its edit
-event through its managed Revit entry path. Contextual edit validates
-<code>ContextualEditCommandType</code> through <code>CommandPreflight</code>, sharing normal command
-registration and warning policy.</p>
-<p>Do not duplicate the base's event subscription or button registry in a derived
-type. <code>FindTargetTabs</code>, <code>EvaluateSelection</code>, <code>BuildButton</code>, and <code>RunEditFlow</code>
-are the tool-specific extension points.</p>
-<h2 id="synchronous-shutdown">Synchronous shutdown</h2>
-<p>Revit's <code>IExternalApplication.OnShutdown</code> is synchronous.
-<code>AppLifecycleCoordinator.Shutdown</code> invokes <code>AppShutdownWorkflow.RunSynchronously</code>
-through <code>AppShutdownLifecycle.CleanupSynchronously</code> in that callback. It cancels startup, detaches hooks, and disposes runtime hosts
-before returning. It disposes the startup cancellation source only when startup
-is complete or absent. It neither queues Revit work nor pumps the dispatcher.
-Unfinished startup or deferred observation yields <code>Result.Failed</code> after owned
-teardown attempts.</p>
-<p>Core owns WPF dispatcher operation tracking and retirement. See the
-<a href="../projects/core.html#dispatcher-operation-retirement">dispatcher operation retirement contract</a>.</p>
-<p>Logger, ribbon, notification, and progress work uses <code>WpfDispatcher.Post</code> or
-<code>WpfDispatcher.Queue</code>. See Core's dispatcher operation retirement contract for
-their callback and shutdown behavior.</p>
-<h2 id="extending-and-debugging-hooks">Extending and debugging hooks</h2>
-<p>Use <code>IHookLifecycle</code> for another owned application subscription. Add an
-event-specific contract only when its dispatch shape requires one. Such a
-change must add its Core registration, resolution, subscription, safe-execution
-policy, rollback, synchronous detach, and tests together. <code>ToolRegistry</code> accepts
-only lifecycle hooks.</p>
-<table>
-<thead>
-<tr>
-<th>Symptom</th>
-<th>Check</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Lifecycle hook never initializes</td>
-<td>Register both its concrete DI service and its <code>RegisterLifecycleHook&lt;T&gt;()</code> registration.</td>
-</tr>
-<tr>
-<td>View task never runs</td>
-<td>Check its <code>IViewActivationTask</code> registration, settings, active warnings, predicate, and document-session failure gate.</td>
-</tr>
-<tr>
-<td>Startup rejects the task</td>
-<td>Check nonblank unique task IDs and known warning IDs.</td>
-</tr>
-<tr>
-<td>Handler resolution fails</td>
-<td>Register the concrete type and its constructor dependencies.</td>
-</tr>
-<tr>
-<td>UI freezes</td>
-<td>Remove synchronous waits and long work from UI callbacks. Re-enter the gate for API work after an await.</td>
-</tr>
-<tr>
-<td>Cleanup fails</td>
-<td>Inspect contextual errors for each unsubscribe, UI removal, and disposal attempt.</td>
-</tr>
-</tbody>
-</table>
-<p>Inspect <code>%APPDATA%/dbtools/Logs/</code> first. Use the Settings Debug Mode control for
-runtime diagnostics rather than adding an unrelated logging configuration.</p>
-<p>See <a href="testing-tools.html">Testing Tools</a> for fixture placement, compilation, and
-execution commands.</p>
+<h2 id="flow">FLOW</h2>
+<ol>
+<li><code>HookCatalog</code> resolves the shared view hook and each registered lifecycle
+hook. <code>HookLifecycleCoordinator</code> rolls back attachment on failure.</li>
+<li><code>ViewActivationHook</code> records an admission failure for the document
+session and activates <code>WarningIdsToSetOnFailure</code>. It runs admitted work
+in the safe-execution boundary. An execution failure sets the
+document-session failure gate without activating those warning IDs.</li>
+<li>Clearing a warning that a task declares releases the task's failure
+gate. An active warning still blocks admission.</li>
+</ol>
+<h2 id="diagnostics">DIAGNOSTICS</h2>
+<p>When a task is skipped, check its registration, saved preference, warnings
+and admission result. The runtime error banner starts with
+<code>Auto-update failed; disabled for this document session.</code></p>
+<h2 id="tests">TESTS</h2>
+<p><code>ViewActivationAdmissionSettingsTests</code> covers admission settings.
+<code>ViewActivationHookTests</code> covers per-document failure state.
+<code>NativeHookHostLifecycleTests</code> checks attachment and teardown inside Revit.
+<code>ContextualRibbonInjectorTests</code> covers the native ribbon integration.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="modularity.html#revit-run-scopes-and-call-gates">Revit run scopes and call gates</a>,
+<a href="feature-warnings.html">Feature Warnings</a>,
+<a href="testing-tools.html">Testing Tools</a></p>
 
 </article>
 

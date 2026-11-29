@@ -150,7 +150,7 @@ Each cross-pane trigger is one named method on it: RefreshRowsAfterFilterChange,
 RefreshRowsAfterUsagePageActivationAsync, RebuildRowsAfterInitialLoad, RefreshRowsAfterUsagePublication,
 ScanFamiliesAsync, RebuildRowsAfterDeepScanAsync, RefreshRowsAfterSavedMappingClear,
 RefreshRowsAfterCommitAndContinueAsync, and RefreshRowsAfterCommitAndClose.
-It implements feature-owned <code>ICommitReviewRowRefresh</code>, <code>IFamilyMappingCrossPaneCommands</code>, and <code>IDeepScanUsageRefresh</code>.
+It implements feature-owned <code>ICommitReviewRowRefresh</code> and <code>IDeepScanUsageRefresh</code>.
 <code>FilterRefreshWorkflow</code>, <code>StartupRowWorkflow</code>, and <code>PageActivationWorkflow</code> call those triggers.
 App/Sessions owns session records and runtime lifetime. Composition owns construction.
 Feature implementations do not import <code>dbtools.GM.App</code>.</p>
@@ -409,7 +409,9 @@ PaneStateProjector supplies SavedAt. Saving preserves the supplied timestamp.</p
 <p>Saved Mappings validates exact document identity and every persisted key before admission.
 Parameter mappings retain ScopedParameterName scope. The persistence port exposes load, save, and clear.
 MappingIntentStore owns merging and captures explicit Apply exclusions for close persistence. Commit Review constructs the restore workflow, merges persisted intent,
-and reapplies through row owners.</p>
+and reapplies through row owners.
+<code>GmSessionJourneys.CloseAndReopen_RestoresUiPreferencesAndTheExcludedMapping</code>
+checks that the next session restores the saved preferences and the excluded target.</p>
 <p>Clearing saved mappings follows this order:</p>
 <ol>
 <li>Remove saved origins/selections from loaded rows.</li>
@@ -737,8 +739,10 @@ the selection rejections, else the plan warnings (such as RepairOnlyPlanIssue fo
 mappings), else PlanBuilder.NoOperationsSelectedMessage.
 Commit Review receives closing state and MappingSessionContext with IWorkspaceState rather than mutable App state.
 Planning/DocumentEdit owns mutable batch assembly. Report/OperationRows/OperationRowProjector produces
-family, pending, result, and error rows. Workflow owns apply/finalization. Revit/CommitReviewSessionFactory
-composes the child scope, planning, transaction groups, and modal presenter through the bound document gate.
+family, pending, result, and error rows. Workflow owns apply/finalization.
+<code>Revit/CommitReviewSessionFactory</code> supplies the bound child scope and native document operations.
+<code>Composition/CommitReviewSessionComposition</code> admits the modal callback, builds the review view model and
+wires verification, active-view refresh and session cleanup.
 CommitReviewRowServices is feature-owned and constructed by App's row composition.</p>
 <p>Commit continuation uses ICommitReviewRowRefresh, implemented by CrossPaneRowRefresh.
 It returns Refreshed, Canceled, or NoSelectedCategory.
@@ -1169,7 +1173,7 @@ Core's queued-turn policy determines which other waiting calls share a callback.
 </tr>
 <tr>
 <td>GM opens on Families with only Generic Annotations checked and restores sort, threshold, and the three filter preferences.</td>
-<td><code>GmSessionJourneyTests.Startup_OpensFamiliesWithOnlyGenericAnnotationsAndRestoresMatchingPreferences</code></td>
+<td><code>GmSessionJourneys.Startup_OpensFamiliesWithOnlyGenericAnnotationsAndRestoresMatchingPreferences</code></td>
 </tr>
 <tr>
 <td>Generic Annotations stays available. Other curated categories appear when they contain loadable families.</td>
@@ -1177,7 +1181,7 @@ Core's queued-turn policy determines which other waiting calls share a callback.
 </tr>
 <tr>
 <td>The Families checkboxes select multiple categories and filter the loaded inventory in memory.</td>
-<td><code>GmSessionJourneyTests.ChangeFamilyCategory_FiltersTheLoadedInventoryWithoutAnotherRevitRead</code></td>
+<td><code>GmSessionJourneys.ChangeFamilyCategory_FiltersTheLoadedInventoryWithoutAnotherRevitRead</code></td>
 </tr>
 <tr>
 <td>A category scan can slice the current Duplicates result without a Revit read.</td>
@@ -1185,7 +1189,7 @@ Core's queued-turn policy determines which other waiting calls share a callback.
 </tr>
 <tr>
 <td>Family targets must match the source row's category.</td>
-<td><code>GmSessionJourneyTests.ScanFamilies_OffersOnlySameCategoryFamilyTargets</code></td>
+<td><code>GmSessionJourneys.MapFamily_OffersSameCategoryTargetsAndReviewsTheSelectedTypeReplacement</code></td>
 </tr>
 <tr>
 <td>Families disables incompatible type targets and displays the placement reason.</td>
@@ -1197,7 +1201,7 @@ Core's queued-turn policy determines which other waiting calls share a callback.
 </tr>
 <tr>
 <td>A zero-instance family stays mappable and supports <strong>Purge</strong> when Revit reports it unused.</td>
-<td><code>GmSessionJourneyTests.ZeroInstanceFamily_RemainsMappableAndCanBeSelectedForPurge</code></td>
+<td><code>GmSessionJourneys.ZeroInstanceFamily_RemainsMappableAndCanBeSelectedForPurge</code></td>
 </tr>
 <tr>
 <td>Review Plan refuses to purge a family unless Revit reports it unused.</td>
@@ -1217,23 +1221,23 @@ Core's queued-turn policy determines which other waiting calls share a callback.
 </tr>
 <tr>
 <td>Browsing Usage and Families and choosing a mapping target leaves family documents closed.</td>
-<td><code>GmSessionJourneyTests.BrowseUsageAndFamilies_KeepsTheSelectedMaterialTargetAndLeavesFamilyDocumentsClosed</code></td>
+<td><code>GmSessionJourneys.MaterialsApply_LinksTheFamilyTargetAndApplyUntilTheNestedRowIsEdited</code></td>
 </tr>
 <tr>
 <td>Expanding a placed family batches its project reads in one callback and leaves family documents closed.</td>
-<td><code>GmSessionJourneyTests.ExpandPlacedFamily_ReadsFastUsageOnceAndKeepsFamilyDocumentsClosed</code></td>
+<td><code>GmSessionJourneys.ExpandPlacedFamily_BatchesProjectReadsAndWaitsForUsagePreviewsAndExamples</code></td>
 </tr>
 <tr>
 <td>A family row expands and saves its expanded state after its usage, previews, and instance examples are ready. A failed or canceled read preserves the previous expansion.</td>
-<td><code>GmSessionJourneyTests.ExpandPlacedFamily_ExpandsOnlyAfterUsageAndParameterExamplesAreReady</code> and <code>GmSessionJourneyTests.ExpandPlacedFamily_FailedOrCanceledExampleReadPreservesThePreviousExpansion</code></td>
+<td><code>GmSessionJourneys.ExpandPlacedFamily_BatchesProjectReadsAndWaitsForUsagePreviewsAndExamples</code> and <code>GmSessionJourneys.ExpandPlacedFamily_FailedOrCanceledExampleReadPreservesThePreviousExpansion</code></td>
 </tr>
 <tr>
 <td>An unscanned family with no instances offers <strong>Scan Family</strong>. Expansion requires Deep Scan evidence.</td>
-<td><code>GmSessionJourneyTests.ExpandUnplacedFamily_LeavesDetailsGatedUntilAnExplicitDeepScan</code></td>
+<td><code>GmSessionJourneys.ExpandUnplacedFamily_LeavesDetailsGatedUntilAnExplicitDeepScan</code></td>
 </tr>
 <tr>
 <td><strong>Deep Scan Unscanned</strong> scans unscanned families with zero instances across the loaded project, including categories hidden in Families.</td>
-<td><code>GmSessionJourneyTests.DeepScanUnscanned_ScansOnlyUnscannedFamiliesWithNoInstancesAcrossCategories</code></td>
+<td><code>GmSessionJourneys.DeepScanUnscanned_ScansOnlyUnscannedFamiliesWithNoInstancesAcrossCategories</code></td>
 </tr>
 <tr>
 <td>Deep Scan adds families to the Usage lists without increasing style or material quantities.</td>
@@ -1273,7 +1277,7 @@ Core's queued-turn policy determines which other waiting calls share a callback.
 </tr>
 <tr>
 <td>Accepting a family duplicate updates Families and adds type replacements to Review Plan.</td>
-<td><code>GmSessionJourneyTests.AcceptFamilyDuplicate_UpdatesTheFamiliesRowAndPlansTheTypeReplacement</code></td>
+<td><code>GmSessionJourneys.AcceptFamilyDuplicate_UpdatesTheFamiliesRowAndPlansTheTypeReplacement</code></td>
 </tr>
 <tr>
 <td>Duplicate acceptance prefers matching type names, then the best match at the threshold, and honors <strong>Edit Type Mapping</strong>.</td>
@@ -1281,7 +1285,7 @@ Core's queued-turn policy determines which other waiting calls share a callback.
 </tr>
 <tr>
 <td>The family <strong>Apply</strong> box toggles the child types and shows a mixed state when only some types are checked.</td>
-<td><code>TypeMappingRowBuilderTests.FamilyApply_TogglesAllChildTypesAndShowsMixedWhenOneIsUnchecked</code></td>
+<td><code>GmSessionJourneys.NestedMaterialApply_StaysIndependentOfParentAndReviewReadsEachFamilyOnce</code> and <code>TypeMappingRowBuilderTests.FamilyApply_TogglesAllChildTypesAndShowsMixedWhenOneIsUnchecked</code></td>
 </tr>
 <tr>
 <td>Suggested nested object style and material targets leave <strong>Apply</strong> off.</td>
@@ -1293,11 +1297,11 @@ Core's queued-turn policy determines which other waiting calls share a callback.
 </tr>
 <tr>
 <td>A Materials mapping sets linked family targets, <strong>Apply</strong>, and the MAT badge. Editing a nested target or <strong>Apply</strong> removes its link.</td>
-<td><code>GmSessionJourneyTests.MaterialsApply_LinksTheFamilyTargetAndApplyUntilTheNestedRowIsEdited</code></td>
+<td><code>GmSessionJourneys.MaterialsApply_LinksTheFamilyTargetAndApplyUntilTheNestedRowIsEdited</code></td>
 </tr>
 <tr>
 <td>A nested material Apply is independent of the parent type Apply.</td>
-<td><code>GmSessionJourneyTests.NestedMaterialApply_StaysIndependentOfParentAndReviewReadsEachFamilyOnce</code></td>
+<td><code>GmSessionJourneys.NestedMaterialApply_StaysIndependentOfParentAndReviewReadsEachFamilyOnce</code></td>
 </tr>
 <tr>
 <td>Review Plan reads each root family affected by a style, material, or shared-parameter embed once.</td>
@@ -1325,7 +1329,7 @@ Core's queued-turn policy determines which other waiting calls share a callback.
 </tr>
 <tr>
 <td>By parameter leaves family documents closed until <strong>Scan Families</strong>.</td>
-<td><code>ParameterUseViewModelTests.Selecting_a_definition_leaves_family_documents_closed_until_scan_families</code></td>
+<td><code>GmSessionJourneys.TickSharedParameterRepair_EnablesReviewPlanAndPlansTheSameRepair</code> and <code>ParameterUseViewModelTests.Selecting_a_definition_leaves_family_documents_closed_until_scan_families</code></td>
 </tr>
 <tr>
 <td>A family-only repair scan can defer a hidden nested use until <strong>Scan Again</strong> after the listed uses move.</td>
@@ -1357,7 +1361,7 @@ Core's queued-turn policy determines which other waiting calls share a callback.
 </tr>
 <tr>
 <td>A checked shared-parameter repair enters pending changes and Review Plan. Its details list label uses from the checked families.</td>
-<td><code>GmSessionJourneyTests.TickSharedParameterRepair_EnablesReviewPlanAndPlansTheSameRepair</code></td>
+<td><code>GmSessionJourneys.TickSharedParameterRepair_EnablesReviewPlanAndPlansTheSameRepair</code></td>
 </tr>
 <tr>
 <td>In Revit 2027, <strong>Ungroup and repair</strong> moves eligible labels to the company GUID and preserves their formatting and group member locations.</td>
@@ -1421,7 +1425,7 @@ Core's queued-turn policy determines which other waiting calls share a callback.
 </tr>
 <tr>
 <td>A kept Apply assimilates one session transaction group.</td>
-<td><code>CommitReviewApplyTransactionGroupTests.ApplyAsync_TypeReplacement_ReplacesTheInstancesInsideOneAssimilatedGroupCall</code></td>
+<td><code>GmSessionJourneys.ApplyAndKeep_ReportsTheReplacementAndRefreshesFamilies</code> and <code>CommitReviewApplyTransactionGroupTests.ApplyAsync_TypeReplacement_ReplacesTheInstancesInsideOneAssimilatedGroupCall</code></td>
 </tr>
 <tr>
 <td><strong>Roll back</strong> restores the model without keeping an Undo entry.</td>
@@ -1429,7 +1433,7 @@ Core's queued-turn policy determines which other waiting calls share a callback.
 </tr>
 <tr>
 <td>Cancel during Apply rolls back that attempt.</td>
-<td><code>CommitReviewApplyWorkflowTests.RunAsync_WhenOverlayTokenCancels_CancelsApplyWorkAndRollsBack</code></td>
+<td><code>GmSessionJourneys.CloseDuringApply_CancelsTheWriteAndRollsBackTheAttempt</code> and <code>CommitReviewApplyWorkflowTests.RunAsync_WhenOverlayTokenCancels_CancelsApplyWorkAndRollsBack</code></td>
 </tr>
 <tr>
 <td>Forced close restores the owner and rolls back the session group.</td>
@@ -1464,7 +1468,7 @@ Core's queued-turn policy determines which other waiting calls share a callback.
 </tr>
 <tr>
 <td>Visiting Usage again retains mapping intent and reuses the loaded index.</td>
-<td><code>GmSessionJourneyTests.BrowseUsageAndFamilies_KeepsTheSelectedMaterialTargetAndLeavesFamilyDocumentsClosed</code></td>
+<td><code>GmSessionJourneys.MaterialsApply_LinksTheFamilyTargetAndApplyUntilTheNestedRowIsEdited</code></td>
 </tr>
 <tr>
 <td>Inline line style, object style, and material previews use the appearance of the corresponding Revit element.</td>
@@ -1485,13 +1489,16 @@ Core's queued-turn policy determines which other waiting calls share a callback.
 </tbody>
 </table>
 <h2 id="testing">Testing</h2>
-<p>GM Pure tests use <code>AddGmSessionServices</code>, <code>GmSessionComposer</code>, and the production <code>SafeExecutor</code>.
+<p>GM Pure session tests use <code>GmPureTestComposition</code>, which calls <code>AddGm</code> and uses
+<code>GmSessionComposer</code> and the production <code>SafeExecutor</code>.
 The default test notifier fails the session at disposal if it receives an error banner.
 Tests that expect an error supply their own notifier and check the banner.
 Each session uses one service scope and supplies the Revit query results and host services it needs.
 Families and Duplicates workflow fixtures use the rows and commands of the composed panes.
-<code>GmSessionJourneyTests</code> drives workspace commands and collects operation rows from the review view model.
-The review host supplies the modal callback boundary. The hosted review factory supplies the Revit transaction and document boundary.</p>
+<code>GmSessionJourneys</code> drives workspace and Commit Review commands. The fixture checks
+pane rows, reviewed operations, Apply outcomes, and state loaded by a new session.
+The fixture uses <code>CommitReviewSessionComposition</code> with the production document gates and progress overlay.
+Test doubles supply the modal host and Revit callback, transaction, and document results.</p>
 <p>See <a href="gm.html#testing">Global Mapper testing</a> for fixture ownership, hidden-desktop dialog hosting, model baselines, and run commands.</p>
 <h2 id="limitations">Limitations</h2>
 <p>Family-tree discovery retains edit documents through capture and applicable writes, so peak open-document count grows with the discovered tree. Grouped curves are eligible only when each enclosing group type has one placed instance. Family-document material replacement resolves by name, not host numeric ID.</p>

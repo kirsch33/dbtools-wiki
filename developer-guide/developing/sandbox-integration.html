@@ -89,257 +89,61 @@
         <article data-uid="">
 <h1 id="sandbox-integration">Sandbox Integration</h1>
 
-<p>Sandbox previews tool windows and validates a staged distribution without
-starting Revit. Native validation runs on Windows and constructs real WPF
-windows. Run one fresh Sandbox process for each candidate year.</p>
-<p>Sandbox runs WPF on its STA dispatcher. <code>Application.Current</code> is null, as
-in Revit. Core resolves the dispatcher through its default window owner
-registry. Interactive mode registers the WPF catalog window as the host
-owner. Headless validation registers a hidden Win32 window and destroys it at
-shutdown. <code>WindowInitializer</code> applies the Presentation theme to each window's
-resources.</p>
-<p>Use this page to register a preview, build Sandbox, and run it on Windows.
-See <a href="../architecture/sandbox-validator.html">Sandbox Validator</a> for candidate
-loading, assembly boundaries, and the validation sequence. Portable build
-validation checks metadata, raw XAML, and Dev Mode policy on Linux. Native WPF
-validation and live Dev Mode injection require Windows.</p>
-<h2 id="register-a-window">Register a window</h2>
-<p>Declare a raw view in the tool's <code>manifest.yml</code>:</p>
-<pre><code class="lang-yaml">sandboxWindows:
-  - id: dbtools.MyTool.Main
-    displayName: &quot;My Tool&quot;
-    group: &quot;Common&quot;
-    xamlResource: &quot;dbtools.ToolViews.MyTool.MyToolWindow.xaml&quot;
-    windowKind: Modal
-    width: 1200
-    height: 700
-    minWidth: 900
-    minHeight: 500
-    startupLocation: CenterScreen
-    designTimeViewModelType: &quot;dbtools.MyTool.App.DesignTime.MyToolWindowDesignTimeViewModel&quot;
-    designTimeViewModelAssembly: &quot;dbtools.MyTool&quot;
-    designTimeViewModelVisibility: Public
+<h2 id="name">NAME</h2>
+<p>sandbox integration - register a tool window for standalone validation</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="lang-text">manifest field   sandboxWindows
+view             EmbeddedResource
+runner           src/dbtools.Sandbox/dbtools.Sandbox.csproj
 </code></pre>
-<p>Embed the matching resource in the owning tool project:</p>
-<pre><code class="lang-xml">&lt;EmbeddedResource Include=&quot;App\Views\MyToolWindow.xaml&quot;
-                  LogicalName=&quot;dbtools.ToolViews.MyTool.MyToolWindow.xaml&quot; /&gt;
-</code></pre>
-<table>
-<thead>
-<tr>
-<th>Field</th>
-<th>Requirement and meaning</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>id</code></td>
-<td>Required stable window identity.</td>
-</tr>
-<tr>
-<td><code>displayName</code></td>
-<td>Required catalog/window title.</td>
-</tr>
-<tr>
-<td><code>group</code></td>
-<td>Required catalog group.</td>
-</tr>
-<tr>
-<td><code>assembly</code></td>
-<td>Optional raw-view assembly override. Otherwise the tool's manifest owner.</td>
-</tr>
-<tr>
-<td><code>xamlResource</code></td>
-<td>Required exact embedded logical resource name.</td>
-</tr>
-<tr>
-<td><code>windowKind</code></td>
-<td><code>Modal</code> by default, or <code>Modeless</code>.</td>
-</tr>
-<tr>
-<td><code>designTimeViewModelType</code></td>
-<td>Required fully qualified design-time type.</td>
-</tr>
-<tr>
-<td><code>designTimeViewModelAssembly</code></td>
-<td>Required simple assembly name.</td>
-</tr>
-<tr>
-<td><code>designTimeViewModelVisibility</code></td>
-<td>Required <code>Public</code> or <code>Internal</code>, matching the type.</td>
-</tr>
-<tr>
-<td><code>width</code>, <code>height</code>, <code>minWidth</code>, <code>minHeight</code></td>
-<td>Optional finite dimensions. Width/height must be positive. Minimum sizes may be zero.</td>
-</tr>
-<tr>
-<td><code>showInTaskbar</code></td>
-<td>Optional Boolean. Defaults to false.</td>
-</tr>
-<tr>
-<td><code>startupLocation</code></td>
-<td>Optional WPF startup location. Defaults to <code>CenterOwner</code>.</td>
-</tr>
-<tr>
-<td><code>titleBindingPath</code>, <code>titleStringFormat</code></td>
-<td>Optional title binding and format.</td>
-</tr>
-</tbody>
-</table>
-<p>The parser rejects unknown fields and blank required values. Use exact enum
-spellings. Multiple entries can share a design-time type while using different
-stable IDs and raw resources. The manifest owns this metadata. Sandbox does not
-infer a Window type from a filename.</p>
-<h2 id="raw-views-and-runtime-ownership">Raw views and runtime ownership</h2>
-<p>Use a stable root such as <code>Grid</code>. Raw views have no Window root, <code>x:Class</code>,
-code-behind, event attributes, tool CLR namespaces, payload pack URIs, payload
-BAML, or implicit templates for tool types. Bind visible text, headers, items,
-and tooltips explicitly. Use explicit templates, selectors, and display paths
-for bound content.</p>
-<p>Use <a href="modularity.html#tool-window-sessions">tool-window sessions</a> to open the
-same raw view in the product. Settings pack views supplied by pack factories
-are a separate embedded editor surface.</p>
-<h2 id="design-time-viewmodels">Design-time ViewModels</h2>
-<p>A <code>Public</code> type needs a public parameterless constructor. An <code>Internal</code> type
-must be non-public and have a public or non-public parameterless constructor.
-The manifest must select the matching visibility. The type must be constructible.
-Keep construction independent of Revit documents, external events, network
-services, and production settings.</p>
-<pre><code class="lang-csharp">namespace dbtools.MyTool.App.DesignTime;
-
-public sealed class MyToolWindowDesignTimeViewModel
-{
-    public string Title =&gt; &quot;My Tool&quot;;
-    public IReadOnlyList&lt;string&gt; Rows { get; } = new[] { &quot;Example&quot;, &quot;Preview&quot; };
-}
-</code></pre>
-<p>Populate the ViewModel with sample state and commands. A display-only action
-can use <code>NoOpCommand</code> from <code>dbtools.Core.UI.Commanding.DesignTime.NoOp</code>.
-The <a href="../architecture/sandbox-validator.html">Sandbox validator</a> opens catalog
-windows with their design-time ViewModels and reports WPF binding errors.</p>
-<p>Use Global Mapper (GM) and Super Girt Tool (SGT) manifests under <code>src/Tools/</code>
-as examples of raw-view and design-time ViewModel registration.</p>
-<h2 id="register-additional-validation-cases">Register additional validation cases</h2>
-<p>Implement <code>ISandboxWindowContributor</code> on the tool module to validate additional
-window sessions or states in headless Sandbox. <code>CreateWindowCases</code> returns at
-least one <code>SandboxWindowCase</code> with a unique ID. Its <code>Open</code> callback creates a
-production session with sample inputs and an attached window error boundary.
-The optional <code>Prepare</code> callback runs after the session opens and checks any
-state specific to the case. Sandbox owns opening, closing and retiring the
-session. Register other owned resources with <code>IToolWindowSession.AddCleanup</code>.</p>
-<p>Implement <code>ISandboxSettingsPackContributor</code> when a settings pack's normal
-registration needs Revit data. <code>RegisterSandboxSettingsPack</code> registers the
-production pack with sample inputs in the Settings validation service provider.
-Sandbox uses the normal <code>RegisterSettingsPacks</code> for packs that can load off Revit.</p>
-<h2 id="build-and-run">Build and run</h2>
-<p>Build the product and Sandbox.</p>
+<h2 id="prerequisites">PREREQUISITES</h2>
+<p>Prepare a raw tool view and a constructible design-time view model with
+sample data. To open the staged window, use Windows with the matching
+Revit year installed.</p>
+<h2 id="steps">STEPS</h2>
+<h3 id="register-a-window">Register a window</h3>
+<ol>
+<li>Embed the XAML in the tool project. Use the same raw view for the tool
+window and the Sandbox preview.</li>
+<li>Add a <code>sandboxWindows</code> entry to <code>manifest.yml</code>. Give it a stable <code>id</code>
+and put the exact logical name in <code>xamlResource</code>. Declare the design-time
+type, assembly and visibility. See
+<a href="../reference/manifest-yml.html#sandbox-windows">Sandbox manifest fields</a>
+for optional fields and defaults.</li>
+<li>Give the design-time type a parameterless constructor. A <code>Public</code> type
+needs a public constructor. An <code>Internal</code> type can use a nonpublic
+constructor. Keep sample data independent of Revit documents. Bind
+display-only commands to <code>NoOpCommand.Instance</code>.</li>
+<li>For a window that needs a production session with sample inputs, implement
+<code>ISandboxWindowContributor</code> on the module. Return unique case IDs. Use the
+optional <code>Prepare</code> callback for state checks and register owned cleanup
+on the session.</li>
+<li>For a pack whose registration needs Revit data, implement
+<code>ISandboxSettingsPackContributor</code>. Register the production pack with
+sample inputs in <code>RegisterSandboxSettingsPack</code>.</li>
+</ol>
+<h3 id="build-and-run">Build and run</h3>
+<ol>
+<li><p>Stage the product and build Sandbox for the same year.</p>
 <pre><code class="lang-bash">dotnet build build/Build.proj -t:BuildApp -p:RevitYear=2026
 dotnet build build/Build.proj -t:BuildSandbox -p:RevitYear=2026
 </code></pre>
-<p>The build writes the product and Sandbox executable to these directories.</p>
-<pre><code class="lang-text">.artifacts/dist/Release/2026/
-.artifacts/bin/dbtools.Sandbox/release_2026_win-x64/
-</code></pre>
-<p>Run Sandbox on Windows with the matching Revit year installed. Both modes
-resolve that installation, require its runtime files, and check metadata/runtime
-compatibility. Run these commands from the repository root:</p>
+</li>
+<li><p>Open the catalog from a native Windows shell.</p>
 <pre><code class="lang-powershell">dotnet run --project src/dbtools.Sandbox/dbtools.Sandbox.csproj -c Release -p:RevitYear=2026 -- --dist-dir .artifacts/dist/Release/2026
 </code></pre>
-<p>For headless validation, pass the matching installed Revit reference
-directory.</p>
-<pre><code class="lang-powershell">dotnet run --project src/dbtools.Sandbox/dbtools.Sandbox.csproj -c Release -p:RevitYear=2026 -- --headless --dist-dir .artifacts/dist/Release/2026 --revit-reference-dir 'C:\Program Files\Autodesk\Revit 2026'
-</code></pre>
-<p>These are native Windows commands. Daemon-routed acceptance uses its hidden
-desktop. See <a href="testing-tools.html#daemon-adapter-entry-projects">Daemon adapter entry projects</a>.</p>
-<h3 id="options">Options</h3>
-<pre><code class="lang-text">Sandbox [--dist-dir PATH] [--headless --revit-reference-dir PATH]
-</code></pre>
-<table>
-<thead>
-<tr>
-<th>Option</th>
-<th>Default and behavior</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>--dist-dir PATH</code></td>
-<td><code>.artifacts/dist/Release</code>. Accept a year directory or a root containing supported year directories.</td>
-</tr>
-<tr>
-<td><code>--headless</code></td>
-<td>Disabled. Run native validation without the interactive catalog.</td>
-</tr>
-<tr>
-<td><code>--revit-reference-dir PATH</code></td>
-<td>Required with <code>--headless</code>. Invalid without it.</td>
-</tr>
-</tbody>
-</table>
-<p>Both path options also accept <code>--name=value</code>. Blank values and unknown arguments
-fail. A distribution root selects the newest supported year containing
-<code>dbtools.dll</code>. It does not reject a root merely because both years are present.
-Use an explicit year directory to select 2026 when 2027 also exists.
-A missing candidate fails before WPF startup.</p>
-<p>Headless mode suppresses interactive UI but still creates native WPF windows,
-checks layout and bindings, exercises supported interactions, and closes owned
-windows. It requires Windows Desktop. It is not a Linux metadata-only mode.</p>
-<h2 id="package-native-validation-inputs">Package native validation inputs</h2>
-<p>For release acceptance, validate both Release years and package their
-Windows validation inputs.</p>
-<pre><code class="lang-bash">dotnet build build/Build.proj
-dotnet build build/Build.proj -t:PackageSandboxValidationInput
-</code></pre>
-<p>The archive is <code>.artifacts/sandbox/Release/validate-dist-&lt;sha256&gt;.zip</code>.
-In a development checkout without <code>.artifacts/build.json</code>, stage both
-years with <code>BuildApp</code> before packaging.
-If the stage differs from an earlier release record, run <code>dotnet build build/Build.proj -t:Clean</code> before <code>BuildApp</code>.</p>
-<p>Use the archive with the <a href="testing-tools.html#distribution-acceptance">distribution acceptance command</a>.
-For validation checks, failure handling, and the distinction between portable,
-native, and live Dev Mode validation, see
-<a href="../architecture/sandbox-validator.html">Sandbox Validator</a>.</p>
-<h2 id="troubleshooting">Troubleshooting</h2>
-<table>
-<thead>
-<tr>
-<th>Failure</th>
-<th>Action</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Missing view resource</td>
-<td>Match <code>xamlResource</code> to the owning project's <code>LogicalName</code>.</td>
-</tr>
-<tr>
-<td>ViewModel construction failure</td>
-<td>Check assembly/type names, declared visibility, and parameterless constructor access.</td>
-</tr>
-<tr>
-<td>Binding errors</td>
-<td>Read binding-listener output and supply explicit display bindings.</td>
-</tr>
-<tr>
-<td>Candidate file/identity mismatch</td>
-<td>Rebuild the selected candidate and inspect its recursive file set.</td>
-</tr>
-<tr>
-<td>Wrong candidate year</td>
-<td>Pass an explicit year directory rather than the distribution root.</td>
-</tr>
-<tr>
-<td>Reference mismatch</td>
-<td>Supply matching installed-year Revit references in headless mode.</td>
-</tr>
-<tr>
-<td>Cleanup failure</td>
-<td>Inspect the window/session cleanup failure before terminating the process.</td>
-</tr>
-</tbody>
-</table>
-<p>See <a href="../architecture/sandbox-validator.html">Sandbox Validator</a>,
-<a href="../architecture/assembly-loading.html">Assembly Loading</a>, and
-<a href="new-tool-guide.html">Creating New Tools</a>.</p>
+</li>
+</ol>
+<h2 id="check">CHECK</h2>
+<p>Open the registered window in the catalog and inspect the sample state.
+For unattended validation, use <code>--headless</code> with <code>--revit-reference-dir</code>.
+See <a href="../architecture/sandbox-validator.html">Sandbox Validator</a> for the
+command and failure report. For a staged archive, use
+<a href="testing-tools.html#distribution-acceptance">Distribution acceptance</a>.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="modularity.html#tool-window-sessions">Tool-window sessions</a>,
+<a href="../architecture/theme-system.html">Theme System</a>,
+<a href="../projects/sandbox.html">Sandbox</a></p>
 
 </article>
 

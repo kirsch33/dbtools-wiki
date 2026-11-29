@@ -89,375 +89,75 @@
         <article data-uid="">
 <h1 id="modularity">Modularity</h1>
 
-<p>Tools use Core for execution, transactions, settings, logging, and window
-lifecycle. Presentation owns stable WPF shells, controls, resources, and themes.
-Tool assemblies own feature behavior, raw views, and ViewModels.</p>
-<p>Use constructor injection inside services. Resolve the first workflow from
-<code>ICommandContext</code> at the command boundary. <a href="new-tool-guide.html">Creating New Tools</a>
-describes assembly ownership and module registration.</p>
-<h2 id="service-lifetimes">Service lifetimes</h2>
-<p>The application service root lasts for one runtime generation. A command or
-modeless session owns a run scope for Revit-dependent services.</p>
+<h2 id="name">NAME</h2>
+<p>modularity - choose a shared service and keep its lifetime local</p>
+<h2 id="description">DESCRIPTION</h2>
+<p>Resolve application services from the App runtime. Resolve document work and
+tool session services from the command's run scope. Pass typed inputs and
+results between workflows.</p>
+<h2 id="service-lifetimes">SERVICE LIFETIMES</h2>
 <table>
 <thead>
 <tr>
+<th>Need</th>
 <th>Service</th>
-<th>Lifetime</th>
-<th>Purpose</th>
 </tr>
 </thead>
 <tbody>
 <tr>
+<td>Run an entry point with logging and failure presentation</td>
 <td><code>ISafeExecutor</code></td>
-<td>Singleton</td>
-<td>Error policy, logging, and notifications at entrypoints.</td>
 </tr>
 <tr>
+<td>Show an alert or selection dialog</td>
 <td><code>IAlertService</code></td>
-<td>Singleton</td>
-<td>Alert and selection dialogs.</td>
 </tr>
 <tr>
+<td>Read persisted settings</td>
 <td><code>ISettingsProvider</code></td>
-<td>Singleton</td>
-<td>Fresh typed reads and atomic batch commits.</td>
 </tr>
 <tr>
-<td><code>ToolRegistry</code></td>
-<td>Application runtime</td>
-<td>Command and hook registrations.</td>
+<td>Read or change a Revit model</td>
+<td><code>IRevitCallGate</code> or <code>ITransactionRunner</code> from the run scope</td>
 </tr>
 <tr>
-<td><code>IRevitRunScope</code></td>
-<td>Scoped</td>
-<td>Current Revit application and document access.</td>
-</tr>
-<tr>
-<td><code>IRevitCallGate</code></td>
-<td>Scoped</td>
-<td>Synchronous API callbacks in a valid Revit context.</td>
-</tr>
-<tr>
-<td><code>ITransactionRunner</code></td>
-<td>Scoped</td>
-<td>Transactions for model changes.</td>
-</tr>
-<tr>
-<td><code>ITransactionGroupService</code></td>
-<td>Scoped</td>
-<td>Group health and commit/rollback.</td>
+<td>Open a registered tool window</td>
+<td><code>ToolWindowFactory</code></td>
 </tr>
 </tbody>
 </table>
-<p>Use <code>ILogger&lt;T&gt;</code> through injection and <code>context.Logger</code> at command boundaries.
-The application logging host owns logger lifetime.</p>
-<p>Keep <code>Document</code>, <code>UIDocument</code>, and run-scope references within their command or
-session lifetime. Pass operation-specific document inputs or obtain verified
-current state from the run scope. Dispose the command/session scope only after its owned work and cleanup
-finish.</p>
-<h2 id="safe-execution">Safe execution</h2>
-<p><code>dbtools.Core.SafeExecution.Domain.ISafeExecutor</code> defines two boundaries:</p>
-<pre><code class="lang-csharp">Task RunAsync(
-    Func&lt;Task&gt; action, ILogger logger, IBannerNotifier? notifier,
-    SafeExecutionOptions opts, CancellationToken ct = default);
-
-Task&lt;SafeExecutionResult&gt; RunWithoutThrowingAsync(
-    Func&lt;Task&gt; action, ILogger logger, IBannerNotifier? notifier,
-    SafeExecutionOptions opts, CancellationToken ct = default);
-</code></pre>
-<p><code>RunAsync</code> reports, then rethrows, refusals, cancellations and failures.
-<code>RunWithoutThrowingAsync</code> records an explicit outcome for a caller that must
-contain failure, such as a Revit event callback.
-Both provide correlation IDs, timing, cancellation admission, exception
-logging, and configured notifications. <code>ToolCommand</code> already owns this boundary.
-Let workflow failures reach it.</p>
-<p><code>SafeExecutionOptions</code> requires an operation name:</p>
-<pre><code class="lang-csharp">var options = new SafeExecutionOptions(&quot;Inspect Model&quot;)
-{
-    BannerMode = SafeExecutionOptions.Mode.ErrorOnly
-};
-await executor.RunAsync(InspectAsync, logger, notifier, options, ct);
-</code></pre>
-<table>
-<thead>
-<tr>
-<th>Option</th>
-<th>Default</th>
-<th>Effect</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>LogStart</code></td>
-<td><code>true</code></td>
-<td>Log entry.</td>
-</tr>
-<tr>
-<td><code>LogCompletion</code></td>
-<td><code>true</code></td>
-<td>Log completion.</td>
-</tr>
-<tr>
-<td><code>LogFailure</code></td>
-<td><code>true</code></td>
-<td>Log a failed operation.</td>
-</tr>
-<tr>
-<td><code>BannerMode</code></td>
-<td><code>SuccessAndError</code></td>
-<td>Show success/error banners, errors only, or neither.</td>
-</tr>
-<tr>
-<td><code>CorrelationId</code></td>
-<td>Unspecified</td>
-<td>Supply an existing execution correlation ID.</td>
-</tr>
-</tbody>
-</table>
-<p><code>ErrorBanner(name, logStart, logCompletion)</code> selects error-only banners.
-<code>SuppressFailurePresentation(name)</code> suppresses banners and routine
-start/completion logs while retaining failure logging.
-Disable <code>LogFailure</code> only when an already-published lifecycle owner observes and
-logs that same fault. Preserve the failed Task.</p>
-<p>App composition supplies the default banner notifier to <code>SafeExecutor</code> for
-failure paths without a call-site notifier. Window error boundaries use
-<code>IWindowErrorLogSurface</code> and <code>WindowErrorPresenter</code>. Consumers depend on these
-contracts rather than constructing concrete logger or notification windows.</p>
-<p>Use structured log fields:</p>
-<pre><code class="lang-csharp">logger.LogInformation(&quot;Processing {Count} elements in {Document}&quot;, count, document.Title);
-logger.LogError(exception, &quot;Inspection failed for {Document}&quot;, document.Title);
-</code></pre>
-<p>Use <code>IAlertService</code> for user decisions and <code>IBannerNotifier</code> for banners.
-Propagate failures through the safe-execution boundary with their context.</p>
-<h2 id="revit-run-scopes-and-call-gates">Revit run scopes and call gates</h2>
-<p><code>IRevitRunScope</code> exposes <code>UIApplication</code>, <code>CallGate</code>, <code>GetActiveUiDocument()</code>,
-<code>GetActiveDocument()</code>, and <code>GetVerifiedActiveDocument(expectedDocument, context)</code>.
-The verification method checks validity and <code>DocumentSessionKey</code> equality
-before returning the active document. Use the verification method before operating on a retained document.</p>
-<table>
-<thead>
-<tr>
-<th>Run profile</th>
-<th>Gate</th>
-<th>Use</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>InlineUi</code></td>
-<td><code>InlineRevitCallGate</code></td>
-<td>Commands already executing in a valid Revit API callback.</td>
-</tr>
-<tr>
-<td><code>QueuedModeless</code></td>
-<td><code>QueuedRevitCallGate</code></td>
-<td>Modeless work through the App-owned ExternalEvent host.</td>
-</tr>
-</tbody>
-</table>
-<p>The gate accepts synchronous callbacks:</p>
-<pre><code class="lang-csharp">Task RunAsync(Action&lt;UIApplication&gt; work,
-    CancellationToken ct = default, RevitCallGateMode mode = RevitCallGateMode.Auto);
-Task&lt;T&gt; RunAsync&lt;T&gt;(Func&lt;UIApplication, T&gt; work,
-    CancellationToken ct = default, RevitCallGateMode mode = RevitCallGateMode.Auto);
-</code></pre>
-<p>Await the returned Task outside the callback. Do not pass <code>async</code> lambdas into
-the gate. Async-state-machine Actions and known Task/ValueTask result shapes
-are rejected before execution. An awaitable hidden in <code>object</code> or an interface
-is rejected after the callback runs. Side effects remain. Custom awaiters are
-outside this check.</p>
-<p>A Revit API callback's context applies to its synchronous prefix. An async
-continuation must acquire a valid gate again before using the Revit API.
-<code>InGate</code> reports execution within a gate callback. It does not make arbitrary
-background work safe.</p>
-<p>On normal host retirement, pending queued work is dropped and its Tasks remain
-pending, even if cancellation arrives later. Shutdown must not await these Tasks.
-Failed-startup cleanup cancels pending work instead. See
-<a href="../architecture/revit-execution-and-progress-overlay.html">Revit execution</a> for
-the full callback and shutdown contract.</p>
-<h2 id="transactions">Transactions</h2>
-<p><code>ITransactionRunner</code> wraps synchronous model modifications:</p>
-<pre><code class="lang-csharp">Task RunInActiveDocumentAsync(string name,
-    Action&lt;RevitTransactionContext&gt; action, CancellationToken ct = default);
-Task&lt;T&gt; RunInActiveDocumentAsync&lt;T&gt;(string name,
-    Func&lt;RevitTransactionContext, T&gt; action, CancellationToken ct = default);
-Task RunInDocumentAsync(Document doc, string name,
-    Action&lt;RevitTransactionContext&gt; action, CancellationToken ct = default);
-Task&lt;T&gt; RunInDocumentAsync&lt;T&gt;(Document doc, string name,
-    Func&lt;RevitTransactionContext, T&gt; action, CancellationToken ct = default);
-</code></pre>
-<p>Use <code>transaction.Document</code> inside the callback:</p>
-<pre><code class="lang-csharp">await transactions.RunInDocumentAsync(document, &quot;dbtools - Set Mark&quot;, transaction =&gt;
-{
-    var element = transaction.Document.GetElement(elementId);
-    element.LookupParameter(&quot;Mark&quot;).Set(mark);
-}, ct);
-</code></pre>
-<p>The runner selects a <code>SubTransaction</code> when the document is modifiable and a new
-<code>Transaction</code> otherwise. It enforces document context and applies
-<code>TransactionFailurePreprocessor</code>. The callback rules match the call gate:
-no async Actions or Task/ValueTask results. Give each transaction a descriptive undo name.</p>
-<h3 id="transaction-groups">Transaction groups</h3>
-<p><code>ITransactionGroupService</code> groups several transactions into one undo operation:</p>
-<pre><code class="lang-csharp">bool IsActive { get; }
-Task BeginAsync(string name, CancellationToken ct = default);
-Task FinalizeAsync(TransactionGroupFinalization finalization,
-    CancellationToken ct = default);
-Task&lt;bool&gt; IsGroupHealthyAsync(CancellationToken ct = default);
-</code></pre>
-<p>Finalize with <code>TransactionGroupFinalization.Commit</code> to assimilate the group or
-<code>Rollback</code> to discard it.
-<code>IsGroupHealthyAsync</code> returns true when no group exists and false when an active
-group has lost its healthy started state.</p>
-<p>The session/workflow owner must finalize on success, failure, and cancellation.
-Use a separate cancellation token for cleanup when the operation is canceled.
-Attempt all owned cleanup and retain both the operation and finalization errors.
-Do not use an unguarded <code>finally</code> exception that hides the operation's failure.
-Long-lived tool sessions also own the ordering of persistence, window closure,
-group finalization, and scope disposal.</p>
-<h2 id="alerts-and-selection">Alerts and selection</h2>
-<p><code>IAlertService.Show(AlertRequest)</code> presents a request-based dialog. The
-<code>AlertServiceExtensions</code> methods in <code>dbtools.Core.Alert.Workflow</code> build the
-confirmation and selection requests and present them through <code>Show</code>:</p>
-<pre><code class="lang-csharp">AlertResult Show(AlertRequest request);
-bool Confirm(this IAlertService alerts, string message,
-    IWindowOwnerHandleProvider ownerHandleProvider, string title = &quot;dbtools&quot;);
-T? SelectSingle&lt;T&gt;(this IAlertService alerts, AlertSelectionRequest&lt;T&gt; request) where T : class;
-IReadOnlyList&lt;T&gt; SelectMultiple&lt;T&gt;(this IAlertService alerts, AlertSelectionRequest&lt;T&gt; request) where T : class;
-</code></pre>
-<p>Confirmation requires an owner provider. In a command:</p>
-<pre><code class="lang-csharp">var alerts = context.Resolve&lt;IAlertService&gt;();
-if (!alerts.Confirm(&quot;Delete the selected elements?&quot;, context.OwnerHandleProvider))
-    return;
-</code></pre>
-<p>Selection requests supply choices, a display function, window title, header,
-and owned window options. For example:</p>
-<pre><code class="lang-csharp">var selected = alerts.SelectSingle(new AlertSelectionRequest&lt;Level&gt;(
-    levels, level =&gt; level.Name, &quot;Select Level&quot;, &quot;Target Level&quot;,
-    new AlertWindowOptions(context.OwnerHandleProvider))
-{
-    Message = &quot;Choose the target level.&quot;
-});
-</code></pre>
-<p>Core owns selection policy, body construction, and typed result extraction; a
-test substitute implements <code>Show</code> only.</p>
-<h2 id="settings">Settings</h2>
-<p>Inject <code>ISettingsProvider</code> and the typed <code>SettingsSection&lt;T&gt;</code>. Call <code>Get(section)</code>
-at the operation boundary for a fresh snapshot. Reads layer <code>appsettings.json</code>
-and the current per-year user file. Commit one or more section writes as a batch:</p>
-<pre><code class="lang-csharp">var options = settings.Get(section);
-options.AutoUpdateEnabled = true;
-await settings.CommitAsync(new[] { section.CreateWrite(options) }, ct);
-</code></pre>
-<p>Do not retain a settings snapshot in a singleton when subsequent operations
-need saved changes. <a href="settings-packs.html">Settings Packs</a> owns DTO restrictions,
-source-generated metadata, file locking, save timing, and post-commit errors.</p>
-<h2 id="shared-ui-resources">Shared UI resources</h2>
-<p><code>dbtools.Presentation.ThemeBrushKeys</code> exposes <code>ComponentResourceKey</code> values.
-Use dynamic resources so the window's theme supplies each brush:</p>
-<pre><code class="lang-xml">&lt;Border xmlns=&quot;http://schemas.microsoft.com/winfx/2006/xaml/presentation&quot;
-        xmlns:x=&quot;http://schemas.microsoft.com/winfx/2006/xaml&quot;
-        xmlns:theme=&quot;clr-namespace:dbtools.Presentation;assembly=dbtools.Presentation&quot;
-        Background=&quot;{DynamicResource {x:Static theme:ThemeBrushKeys.Surface}}&quot;&gt;
-    &lt;TextBlock Text=&quot;Inspection&quot;
-               Foreground=&quot;{DynamicResource {x:Static theme:ThemeBrushKeys.Body}}&quot; /&gt;
-&lt;/Border&gt;
-</code></pre>
-<p>Keys cover brand, surface, text, status, and DataGrid brushes. Use the actual
-members in <code>ThemeBrushKeys.cs</code> and tokens in <code>Resources/Tokens.xaml</code>. Do not
-invent string keys or duplicate color values. Window-scoped resources avoid
-changing another add-in's theme. See the <a href="../architecture/theme-system.html">Theme System</a>.</p>
-<p>Merge the stable Presentation theme into a raw view through <code>ResourceUri</code>:</p>
-<pre><code class="lang-xml">&lt;Grid xmlns=&quot;http://schemas.microsoft.com/winfx/2006/xaml/presentation&quot;
-      xmlns:resources=&quot;clr-namespace:dbtools.Presentation.Resources;assembly=dbtools.Presentation&quot;&gt;
-    &lt;Grid.Resources&gt;
-        &lt;ResourceDictionary&gt;
-            &lt;ResourceDictionary.MergedDictionaries&gt;
-                &lt;ResourceDictionary Source=&quot;{resources:ResourceUri Resources/Theme.xaml}&quot; /&gt;
-            &lt;/ResourceDictionary.MergedDictionaries&gt;
-        &lt;/ResourceDictionary&gt;
-    &lt;/Grid.Resources&gt;
-&lt;/Grid&gt;
-</code></pre>
-<p><code>ResourceUri</code> selects the loaded Presentation assembly's versioned resource URI.
-Keep raw views on stable resources rather than constructing payload pack URIs.</p>
-<h3 id="design-tokens">Design tokens</h3>
-<p><code>Resources/Tokens.xaml</code> defines spacing, padding, corner radius, and typography.
-Use the token with the property type it expects:</p>
-<table>
-<thead>
-<tr>
-<th>Token</th>
-<th>Type and value</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>Spacing4</code>, <code>Spacing8</code>, <code>Spacing16</code></td>
-<td>Thickness values of 4, 8, and 16.</td>
-</tr>
-<tr>
-<td><code>Spacing4.Value</code>, <code>Spacing8.Value</code>, <code>Spacing16.Value</code></td>
-<td>Double values for scalar properties.</td>
-</tr>
-<tr>
-<td><code>Pad8</code>, <code>Card.Padding</code></td>
-<td>Thickness values of 8 and <code>16,12</code>.</td>
-</tr>
-<tr>
-<td><code>ButtonGap</code></td>
-<td>Thickness <code>8,0,0,0</code>: space before each button after the first in a row.</td>
-</tr>
-<tr>
-<td><code>Size.Control</code></td>
-<td>Double value of 28 for the height of compact controls, including buttons in a <code>DialogFooter</code>.</td>
-</tr>
-<tr>
-<td><code>MinHeight.Button</code></td>
-<td>Double value of 28 for the minimum height of a themed button.</td>
-</tr>
-<tr>
-<td><code>Radius4</code>, <code>Radius8</code></td>
-<td>CornerRadius values of 4 and 8.</td>
-</tr>
-<tr>
-<td><code>FontSize.Body</code>, <code>FontSize.Title</code>, <code>FontSize.Header</code></td>
-<td>Double values of 13, 15, and 20.</td>
-</tr>
-</tbody>
-</table>
-<h2 id="tool-window-sessions">Tool-window sessions</h2>
-<p>A raw tool view uses framework or stable Presentation types. It has no Window
-root, <code>x:Class</code>, code-behind event attributes, tool CLR namespaces, payload BAML,
-or implicit templates for tool types. Bind display values explicitly.</p>
-<p>Core's <code>ToolWindowFactory</code> installs the theme, owner, icon, error boundary, and
-progress lifecycle before parsing. It registers the session for normal closure
-and runtime-generation retirement:</p>
-<pre><code class="lang-csharp">using var xaml = new MemoryStream(ToolWindowXaml.ReadEmbeddedResource(
-    typeof(MyToolWindowViewModel).Assembly,
-    &quot;dbtools.ToolViews.MyTool.MyToolWindow.xaml&quot;));
-var session = factory.CreateModal(xaml, viewModel,
-    new ToolWindowOptions { Title = &quot;My Tool&quot;, Width = 800, Height = 600 });
-_ = session.ShowDialog();
-</code></pre>
-<p>Use <code>factory.CreateModeless(...)</code> and <code>session.Show()</code> for a modeless surface.
-<code>CreateModal</code> returns <code>IModalToolWindowSession</code> with <code>ShowDialog</code> and <code>HideForPick</code>.
-<code>CreateModeless</code> returns <code>IModelessToolWindowSession</code> with <code>Show</code>.
-Both inherit the common lifecycle surface from <code>IToolWindowSession</code>.
-Register payload handlers and owned cleanup through the session. A custom
-<code>initializeShell</code> callback owns the initializer it creates and must register
-its disposal through <code>session.AddCleanup</code>.</p>
-<p>Normal close dispatches payload Closed handlers before releasing owned state.
-Retirement of an open session also clears its view graph. Keep the application
-run scope alive through failure-bearing session completion. <code>Window.Close()</code>
-alone does not establish that asynchronous cleanup finished.</p>
-<p>Presentation owns shells and <code>ToolWindowCallbackScope</code>. Core and tool assemblies
-can belong to a replaceable product generation. Stable controls and resources
-must not retain a retired ViewModel, callback, or tool type. This contract also
-applies to Settings, alerts, logger windows, banners, and progress UI.</p>
-<p><a href="sandbox-integration.html">Sandbox Integration</a> covers previews and native WPF
-validation. <a href="hooks.html">Hooks</a> covers subscriptions that also need generation-safe
-shutdown.</p>
+<p>Keep scoped services out of singletons. When a modeless command needs long-lived
+work, bind its scope to the window session.</p>
+<p>Inside the gate, use <code>IRevitRunScope.GetVerifiedActiveDocument</code> when work
+must still target a retained document. It checks object validity and
+document session identity and returns the verified active document.</p>
+<h2 id="safe-execution">SAFE EXECUTION</h2>
+<p><code>ISafeExecutor.RunAsync</code> applies the logging and banner policy and propagates
+failures. <code>RunWithoutThrowingAsync</code> returns a <code>SafeExecutionResult</code>. At a tool
+entry point, name the operation with <code>SafeExecutionOptions</code> so the logs
+identify the work. See <a href="../projects/core.html#toolcommand">ToolCommand</a>.</p>
+<h2 id="revit-run-scopes-and-call-gates">REVIT RUN SCOPES AND CALL GATES</h2>
+<p>Use <code>InlineUi</code> inside an active Revit callback or <code>QueuedModeless</code> for work
+from a modeless window. Use <code>ITransactionRunner</code> for model writes.
+<a href="../architecture/revit-execution-and-progress-overlay.html">Revit Execution and Progress Overlay</a>
+describes the gate and transaction contracts.</p>
+<h2 id="tool-window-sessions">TOOL-WINDOW SESSIONS</h2>
+<ol>
+<li>Embed the view as raw XAML. Use framework and stable Presentation types.
+See <a href="../architecture/theme-system.html#tool-views">Tool views</a>.</li>
+<li>Create a session with <code>ToolWindowFactory.CreateModal</code> or <code>CreateModeless</code>.
+Call <code>ShowDialog</code> on the modal session or <code>Show</code> on the modeless session.</li>
+<li>Register subscriptions and cleanup with the session. A custom shell
+initializer must register its own cleanup with <code>AddCleanup</code>.</li>
+<li>Keep the scope alive through window cleanup. <code>Closed</code> completes after
+an accepted user close and its cleanup. Forced retirement leaves
+<code>Closed</code> pending. Register work that must run on either close path
+through <code>AddCleanup</code>.</li>
+</ol>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="settings-packs.html">Settings Packs</a>,
+<a href="sandbox-integration.html">Sandbox Integration</a>,
+<a href="hooks.html">Hooks</a></p>
 
 </article>
 

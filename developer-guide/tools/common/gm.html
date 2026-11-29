@@ -89,351 +89,103 @@
         <article data-uid="">
 <h1 id="global-mapper-gm">Global Mapper (GM)</h1>
 
-<h2 id="overview">Overview</h2>
-<p>Global Mapper finds duplicate or related Revit content, captures mapping intent, and previews and applies replacements through Commit Review.
-Its main window is modeless. Commit Review is modal and keeps a reversible apply group open until the user keeps or rolls back changes.
-The <a href="gm-spec.html">architecture specification</a> defines state, capture, execution, and lifetime contracts.
-The <a href="../../../user-guide/tools/gm.html">user guide</a> describes mapping workflows.</p>
-<h2 id="architecture">Architecture</h2>
-<h3 id="source-and-registration">Source and registration</h3>
-<p>Source: <code>src/Tools/Common/GM/</code>. The assembly and tool ID are <code>dbtools.GM</code>.
-<code>manifest.yml</code> registers:</p>
-<table>
-<thead>
-<tr>
-<th>Surface</th>
-<th>Value</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Module</td>
-<td><code>dbtools.GM.App.Composition.Revit.GmToolModule</code></td>
-</tr>
-<tr>
-<td>Command and availability</td>
-<td><code>dbtools.GM.App.Composition.Revit.GmCommand</code></td>
-</tr>
-<tr>
-<td>Run profile</td>
-<td>QueuedModeless</td>
-</tr>
-<tr>
-<td>Ribbon</td>
-<td>Common panel, Global Mapper, order 30, icon key <code>gm</code></td>
-</tr>
-<tr>
-<td>Main raw view</td>
-<td><code>dbtools.ToolViews.GM.GmWindow.xaml</code>, Modeless</td>
-</tr>
-<tr>
-<td>Commit Review raw view</td>
-<td><code>dbtools.ToolViews.GM.GmCommitReviewWindow.xaml</code>, Modal</td>
-</tr>
-</tbody>
-</table>
-<p>Sandbox uses internal design-time view models with public binding properties:
-<code>dbtools.GM.App.DesignTime.GmWindowDesignTimeViewModel</code> and
-<code>dbtools.GM.Features.CommitReview.DesignTime.GmCommitReviewWindowDesignTimeViewModel</code>.</p>
-<h3 id="ownership">Ownership</h3>
-<table>
-<thead>
-<tr>
-<th>Owner</th>
-<th>Responsibility</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>App/Composition</code></td>
-<td>Service registration, session and row graph construction</td>
-</tr>
-<tr>
-<td><code>App/Sessions</code></td>
-<td>Workspace implementations, cross-pane row refresh, UI-state restore and close persistence, attachment, close, shutdown, modeless lifetime</td>
-</tr>
-<tr>
-<td><code>App/Startup</code>, <code>App/Navigation</code></td>
-<td>Initialization, page activation, prewarm, pending navigation</td>
-</tr>
-<tr>
-<td><code>App/Persistence</code>, <code>App/State</code></td>
-<td>UI-state storage and feature-to-domain state construction</td>
-</tr>
-<tr>
-<td><code>Domain</code></td>
-<td>Project state and its family inventory, identity, element names, parameters, categories, workspace, cache and operation contracts</td>
-</tr>
-<tr>
-<td><code>Features/Categories</code></td>
-<td>Curated categories</td>
-</tr>
-<tr>
-<td><code>Features/Families</code></td>
-<td>Family inventory and document lifecycle</td>
-</tr>
-<tr>
-<td><code>Features/FamilyMapping</code></td>
-<td>Family/type rows, nested usage, scan, selection, and type creation</td>
-</tr>
-<tr>
-<td><code>Features/Mapping</code></td>
-<td>Intent, row-to-intent translation, conflicts, plans, and replacement execution</td>
-</tr>
-<tr>
-<td><code>Features/CommitReview</code></td>
-<td>Review planning, modal workflow, reports, verification, finalization, refresh port</td>
-</tr>
-<tr>
-<td><code>Features/DeepScan</code></td>
-<td>Family scanning, completeness, cache, hydration, refresh</td>
-</tr>
-<tr>
-<td><code>Features/Duplicates</code></td>
-<td>Detection, matching, selections, tree, and type mapping</td>
-</tr>
-<tr>
-<td><code>Features/Usage</code></td>
-<td>Indexing, options, matching, preview, selection, and usage rows</td>
-</tr>
-<tr>
-<td><code>Features/SharedParameters</code></td>
-<td>Authoring, formulas, parameter operations, rows, and tree</td>
-</tr>
-<tr>
-<td><code>Features/Similarity</code></td>
-<td>Name scoring and score presentation</td>
-</tr>
-<tr>
-<td><code>Features/Previews</code></td>
-<td>Material/style catalogs and preview values</td>
-</tr>
-<tr>
-<td><code>Features/SavedMappings</code></td>
-<td>Strict persistence envelope, clear, and reapply</td>
-</tr>
-<tr>
-<td><code>Features/ViewOperations</code></td>
-<td>View and element navigation</td>
-</tr>
-<tr>
-<td><code>Revit</code></td>
-<td>Tool-wide document and name adapters</td>
-</tr>
-</tbody>
-</table>
-<p>Feature packages own their local domain, planning, execution, Revit, views, and workflow where present.
-App composes cross-feature sequences through feature-owned ports. Features do not import App.</p>
-<p>GM identifiers spell out <code>SharedParameter</code>; none abbreviate it to <code>SP</code>.
-<code>ICuratedCategoryQuery.GetCuratedFamilyCategoriesAsync</code> returns the owner-selected Families categories, in this
-order: Detail Items, Generic Annotations, Generic Models, Structural Framing, Structural Columns, Structural
-Foundations, Structural Connections, Specialty Equipment, Mechanical Equipment, Doors, Windows, Furniture, Casework,
-and Title Blocks. Generic Annotations is always available. The others appear when the project has a loadable family
-in that category.
-<code>IAuthoringCategoryQuery.GetFamilyCategoriesAsync</code> supplies Shared Parameters with the categories of loadable
-families in the project, sorted by label.</p>
-<h3 id="wpf-presentation">WPF presentation</h3>
-<p><code>GmWindowPresenter</code> loads <code>App/Views/GmWindow.xaml</code> through <code>ToolWindowFactory</code>.
-Its binding source is App/ViewModels/GmWindowViewModel. Commit Review binds to
-Features/CommitReview/ViewModels/GmCommitReviewWindowViewModel.
-The runtime and design-time view models expose raw fragment bytes for six feature panes.
-Stable <code>GmRawViewConverter</code> parses those fragments. OneTime fragment bindings use the nearest <code>categoryTabs</code> ancestor.
-The host assigns shell and raw-root DataContext synchronously before the first dispatcher pump,
-so the first DataBind/layout pass can materialize each pane. OneTime retains it across tab switches.
-Feature panes bind to their feature view models. Parent commands, category selection, and empty-state labels address the shell DataContext.</p>
-<p>Stable WPF registrations, controls, converters, selectors, attached behaviors, and shared resources
-live in <code>src/dbtools.Presentation/Tools/GM/</code>, namespace <code>dbtools.Presentation.Tools.GM</code>.
-Each raw view merges Presentation’s <code>Resources/Theme.xaml</code> and references stable dictionaries with versioned ResourceUri values.
-<code>GmViewResources.xaml</code> owns Mapping and Similarity styles without a second theme merge.
-Payload views have no code-behind, dependency properties, or implicit payload-type templates.
-Bindings use INotifyPropertyChanged sources or OneTime for immutable values.
-Raw templates use string keys with explicit fallbacks.
-<code>GmViewXaml</code> exposes embedded bytes for raw-XAML tests and hosted views.
-App Pure reads the GM assembly's fixed logical resources directly.</p>
-<p>Families and Usage source cells reserve space for badges before measuring the label. The badges sit beside the label.
-<code>DataGridTextCell</code> and <code>CutTextToolTip</code> expose the whole label when it is cut.
-The Duplicates and Shared Parameters trees measure their rows within the visible width.
-The Duplicates inspector and the <strong>SP Authoring</strong> list apply <code>RGap8</code> as scroll content padding.
-The padding leaves space between the right border of the content and the vertical scrollbar.</p>
-<p>Mapping target ComboBoxes use <code>GmComboBoxDropDownCommandBehavior</code>. It runs the selection command at Background
-priority when an open drop-down closes with a different logical item. It also runs the command when WPF changes a
-closed combo's selection through keyboard navigation or TextSearch. WPF uses Up and Down to select adjacent items
-while the drop-down is closed. For noneditable combos, Left and Right also select adjacent items, and Home and End
-select the first and last items. Page Up and Page Down navigate only while the drop-down item host is visible.
-Binding, refresh, and option-population changes outside those input routes do not run the command. The open command
-supplies lazy options when the user opens a target combo.</p>
-<p>Commit Review owns one Revit callback around planning, ShowDialog, finalization, and refresh.
-Core WindowOwnerModalityScope disables Revit and other top-level windows through that callback
-and restores only the windows it disabled. During planning, the GM owner remains available for its overlay and Cancel action.
-ShowDialog disables that owner while the review dialog is visible. ShowDialogCommitReviewDialogHost dims the owner
-(opacity 0.5, no hit testing) only for the dialog's lifetime, so planning never dims it.
-User close returns the session finalization. Forced retirement returns none.
-IsRetired is true for both outcomes and cannot distinguish them.
-Keep triggered from WPF Closing queues the final Close because WPF rejects reentrant Close there.</p>
-<p>The GM window, Duplicate Type Mapping and Commit Review use CenterOwner startup: WPF centers each window on its
-owner (Revit for GM, GM for the other two) and keeps it inside that monitor's work area.
-Duplicate Type Mapping uses a registered modeless shell owned by GM, with a taskbar entry.
-Commit Review has an explicit finalization decision and a cleanup close gate.
-Cleanup requests cancellation, waits for a safe rollback boundary, and propagates cancellation, timeout, or rollback failures.
-A failed cleanup leaves the review window open. Row refresh and owner closure follow successful cleanup.</p>
-<p>Design-time shared-parameter composition uses the production feature/projection graph with explicit host replacements,
-including NoopFamilyParameterQuery. Authoring receives a registered parameter-signature provider.</p>
-<h2 id="data-and-contracts">Data and contracts</h2>
-<p>The <a href="gm-spec.html#data-and-contracts">architecture specification</a> defines project state, mapping intent, persistence, and execution results.</p>
-<h2 id="workflows">Workflows</h2>
-<h3 id="commit-review-feedback">Commit Review feedback</h3>
-<p><code>CommitReviewApplyOverlayWorkflow</code> reports progress synchronously during inline Revit work.
-Each report updates <code>BusyText</code> on the owner dispatcher and the operation overlay supplied by <code>RunAsync</code>.</p>
-<p><code>NestedFamilyWriter</code> uses <code>ElementDisplayName</code> to include the root family name and ID in applied and skipped messages.
-The name comes from the plan's family edit batch. If the name is missing, the messages use <code>Element (id &lt;id&gt;)</code>.</p>
-<h3 id="apply-and-family-types">Apply and family types</h3>
-<p>A family’s Apply box reflects the checked type rows. Checking the family checks the types that have a valid
-target. Clearing it excludes every type. A mix shows as partly checked. The plan takes replacements from checked
-type intents. An unchecked type keeps its instances, and the source family stays loaded.</p>
-<p>Apply exclusions are part of Mapping Intent. The row projections and automatic matching preserve them.
-On close, GM saves explicit exclusions with their target. The saved-mapping store restores rows without a
-target as excluded and reports malformed data without discarding the file.</p>
-<p><code>ReplacementParameterMigration</code> takes source type labels from <code>TypeReplacementOperation</code> and <code>CreateTypeOperation</code>.
-It reports the source type label and ID when the capture has no value for that type and parameter.</p>
-<h3 id="startup-performance">Startup performance</h3>
-<p>Startup logs Information-level elapsed time for five overlay steps.
-Before the overlay, it logs <code>GM startup: &quot;&lt;step&gt;&quot; ended in &lt;ms&gt; ms.</code> for the UI state load, the wait
-for first paint, and each of the three startup reads (family categories, shared parameter categories and
-shared parameter groups), also when a step fails.
-Usage indexing logs each catalog/index source duration and completion state.
-Failure or cancellation records the interrupted step and elapsed time, including queued Revit-call time.
-Overlay visibility is not the timing source.</p>
-<p>A family expansion builds a missing usage index first, because that build makes its own Revit calls. It then
-runs every other Revit read through <code>IRevitCallBatch</code> in one Revit callback: the source and target parameter
-names, the one-instance usage walk, the nested names and inline previews, the type sample and the instance
-values of its first instance. Gate calls made inside the callback run inline. A read that continues after the
-callback queues its later calls, and <code>GmSessionDocumentCallBatch</code> logs that at Debug. The expansion reads no views list;
-the Views panel reads it for the selected row. A views-list double-click calls
-<code>IViewOps.ShowElementInViewAsync</code>. Selecting a type updates the parameter examples from its first placed instance.
-A parameter-example read that GM cancels finishes without a window error.</p>
-<p><code>ViewOpsQuery</code> checks a view-owned element only in the view group of its owner view: the primary view and its
-dependent views. Both the cross-view search of a navigation and the views list of a family use this rule.
-For cross-view navigation to a model element, it checks the open views before it searches the other views in name order.
-<code>QueryElementsByParam</code> walks the views in name order, stops at its cap, and reads the parameters of an element
-once when several views show it. Opening Duplicates reads the shared parameter file in one Revit call.
-It reuses the published family inventory and Usage index while their document revision is current.
-Detection queues missing names in separate batches of up to 200 IDs and checks cancellation between them.
-The line-style, object-style, and material previews share one Revit callback. Matching keeps the three kinds separate.
-A duplicate scan that refreshes Usage shares one style and material geometry sample with that refresh.</p>
-<p>Shared Parameters authoring builds project state once for all authoring categories. It batches parameter-name reads,
-type samples, and coverage reads, then builds each category's rows in memory. Evidence and group changes rebuild the
-rows under the session operation gate and progress overlay.</p>
-<p>The By Parameter use scan reports the family count through the operation overlay. Cancel stops its token between family visits.</p>
-<p>Project state and Commit Review count placed family instances in one document collector pass. Both include sheet-owned
-instances. Parameter discovery prefers model-owned and visible view-owned instances before the remaining placements.
-Geometry scans discover owner IDs through a quick filter, then visit eligible owners with instances and apply Revit view
-visibility. Type IDs retain collector order and cache per project state. Style and material indexing read the style
-classification and sample IDs in one callback. Each geometry callback processes up to 100 samples and checks cancellation between them.
-Each family contributes its dependent styles once per build. Styles use the sample view where available.
-Material bodies use view-independent geometry. Styles and material bodies share the geometry read when both use the same options and the same body.
-Each option-building pass owns immutable name profiles and retains numeric-suffix and multiset-bigram scoring.</p>
-<p><code>Features/Usage/FamilyFastIndex/UsageFamilyFastIndexCollector</code> records material and object-style
-evidence without Revit types. It keeps distinct paths, direct and nested usage flags,
-and maximum depth for each positive ID. <code>UsageFamilyFastIndexBuilder</code> reads a placed
-instance through Revit and supplies traversal contexts to the collector.
-When a reviewed family read lacks a source object style, planning finds placed samples and builds one style lookup.
-Each Revit call processes up to 100 samples. Review Plan yields between calls so Cancel can take effect.</p>
-<h3 id="row-refresh-and-ui-dispatch">Row refresh and UI dispatch</h3>
-<p><code>App/Sessions/RowRefresh/CrossPaneRowRefresh</code> owns every cross-pane row refresh trigger and its order:
-filter change, Usage page activation, startup, Usage publication, category change, Deep Scan,
-saved-mapping clear, and commit with Continue or Close. Each trigger is a named method that documents its order.
-FilterRefreshWorkflow, PageActivationWorkflow, and StartupRowWorkflow call these methods.</p>
-<p><code>MappingConflictWorkflow</code> hydrates resolved rows under the session's <code>MappingUpdateSuppression</code> lease.
-The lease publishes pending operations after the conflict report reflects the resolved choices.</p>
-<p><code>Domain/ProjectStates/ProjectStateStore</code> owns the family inventory: FamilyIds, the positive SymbolIds,
-FamilyInstanceCounts, and SymbolToFamily. A project-state replacement derives the inventory from the new state.
-A fresh family scan and a category snapshot restore replace it through ReplaceFamilyInventory.
-Name resolution, initialization, Deep Scan, and snapshot storage read the store when they run.
-Pending operation counts use the store's Deep Scan projections to check whether an object-style mapping affects a family.</p>
-<p><code>SharedParametersViewModel.ShowFamily</code> uses <code>ElementNamesCache</code> when the authoring category or row is missing.
-The error names the last known family and falls back to its ID.</p>
-<p>The session operation gate, pending page selection, Duplicates pane rebuilds, Usage publication,
-option rendering, and Family Mapping inline previews dispatch UI work through the GM window's dispatcher,
-which <code>WindowSessionServices</code> provides after the window exists. They do not use the ambient application dispatcher or the default owner registry.</p>
-<p>A failed option-rendering refresh shows one &quot;GM Option Rendering&quot; error banner.
-A replacement refresh and the close drain do not report it again.
-A failed debounced Duplicates rebuild shows one &quot;GM Duplicates Rebuild&quot; error banner.</p>
-<h2 id="testing">Testing</h2>
-<p>Pure tests mirror App, Domain, and Features owners. Test builders, external fakes, and assertions live in Tests/Support.
-Project-state and name-cache tests live under Tests/Domain. Duplicate projection tests live under Tests/Features/Duplicates.
-The hosted <code>ElementNameQueryTests</code> check element and category names from Revit.
-Pure <code>ElementNameBatchQueryTests</code> checks cancellation and dispatcher affinity between batches.
-CommitReviewPlanContextTests mirrors Features/CommitReview/Planning.
-Saved mappings, authoring, and usage matching also mirror their subjects.</p>
-<p><code>UsageFamilyFastIndexCollectorTests</code> directly tests fast-index aggregation in the Pure suite.
-<code>UsageFamilyFastIndexBuilderTests</code> checks extraction from placed instances and missing-sample
-handling in Revit.</p>
-<p><code>Tests/Integration/Revit/App/Sessions/Revit/GmModelessSessionTests.cs</code> launches the production session
-through its queued App run scope and GmWindowViewModelBuilder.
-It observes the raw view in the stable shell on the dispatcher.
-Normal-close tests overlap close requests and await shared completion, shutdown, one Closed event, cleanup, and scope disposal.
-Retirement tests wait for Idle, retire synchronously, and check collection without another dispatcher pump.
-ForcedRetirement_AfterApply_RollsBackTheOpenGroupAndReturnsWithoutHanging retires after a real apply
-and checks model restoration and group finalization before child-scope disposal in the same Revit turn.</p>
-<p>Revit-hosted Commit Review tests use <code>testing/TestSupport/GM/Fakes/HiddenCommitReviewDialogHost</code>
-in place of ShowDialog to satisfy hidden-desktop window ownership.
-Its dispatcher frame ends on retirement. IToolWindowSession.Closed does not complete after forced retirement,
-so awaiting that event would retain the Revit callback until timeout.
-A 60-second deadline retires a session left open and fails the test.</p>
-<p>Pure GM tests cover family duplicate Accept through type planning, Apply projection, signal-driven row refresh,
-pending-operation eligibility, and placement refusal. <code>FamilyMetadataServiceTests</code> covers the Revit placement types.</p>
-<p>GM Revit-hosted fixture models, named views, family symbols, line styles, materials, and
-expected production outcomes are required repository baselines. Missing baselines and
-false production results fail with the model path and running year. Fixture teardown and
-transaction-group finalization failures also fail and are aggregated with a primary test
-failure when both occur.</p>
-<p>Shared-parameter repair fixtures create disposable active projects. The end-to-end cases
-create the repair families, bindings, stored values, schedules, and view filters in the project.
-The grouped-label cases load the staged tag and footing families once per fixture and seed
-their project bindings. Revit 2027 also places a tag on a footing for the successful repair
-case. Each case opens the saved fixture project and closes it without saving.</p>
-<p>GM Local tests enter the native callback through <code>RevitHost</code> for work that finishes in the current turn.
-Active-document tests resolve the GM gate, Core transaction services, and GM writers and adapters from a bound App run scope.
-Family batch tests decorate the registered family document service to observe or refuse Revit operations.
-Usage sampling and Family Deep Scan count callbacks at the scope's Revit gate.
-The mapping executor uses its own scoped transaction runner for GM document admission and Revit failure diagnostics.
-<code>HostedCommitReview</code> uses one App provider for the composing scope and its modal child scopes.
-The command tests use the production presenter with <code>HiddenCommitReviewDialogHost</code>.
-The fixture registers its hidden owner's overlay at creation and releases it during disposal.
-The style writer, Usage index and graphics style catalog share one line-style query cache within that scope.
-<code>CommitReviewSessionFactoryTests</code> exercises apply, verification and the snapshot handed back to Usage.
-<code>FamilyReviewReaderTests</code> checks family reload invalidation and family inventory restoration after Revit Undo.
-Undo runs after the posting callback returns, so the fixture uses GM HostedTurns.</p>
-<p><code>dbtools.GM.HostedTurns.Local.Tests</code> contains <code>DeepScanOrchestratorPipelineTests</code>,
-<code>FamilyDeepScanTests</code>, <code>FamilyReviewReaderTests</code>, and <code>GmQueuedTurnScenarioTests</code>.
-The Deep Scan tests wait for queued work after a file read or dispatcher yield.
-The modeless scenarios start commands on the dispatcher after the launch callback returns.
-They record native turns, queued calls and elapsed time for startup, family expansion, tab switching,
-Commit Review and Views navigation. They record enqueue-to-callback wait for each action.
-Zero-turn checks wait for GM, the dispatcher, and the Revit gate queue to become idle.
-The Commit Review scenario checks that the original instances use the selected family after Keep.</p>
-<p><code>dbtools.GM.Pure.Tests.csproj</code> references the desktop <code>dbtools.GM.csproj</code>.
-<code>GmPureTestComposition</code> calls <code>AddGm</code> and opens one service scope per session.
-It replaces Revit adapters, host services, and persistence paths for the fixture.
-<code>GmSessionComposer</code> builds the panes, row refresh, and Commit Review from that scope.
-The Pure binding fixtures use the same pane composition.
-Startup and Deep Scan fixtures run the session workflows with supplied Revit reads.
-Deep Scan reads and clears an isolated cache directory.
-Trace logging records shared-parameter filter requests, mapping option invalidations, and Deep Scan Usage refreshes.
-<code>GmSessionDocumentGateTests</code> resolves the real gate and exercises modal admission and multicast validation.
-Pure tests can load Revit types from stub assemblies. A native Revit call requires a hosted fixture.
-<code>OverwriteFamilyLoadOptionsTests</code> supplies a Revit family to the reload callbacks to check shared identity and overwrite rules.</p>
-<p>Run the GM checks that the change can affect. See <a href="../../index.html#choosing-checks">Choosing checks</a>.</p>
-<pre><code class="lang-bash">dotnet build build/Build.proj -t:BuildApp
-dotnet build build/Build.proj -t:BuildTests
-dotnet test testing/Daemon/Pure/GM.Pure.Entry.csproj
-DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/GM.Hosted.Entry.csproj
-DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/GM.HostedTurns.Hosted.Entry.csproj
+<h2 id="name">NAME</h2>
+<p>dbtools.GM - plan, apply and verify mappings in the active Revit project</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="lang-text">source    src/Tools/Common/GM/
+assembly  dbtools.GM.dll
+module    GmToolModule
+command   GmCommand  (QueuedModeless)
 </code></pre>
-<p>The Pure project targets <code>net10.0-windows</code> and requires <code>Microsoft.WindowsDesktop.App</code>
-on the worker. The hosted Entry projects run in Revit on the daemon's hidden desktop.</p>
-<h2 id="limitations">Limitations</h2>
-<p>The session key uses the document hash code, which can collide. The <a href="gm-spec.html#limitations">specification</a> describes family-document and line-style limits.</p>
+<h2 id="description">DESCRIPTION</h2>
+<p>Global Mapper holds pending mappings in a modeless document session.
+See the <a href="../../../user-guide/tools/gm.html">user guide</a> for the actions in the
+window and the <a href="gm-spec.html">architecture specification</a> for the internal
+data model.</p>
+<h2 id="structure">STRUCTURE</h2>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Owner</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Window launch and composition</td>
+<td><code>GmModelessSessionFactory</code> and <code>GmSessionComposer</code></td>
+</tr>
+<tr>
+<td>Document and family inventory</td>
+<td><code>GmSessionDocumentGate</code> and <code>ProjectStateStore</code></td>
+</tr>
+<tr>
+<td>Pane reads and projections</td>
+<td><code>Features/Families/</code>, <code>Features/Usage/</code>, <code>Features/Duplicates/</code> and <code>Features/SharedParameters/</code></td>
+</tr>
+<tr>
+<td>Intent and execution</td>
+<td><code>Features/Mapping/</code> and <code>Features/CommitReview/</code></td>
+</tr>
+<tr>
+<td>Saved mappings</td>
+<td><code>SavedMappingStore</code> and <code>SavedMappingRestoreWorkflow</code></td>
+</tr>
+</tbody>
+</table>
+<p>Keep production feature code independent of <code>App/</code>. The design-time
+<code>FixedParameterUseQuery</code> uses sample data from <code>App.DesignTime.SampleData</code>.</p>
+<h2 id="contracts">CONTRACTS</h2>
+<ol>
+<li>The modeless window owns an App run scope separate from the launch
+command. <code>GmSessionDocumentGate</code> binds its Revit work to the launch
+document.</li>
+<li><code>CommitReviewApplyWorkflow</code> runs a plan in an owned transaction group.
+A failed operation or failed verification rolls back the attempt.
+A successful apply stays open for the keep or rollback decision.</li>
+<li>The startup usage index and write verification have different sampling
+scopes. See <a href="gm-production-contracts.html">GM Production Contracts</a>.</li>
+</ol>
+<h2 id="flow">FLOW</h2>
+<ol>
+<li><code>GmCommand</code> opens the modeless session. <code>GmModelessSessionFactory</code> adds
+its family-change monitor and registers the window.</li>
+<li><code>InitializationWorkflow</code> loads the initial state. <code>BackgroundPrewarm</code>
+hydrates existing deep-scan evidence and prepares background indexes.</li>
+<li>The mapping workflow resolves the selected intents into a plan. The
+apply workflow runs the plan, then <code>CommitReviewPlanVerifier</code> checks the
+result. <code>CommitReviewFinalizer</code> handles the finalization request.</li>
+</ol>
+<h2 id="data">DATA</h2>
+<p><code>UIStateCache</code> and <code>DeepScanCache</code> use <code>AppPaths.GetToolCacheDir(&quot;GM&quot;)</code>.
+<code>SavedMappingStore</code> uses <code>AppPaths.GetToolDataDir(&quot;GM&quot;)</code> and names each
+file <code>savedmappings_&lt;document-key-hash&gt;.json</code>.</p>
+<h2 id="diagnostics">DIAGNOSTICS</h2>
+<p>Apply diagnostics carry the operation and its failure. The apply workflow
+logs post-apply verification details and a separate warning when the project
+sample reaches its coverage limit.</p>
+<h2 id="tests">TESTS</h2>
+<h3 id="testing">Testing</h3>
+<pre><code class="lang-bash">dotnet test testing/Daemon/Pure/GM.Pure.Entry.csproj
+dotnet test testing/Daemon/Hosted/GM.Hosted.Entry.csproj
+dotnet test testing/Daemon/Hosted/GM.HostedTurns.Hosted.Entry.csproj
+</code></pre>
+<p><code>CommitReviewApplyWorkflowTests</code> checks apply outcomes and rollback policy.
+<code>GmModelessSessionTests</code> uses Revit to check document and session lifetime.
+<code>UsageIndexSourceTests</code> checks native indexing.</p>
+<p>Hosted Commit Review fixtures use <code>HiddenCommitReviewDialogHost</code> in place
+of <code>ShowDialog</code>. Its frame ends when the session retires on either
+close path. The default 60-second deadline retires an open session and
+fails the fixture. Keep the production presenter and replace only
+the dialog host.</p>
+<p>GM fixtures treat the staged models and their named views, types, styles
+and materials as required baselines. Fail when inputs are missing or
+invalid. Name the missing input, model path and Revit year.
+<code>DeepScanOrchestratorPipelineTests</code> fails when a required family is missing.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="gm-production-contracts.html">GM Production Contracts</a>,
+<a href="../../developing/testing-tools.html#model-paths">Model paths</a>,
+<a href="../../developing/modularity.html#tool-window-sessions">Tool-window sessions</a></p>
 
 </article>
 

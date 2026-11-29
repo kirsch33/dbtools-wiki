@@ -89,487 +89,73 @@
         <article data-uid="">
 <h1 id="settings-packs">Settings Packs</h1>
 
-<p>A settings pack supplies a tool's editor in the dbtools Settings window. It
-binds a typed settings section, an editor context, a WPF view, and optional
-warnings. Packs appear as cards grouped by their registered ribbon panel.</p>
-<p><code>ISettingsProvider</code> reads current settings and commits section batches.
-<code>SettingsWindowViewModel</code> owns Save and Reset through
-<code>SettingsPersistenceWorkflow</code>. Pack contexts edit state and validate it. They
-do not save independently.</p>
-<h2 id="files-and-typed-sections">Files and typed sections</h2>
-<p>The default user file is <code>%APPDATA%/dbtools/settings.&lt;year&gt;.json</code>.
-<code>AppPaths.GetSettingsFile(revitYear)</code> returns it for the year that App
-bootstrap receives and rejects a year outside 2015-2100 with
-<code>ArgumentOutOfRangeException</code>. The <code>dbtools.AppPaths.BaseDir</code> AppContext
-value relocates the base directory for the process; App startup sets it from
-<code>DBT_USER_DATA_DIR</code>.</p>
-<p><code>SettingsSectionReader</code> reads <code>appsettings.json</code> from its base directory,
-then overlays the user file. An absolute user path is used directly. A relative
-one resolves against the base directory. The reader validates files at
-construction and reads both layers again on every <code>Get</code>. It retains no file
-watchers or open handles.</p>
-<p>A section is one JSON property, such as <code>Tools.FoundationTags</code>. Its name must
-be nonblank and cannot contain <code>:</code>. It is not a nested configuration path.
-Section and property lookup is case-insensitive.</p>
-<pre><code class="lang-json">{
-  &quot;Tools.MyTool&quot;: {
-    &quot;AutoUpdateEnabled&quot;: true,
-    &quot;FamilyPattern&quot;: &quot;^Example$&quot;
-  }
-}
+<h2 id="name">NAME</h2>
+<p>settings packs - register typed options and bind them to an editor</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="lang-text">definitions  src/dbtools.Core/Settings/Composition/SettingsPackServiceCollectionExtensions.cs
+persistence  src/dbtools.Core/Settings/Persistence/
+editor       src/Tools/Common/Settings/
 </code></pre>
-<p>Register generated <code>System.Text.Json</code> metadata with the section as
-<code>JsonTypeInfo&lt;T&gt;</code>. The same metadata reads options and serializes writes:</p>
-<pre><code class="lang-csharp">using System.Text.Json.Serialization;
-using dbtools.Core.Settings.Domain;
-
-namespace dbtools.MyTool.Settings;
-
-public sealed class MyToolSettings : IAutoUpdateSettings
-{
-    public bool AutoUpdateEnabled { get; set; } = true;
-    public string FamilyPattern { get; set; } = &quot;^Example$&quot;;
-}
-</code></pre>
-<p>Place its JSON context in a separate matching file:</p>
-<pre><code class="lang-csharp">using System.Text.Json.Serialization;
-
-namespace dbtools.MyTool.Settings;
-
-[JsonSerializable(typeof(MyToolSettings))]
-internal partial class MyToolSettingsJsonContext : JsonSerializerContext
-{
-}
-</code></pre>
-<p><code>IAutoUpdateSettings</code> requires only <code>AutoUpdateEnabled</code>. <code>HasWarning</code> belongs
-to editor/session state and must not be added as a persisted warning flag.</p>
-<p>Keep DTO graphs independent of Revit and UI state. The allowed leaf types are
-<code>bool</code>, <code>string</code>, and <code>double</code>. Nullable values, collections, dictionaries, and
-nested DTOs must resolve to those leaf types. Add-in enums and custom
-TypeConverter/JsonConverter implementations are not supported settings types.
-Use settable properties with initialized defaults so missing keys retain those defaults.
-Pure and Revit-hosted test executables disable reflection-based JSON serialization.</p>
-<h3 id="read-semantics-and-failures">Read semantics and failures</h3>
-<p>The reader recursively overlays objects and merges arrays by index. A shorter
-override array retains the default array's remaining elements. A later scalar
-or null does not replace an earlier object or array. A different container kind
-replaces the earlier container.</p>
-<p>Normalization preserves scalar conversions for strings, Booleans, and doubles.
-String nulls become empty strings. Boolean and double values parse from scalar
-text. Doubles use invariant culture. Invalid values fail the section read.
-Missing sections return a new settings instance.</p>
-<p>Only a missing file or parent directory means absent configuration. Invalid
-JSON, a non-object root, access faults, and a directory at a file path remain
-errors. Comments and trailing commas are accepted. Commits preserve unrelated
-sections but do not retain comments.</p>
-<h2 id="manifest-declaration">Manifest declaration</h2>
-<p>Declare the persistence key and pack metadata in <code>manifest.yml</code>:</p>
-<pre><code class="lang-yaml">id: dbtools.MyTool
-assembly: dbtools.MyTool
-moduleType: dbtools.MyTool.App.Composition.MyToolToolModule
-order: 0
-panel: Common
-tool:
-  settings:
-    configSection: Tools.MyTool
-  settingsPacks:
-    - key: common.my_tool
-      title: &quot;My Tool&quot;
-      warnings:
-        - id: core.my_tool.configuration
-          title: &quot;My Tool Configuration Invalid&quot;
-          message: &quot;Correct the family pattern and save settings.&quot;
-          disableTools:
-            - dbtools.MyTool
-</code></pre>
-<p><code>configSection</code> names the JSON property. Pack <code>key</code> and warning <code>id</code> are unique
-catalog identities. They do not have to equal that property. Existing keys use
-forms such as <code>structural.foundation_tags</code> and <code>core.structural.combined_tags</code>.
-Each warning requires <code>id</code>, <code>title</code>, and <code>message</code>. <code>disableTools</code> is optional.
-See <a href="feature-warnings.html">Feature Warnings</a> for activation and command blocking.</p>
-<p>The module's <code>panel</code> supplies the pack's group through <code>GetRequiredPanel()</code>:</p>
-<table>
-<thead>
-<tr>
-<th>Value</th>
-<th>Settings group</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>Settings</code></td>
-<td>dbtools Settings</td>
-</tr>
-<tr>
-<td><code>Common</code></td>
-<td>dbtools Common</td>
-</tr>
-<tr>
-<td><code>Structural</code></td>
-<td>dbtools Structural</td>
-</tr>
-<tr>
-<td><code>Testing</code></td>
-<td>dbtools Testing</td>
-</tr>
-<tr>
-<td><code>Services</code></td>
-<td>dbtools Services</td>
-</tr>
-</tbody>
-</table>
-<h2 id="registration">Registration</h2>
-<p>Register the typed section in <code>ToolModule.RegisterSettings</code>:</p>
-<pre><code class="lang-csharp">public override void RegisterSettings(IServiceCollection services, ToolManifest manifest)
-{
-    services.AddSingleton(new SettingsSection&lt;MyToolSettings&gt;(
-        manifest.GetRequiredConfigSection(),
-        MyToolSettingsJsonContext.Default.MyToolSettings));
-}
-</code></pre>
-<p>Register the editor in <code>RegisterSettingsPacks</code>. The method resolves the typed
-section that <code>RegisterSettings</code> added to dependency injection. The following
-excerpt assumes <code>SettingsPackContext</code> implements
-<code>ISettingsPackLifecycle&lt;MyToolSettings&gt;</code>, accepts a warning ID, and exposes
-<code>HasWarning</code>. <code>MyToolSettingsView</code> is the tool-owned pack view:</p>
-<pre><code class="lang-csharp">public override void RegisterSettingsPacks(IServiceCollection services, ToolManifest manifest)
-{
-    services.AddDbtSettingsPackDefinition&lt;MyToolSettings, SettingsPackContext&gt;(
-        manifest,
-        (_, input) =&gt; new SettingsPackContext(input.RequireWarningId()),
-        context =&gt; new MyToolSettingsView { DataContext = context },
-        context =&gt; context.HasWarning,
-        (context, active) =&gt; context.HasWarning = active);
-}
-</code></pre>
-<p>These APIs live under <code>dbtools.Core.Settings.Composition</code>, <code>.Persistence</code>,
-<code>.SettingsPack</code>, and <code>.Warnings</code>. Manifest extension methods live under
-<code>dbtools.Core.Tools.Manifest</code>. Use the tool's real namespaces for its context,
-view, and DTO.</p>
-<p><code>AddDbtSettingsPackDefinition</code> reads the single settings pack and panel from the
-manifest. It resolves the same registered <code>SettingsSection&lt;TOptions&gt;</code> used by
-the tool's settings provider.</p>
-<p>Supply both warning flag delegates when the pack declares one warning. The
-registration maps its ID, title, message, and disabled tool names from the
-manifest. Supply neither delegate when the pack declares no warnings. The
-registration rejects other warning or delegate counts.</p>
-<h3 id="apply-timing">Apply timing</h3>
-<p>Commands and view-activation tasks read saved tool settings on their next
-run. Read settings at the operation boundary so saved changes reach the
-next operation.</p>
-<h2 id="runtime-and-context-ownership">Runtime and context ownership</h2>
-<p><code>ISettingsPackDefinition</code> supplies catalog metadata and creates one
-<code>ISettingsPackRuntime</code> for an editor row. That runtime binds the exact context,
-typed section, lazy view factory, staged writes, and warning delegates. Callers
-cannot pair an unrelated context with a warning definition.</p>
-<p><code>SettingsPackCollection</code> carries <code>SettingsPackHostContext</code> from the window
-factory into runtime creation. Use <code>SettingsPackHostContext.Empty</code> without a
-host or <code>FromApplication(application)</code> with one. A context extracts the typed
-application through <code>TryGetApplication&lt;TApplication&gt;()</code>.</p>
-<p>Initialize bindable state in constructors. Perform model changes through
-explicit editor actions.
-Elevation Tags uses host data for preview snapshots and accepts no active
-document as an empty preview. Combined Foundation Tags loads its shared-parameter
-status when its view loads and uses Install/Repair and Fix for prerequisite work.
-Without an active project it shows an empty state that names the reason, and
-Install/Repair is unavailable.</p>
-<h3 id="context-interfaces">Context interfaces</h3>
-<p>The editor implements these base contracts:</p>
-<pre><code class="lang-csharp">public interface ISettingsPackContext
-{
-    Task&lt;SettingsValidationResult&gt; ValidateAsync(CancellationToken ct = default);
-}
-
-public interface ISettingsPackContext&lt;TOptions&gt; : ISettingsPackContext
-{
-    void Load(TOptions options);
-    TOptions BuildOptionsSnapshot();
-}
-
-public interface ISettingsPackLifecycle&lt;TOptions&gt; : ISettingsPackContext&lt;TOptions&gt;,
-    IPendingChangesContext, ISettingsStateContext, ISettingsPackSaveState&lt;TOptions&gt;
-{
-}
-</code></pre>
-<p>Every registered editor context implements <code>ISettingsPackLifecycle&lt;TOptions&gt;</code>.
-It requires <code>HasPendingChanges</code>, <code>StateChanged</code>, and <code>MarkSaved(committedOptions)</code>
-alongside typed load, snapshot, and validation. The runtime forwards pending
-state and notifications to its owned context and rebaselines it after commit.</p>
-<p>Optional contracts add specific behavior:</p>
-<table>
-<thead>
-<tr>
-<th>Interface</th>
-<th>Responsibility</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>IOwnerAwareContext</code></td>
-<td>Receive an owner handle provider for dialogs.</td>
-</tr>
-<tr>
-<td><code>ISettingsWarningContext</code></td>
-<td>Identify the warning that validation evaluates.</td>
-</tr>
-<tr>
-<td><code>ISettingsPackSaveValidation</code></td>
-<td>Expose <code>BlockSaveOnInvalid</code> to refuse invalid drafts.</td>
-</tr>
-<tr>
-<td><code>IWarningFixProvider</code></td>
-<td>Supply a matching warning's Fix action and label.</td>
-</tr>
-</tbody>
-</table>
-<p><code>SettingsValidationResult.Success</code> is a property. Use
-<code>SettingsValidationResult.FromErrors(...)</code> for invalid values. Exceptions mean
-validation failed to run. They are not an invalid-result substitute.
-Honor cancellation and return messages that identify the invalid value and
-its correction.</p>
-<h3 id="auto-update-editor-base">Auto-update editor base</h3>
-<p><code>SettingsPackAutoUpdateStateContext&lt;TOptions&gt;</code> in
-<code>dbtools.Core.Settings.SettingsPack.AutoUpdate</code> implements the required lifecycle.
-It owns title/description/tooltip text, <code>AutoUpdateEnabled</code>, <code>HasWarning</code>,
-<code>ToggleEnabled</code>, pending-change tracking, <code>StateChanged</code>, and validation.
-It blocks saving invalid options. Its protected constructor takes title,
-description, and toggle tooltip strings.</p>
-<p><code>SettingsPackAutoUpdateContext&lt;TOptions&gt;</code> derives from the state base and adds
-<code>ISettingsWarningContext</code>, <code>WarningId</code>, and <code>ClearWarningCommand</code>. Clearing an
-active warning raises one state event. Clearing an inactive warning raises none.
-Its protected constructor supplies warning identity and editor text:</p>
-<pre><code class="lang-csharp">protected SettingsPackAutoUpdateContext(
-    string warningId, string title, string description, string toggleToolTip);
-</code></pre>
-<p>Derived contexts implement:</p>
-<pre><code class="lang-csharp">protected abstract void LoadCore(TOptions options);
-protected abstract void CollectValidationErrors(List&lt;string&gt; errors);
-protected abstract bool SettingsEqual(TOptions left, TOptions right);
-public abstract TOptions BuildOptionsSnapshot();
-</code></pre>
-<p><code>Load</code> applies the toggle, clears the context warning, calls <code>LoadCore</code>, and
-notifies state changes. <code>LoadCore</code> sets a baseline through <code>SetBaseline</code>.
-<code>MarkSaved</code> uses the exact committed options, not the latest editable snapshot.
-Edits made while a commit is pending therefore remain dirty.</p>
-<p>Elevation Tags, Joist Girder Weights, and the design-time auto-update previews
-use the warning-aware base. Combined Foundation Tags uses the state base and
-retains its prerequisite warning publication and repair actions. It does not
-implement <code>ISettingsWarningContext</code>. Its <code>MarkSaved</code> override copies committed
-options before setting the baseline.</p>
-<h3 id="regex-pattern-lists">Regex pattern lists</h3>
-<p><code>RegexPatternListContext</code> owns <code>RegexPatternEntry</code> rows, add and remove commands,
-the row limit, and state-change events. <code>Load</code> keeps the first nonblank patterns
-up to the limit. When all entries are blank or the list is empty, it shows the
-default. Removal retains at least one row.</p>
-<p>A snapshot omits blank rows and saves the remaining pattern text as entered.
-<code>IsDefaultPattern</code> trims the entered text only for comparison with the default.
-A list with a sole default saves as an empty list. Joist Girder Weights uses the
-same comparison to save a default in an individual field as an empty string.</p>
-<p>Elevation Tags, Combined Foundation Tags, and Dialog Suppression bind their
-views directly to the shared context and limit each list to three rows. Each
-pack owns its validation rules.</p>
-<h3 id="tool-settings-examples">Tool settings examples</h3>
-<p>Combined Foundation Tags persists <code>TagFamilyPatterns</code>, <code>PierFamilyPatterns</code>, and
-<code>FootingFamilyPatterns</code>. Empty lists select these tool defaults:</p>
-<pre><code class="lang-text">TagFamilyPatterns      ^DB Pier and Foundation Combined Tag(?: No Elevations)?$
-PierFamilyPatterns     ^Foundation Pier(?: - Round)?$
-FootingFamilyPatterns  ^(?:Footing|Pile Cap)-Rectangular$
-</code></pre>
-<p>Elevation Tags uses <code>TagNamePatterns</code> with default
-<code>^DB Elevation Tag - (?:Concrete|Steel|Wall) Label$</code>, plus <code>TypeOffsets</code> keyed
-by spot-elevation type name. Joist Girder Weights supplies these defaults for
-blank individual patterns:</p>
-<pre><code class="lang-text">FamilyNamePattern  ^(?:(?:[BV]?G)|Vulcraft) Joist Girder$
-DeadLoadPattern    (?:^DL$|Dead\s*Load)
-LiveLoadPattern    (?:^LL$|Live\s*Load)
-TotalLoadPattern   (?:Point\s*Load|Total\s*Load)
-</code></pre>
-<p>Transfer Drafting Views (TDV) uses <code>LibraryOptions</code>, which contains a <code>Files</code> list of
-<code>LibraryFile</code> values. Its pack owns file selection, validation, and pending
-changes. Read each tool's DTO and generated JSON context when extending it.</p>
-<h2 id="runtime-reads-and-programmatic-writes">Runtime reads and programmatic writes</h2>
-<p><code>ISettingsProvider</code> exposes typed reads and heterogeneous batch writes:</p>
-<pre><code class="lang-csharp">TSettings Get&lt;TSettings&gt;(SettingsSection&lt;TSettings&gt; section)
-    where TSettings : class, new();
-Task CommitAsync(IReadOnlyCollection&lt;SettingsSectionWrite&gt; writes,
-    CancellationToken ct = default);
-Task&lt;string?&gt; RecoverAsync(IReadOnlyCollection&lt;SettingsSectionWrite&gt; writes,
-    CancellationToken ct = default);
-</code></pre>
-<p>Inject the provider and typed section. Read once per operation, then pass that
-snapshot to the work:</p>
-<pre><code class="lang-csharp">var current = settingsProvider.Get(section);
-if (!current.AutoUpdateEnabled)
-    return;
-</code></pre>
-<p>For view-activated updates, <code>ViewActivationTask&lt;TSettings&gt;</code> reads once during
-admission and captures the snapshot in the admission. It checks session warnings
-separately. See <a href="hooks.html#the-iviewactivationtask-system">Hooks</a>.</p>
-<p>A programmatic write uses the same typed metadata:</p>
-<pre><code class="lang-csharp">var current = settingsProvider.Get(section);
-current.AutoUpdateEnabled = true;
-await settingsProvider.CommitAsync(new[] { section.CreateWrite(current) }, ct);
-</code></pre>
-<p>Batch related section changes in one <code>CommitAsync</code>. A direct commit persists
-options. The Settings workflow additionally applies flags, baselines, and
-warning publication.</p>
-<h2 id="save-and-reset-sequence">Save and reset sequence</h2>
-<p>The Settings tool owns the window workflow under <code>src/Tools/Common/Settings</code>.
-<code>SettingsToolModule</code> registers the singleton window factory, startup workflow and
-startup publisher. Each factory call creates an independent editor session.
-Core retains the public catalog, warning service, warning validator and pack
-contracts. Core-only composition registers no Settings window or startup publisher.
-The tool uses these public contracts without Core friend access.</p>
-<p><code>SettingsWindowFactoryTests</code> and <code>SettingsStartupWarningWorkflowTests</code> resolve
-the factory and startup contribution through these registrations using the
-Settings manifest embedded in <code>dbtools.dll</code>.</p>
-<p><code>SettingsWindowFactory</code> opens the raw
-<code>dbtools.Presentation.Settings.Views.SettingsWindow.xaml</code> resource through
-<code>ToolWindowFactory</code>. The registered modal session owns the window, error
-boundary, owner, handlers, and cleanup. Packs remain separate tool-owned views.</p>
-<p><code>SettingsPackViewModel</code> owns one bound runtime, lazy view creation, pending
-changes, reset state, owner propagation, warning projection, and disposal.
-<code>SettingsPanelBlock</code> groups rows. <code>SettingsWindowViewModel</code> delegates persistence
-to <code>SettingsPersistenceWorkflow</code> under the Settings tool’s <code>Features/Editing/Persistence</code>.</p>
-<p>Save proceeds in this order:</p>
+<h2 id="description">DESCRIPTION</h2>
+<p>A settings pack binds a typed persistence section to an editing context
+and view factory. The context holds a draft. Tool execution reads saved
+options through <code>ISettingsProvider</code>.</p>
+<h2 id="structure">STRUCTURE</h2>
+<h3 id="registration">Registration</h3>
 <ol>
-<li>Evaluate the unsaved drafts. A blocking invalid result stops the save.
-This pass can update editor warning flags but does not change command blocking.</li>
-<li>Capture current pack writes and the flags snapshot.</li>
-<li>Commit the complete batch with one file swap.</li>
-<li>Mark each pack saved against its exact committed options.</li>
-<li>Apply committed flags. Validate saved settings in fresh warning-aware runtimes,
-record the decisions, then dispose all of the runtimes.</li>
-<li>Project and publish warning decisions to the ribbon and Settings UI.</li>
+<li>Declare <code>tool.settings.configSection</code> and the pack in <code>manifest.yml</code>.
+<code>AddDbtSettingsPackDefinition</code> requires a supported <code>panel</code> and exactly
+one pack. See <a href="../reference/manifest-yml.html#settings">Manifest fields</a>.</li>
+<li>In <code>ToolModule.RegisterSettings</code>, register a <code>SettingsSection&lt;TOptions&gt;</code>
+with generated JSON metadata. Get the key from the manifest. Pure and
+Local test projects disable reflection-based JSON serialization.
+<code>SettingsSectionReader</code> coerces scalar values only for <code>bool</code>, <code>string</code>
+and <code>double</code>. Other scalar types use their serializer metadata.</li>
+<li>In <code>RegisterSettingsPacks</code>, call <code>AddDbtSettingsPackDefinition</code> with the
+manifest, context factory and view factory. Set the view's <code>DataContext</code>
+to the supplied context. For a declared warning, implement
+<code>ISettingsWarningContext</code> and return the owned <code>WarningId</code>. The validator
+skips warning evaluation for contexts that omit that interface.
+<code>JoistGirderWeightToolModule</code> shows this pattern.</li>
 </ol>
-<p><code>SettingsWindowViewModel</code> writes <code>Settings saved.</code> at Debug after the save completes.</p>
-<p>A disposal that also fails on its retry fails the warning validation phase with
-the pack key and both causes. When the validation itself fails, that phase
-reports both failures and Save stops. When the decisions were recorded, step 6
-still publishes them and Save reports the cleanup failure afterwards. When more
-than one phase fails after the commit, the phase is <code>apply committed state</code> and
-the inner <code>AggregateException</code> holds the failure of each phase.</p>
-<p>The Validate button diagnoses draft values. It does not publish the draft as
-saved warning state. Opening Settings validates loaded options. Startup checks
-warning-aware packs without constructing their views. See
-<a href="feature-warnings.html#validation-and-activation">Feature Warnings</a>.</p>
-<p>A validation or writer failure before publication leaves the settings file and
-saved baselines unchanged. A failure after the swap becomes
-<code>SettingsPostCommitException</code>, which identifies the operation and phase.
-Persisted values remain the saved baseline and the window stays open.
-Concurrent edits remain pending against that baseline.</p>
-<p>Reset All commits default flags and every pack's default snapshot. It attempts
-to apply all committed defaults before warning validation and aggregates
-application failures. A pack reset commits only that pack. Both actions ask for
-confirmation and use the normal warning/feedback path. Cancel preserves current
-state and feedback. <strong>Recover Settings</strong> in the load-problem alert confirms recovery.
-<strong>Keep Settings Open</strong> dismisses the alert without recovering. This action uses <code>RecoverAsync</code>
-to recover the per-year override. Normal reset uses <code>CommitAsync</code> and rejects
-corrupt documents. Both operations apply defaults only after persistence succeeds.
-Post-commit application or warning failures report the failed phase and retain the
-committed defaults. They do not retry persistence.</p>
-<h2 id="atomic-persistence">Atomic persistence</h2>
-<p><code>SettingsSectionWriter</code> performs these steps:</p>
+<h3 id="runtime-and-context-ownership">Runtime and context ownership</h3>
+<p><code>SettingsPackRuntime</code> owns one context and its bound warnings. It copies
+persisted options before loading the editor. <code>CreateCurrentWrite</code> takes a
+snapshot of the draft. <code>CreateDefaultWrite</code> builds default options.
+The runtime disposes its context even when it creates no view.</p>
+<h2 id="contracts">CONTRACTS</h2>
 <ol>
-<li>Reject an empty batch, null entries, and case-insensitive duplicate section names.</li>
-<li>Serialize calls on the writer instance and acquire the sibling
-<code>settings.&lt;year&gt;.json.lock</code> file exclusively.</li>
-<li>Re-read the current document under that lock. Replace only the supplied sections.</li>
-<li>Serialize with each section's generated metadata into one document.</li>
-<li>Write a <code>.&lt;guid&gt;.tmp</code> file in the same directory and publish it with
-<code>File.Move(source, destination, overwrite: true)</code>.</li>
-<li>Attempt staged-file cleanup on success, failure, and cancellation.</li>
+<li><code>ISettingsProvider.Get</code> rereads layered defaults and per-year settings.
+Missing values use defaults. A malformed document or invalid required
+value fails the read.</li>
+<li><code>CommitAsync</code> serializes one batch of section writes. It locks the file
+across processes, rereads it and atomically replaces the written
+sections, preserving unrelated values.</li>
+<li><code>RecoverAsync</code> preserves the original per-year file as raw bytes before
+it publishes defaults. It leaves application defaults outside the
+operation. A completed preservation copy remains if publication fails.</li>
+<li>For a programmatic write, use <code>SettingsSection&lt;TOptions&gt;.CreateWrite</code>
+with the desired options and pass the write to <code>CommitAsync</code>. Read
+settings again when work requires the saved result.</li>
 </ol>
-<p>A competing process can hold the lock for up to 10 seconds before the writer
-fails with <code>IOException</code>. Cancellation while waiting leaves the file unchanged.
-The OS releases the lock on handle close or process exit. The empty lock file
-persists and does not indicate a live lock.</p>
-<p><code>TextFileIO.s_publicationGate</code> serializes file publication process-wide across
-writer instances. The writer's own semaphore serializes its commits, while the
-sibling lock file coordinates separate processes.</p>
-<p><code>TextFileIO</code> allows at most six publication attempts for transient sharing,
-locking, and access-denied failures. It refuses known read-only destinations
-immediately and surfaces publication access denial as <code>IOException</code> with the
-original cause. Cleanup does not replace the primary failure. Ordinary commits retain no backup
-file. Explicit load-problem recovery retains preservation copies as described below.</p>
-<p>Same-year Revit processes share this file. Re-reading under the cross-process
-lock preserves other sections published by the previous writer. A case-variant
-section name replaces that section in place. An absent file starts an empty
-object. An existing empty, whitespace-only, malformed, or non-object file is
-corrupt and is not silently reset. A file that repeats a top-level name, also with
-different letter case, is corrupt too. <code>SettingsJson.RequireObject</code> applies this
-rule to reads and commits. Both report a corrupt file as <code>InvalidDataException</code>
-with the message <code>Settings file '&lt;path&gt;' is corrupt.</code> and the <code>JsonException</code>
-cause; the Settings window shows that message. A section value that its type
-cannot convert is not file corruption: <code>Get</code> reports it as
-<code>InvalidOperationException</code> with the section name.</p>
-<p><code>RecoverAsync</code> serializes the default sections before changing files. It holds
-the writer semaphore and the same exclusive sibling lock through source preservation and defaults publication. It reads the per-year source as raw
-bytes, including invalid UTF-8. It writes and flushes a complete sibling stage,
-then publishes it without overwrite as <code>settings.&lt;year&gt;.json.recovery-&lt;guid&gt;.bak</code>.
-Each recovery keeps all earlier completed copies. An absent source needs no copy.
-Other source or preservation failures include the path and stop recovery.</p>
-<p>After preservation, recovery parses the exact preserved source under the same
-locks. When reads accept the source, recovery keeps every unwritten top-level
-value with its original JSON text, including whitespace, numeric spelling and
-string escapes. Supplied section names match case-insensitively and receive
-defaults. Recovery replaces any other source in full: invalid JSON, a non-object
-root, or a repeated top-level name. Recovery returns the completed copy
-path, or null when the source was absent.</p>
-<p>Only after preservation succeeds does <code>TextFileIO.WriteAllTextAtomicAsync</code>
-publish defaults. Recovery never removes or renames the active source first.
-Failure or cancellation before publication leaves the active bytes unchanged.
-Completed copies remain if publication fails or is cancelled. Incomplete stages
-are removed without replacing the primary error. Recovery affects only the
-per-year override. It does not repair corrupt <code>appsettings.json</code> or bypass access
-failures. After successful publication, the writer logs the preservation path at
-Information. The recovery success banner includes that path. A later state or
-warning failure does not remove the committed defaults or the preservation log entry.</p>
-<h2 id="designer-samples">Designer samples</h2>
-<p>The Settings tool’s <code>App/DesignTime</code> supplies five neutral sample packs in the
-Common, Structural, and Services panels. Four use <code>DesignTimeAutoUpdatePackContext</code>, a
-private subclass of the production auto-update context. The Structural warning
-sample starts with an active warning. The library sample uses an empty
-serialization model and a text preview. The manifest names the public
-<code>dbtools.Settings.App.DesignTime.SettingsWindowDesignTimeViewModel</code> in
-<code>dbtools.Settings</code>.</p>
-<h2 id="editor-views">Editor views</h2>
-<p>Create a tool-owned view for the editor. Bind the auto-update toggle to
-<code>AutoUpdateEnabled</code> and <code>ToggleEnabled</code>. Bind regex row editors to their explicit
-properties and commands. Pack views created by <code>ViewFactory</code> are embedded editors. See
-<a href="modularity.html">Modularity</a> for top-level tool-window resources.</p>
-<p>Use the theme's sizes and spacing for action buttons in the Settings window
-and pack views.</p>
-<ul>
-<li><code>DialogFooter</code> and <code>ToolbarRow</code> space adjacent buttons 8 px apart by default.
-In a pack row with its own layout, set <code>Margin=&quot;{DynamicResource ButtonGap}&quot;</code>
-on each button after the first. Use the same margin for a button after a field.</li>
-<li>The theme sets footer buttons to <code>Size.Control</code> (28 px). Pack buttons use
-<code>MinHeight.Button</code> (28 px) as their minimum height.</li>
-<li>The window footer is a <code>DialogFooter</code>: <strong>Reset All…</strong> at the left, then <strong>Validate</strong> and
-<strong>Save Settings</strong>, the one primary action, at the right. The section links open their
-sections in the scrolling page. A gold dot marks active warnings. An accent dot marks
-unsaved changes. A link can show both dots.</li>
-<li>Use <code>SettingsPack</code> for the title, modification status and reset action. Use <code>SettingsRow</code>
-for a setting with a label on the left and an editor on the right. Auto-update packs use
-<code>SettingsAutoUpdateRow</code>. Bind <code>RegexPatternEditor</code> to the pattern list context.</li>
-<li>Place pack actions next to the fields or selection they act on. Use secondary or subtle
-buttons. Keep destructive confirmations in the alert and make Cancel the default.</li>
-</ul>
-<p>A pack that lists entries shows every value in full at any window width, without horizontal
-scrolling and without a value that only a tooltip shows. Use one item per entry: the primary
-name first, with a status at the right when the entry has one; secondary facts on a muted line;
-a problem sentence only when there is one. Every text wraps. Do not use a multi-column grid for
-such a list: its columns cannot fit the pack at the window's 800 px default.</p>
-<p>Give a list, tree or grid that can be empty an empty-state line with <code>ListEmptyState.Text</code>,
-for example <code>controls:ListEmptyState.Text=&quot;No files. Add one with Add File.&quot;</code>.
-Use <code>TreeView.InScrollViewer</code> for a settings tree whose rows expand within the page.
-The page handles wheel input over the tree.
-For a larger panel, use the theme's empty state: an <code>EmptyStatePanel</code> border with an
-<code>EmptyStateIcon</code> glyph, an <code>EmptyStateTitle</code> and an <code>EmptyStateDetail</code> that names the reason or
-the next step.</p>
-<p>See <a href="testing-tools.html">Testing Tools</a> for execution commands and
-<a href="feature-warnings.html">Feature Warnings</a> for warning publication and Fix actions.</p>
+<h2 id="flow">FLOW</h2>
+<ol>
+<li><code>SettingsPersistenceWorkflow</code> validates the draft before Save and
+rejects invalid values when the pack sets <code>BlockSaveOnInvalid</code>.
+Return errors for invalid values and let evaluation exceptions abort
+Save. See <a href="feature-warnings.html#validation-and-activation">Feature Warnings</a>.</li>
+<li>It commits the writes, then marks the committed options saved and applies
+settings. Reset commits defaults before it loads them into the editor.</li>
+<li>It validates committed values and republishes warning state. A
+<code>SettingsPostCommitException</code> identifies a failure after persistence.</li>
+</ol>
+<h2 id="tests">TESTS</h2>
+<p><code>SettingsPackServiceCollectionExtensionsTests</code> covers definitions.
+<code>SettingsPackRuntimeTests</code> covers context ownership and snapshots.
+<code>SettingsPersistenceWorkflowTests</code> covers writes and post-commit behavior.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="feature-warnings.html">Feature Warnings</a>,
+<a href="../architecture/theme-system.html#settings-pack-views">Settings pack views</a></p>
 
 </article>
 

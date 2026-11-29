@@ -89,141 +89,126 @@
         <article data-uid="">
 <h1 id="view-template-comparer-vtc-specification">View Template Comparer (VTC) specification</h1>
 
-<p>This page defines the VTC snapshot, comparison, apply, copy and library contracts. The <a href="vtc.html">developer guide</a> describes the implementation.</p>
-<h2 id="scope-and-tabs">Scope and tabs</h2>
-<p>VTC compares view templates in the open document. It applies selected differences, stages category edits until Process, creates merged templates and stores snapshots in the local library.</p>
-<p>The tree follows the Visibility/Graphics dialog. <code>SettingTab</code> contains <code>ModelCategories</code>, <code>AnnotationCategories</code>, <code>AnalyticalModelCategories</code>, <code>ImportedCategories</code>, <code>Filters</code>, <code>RevitLinks</code> and <code>Worksets</code>. It has no Design Options tab because the public API exposes document options, not per-template option visibility.</p>
-<p><code>CategoryTabClassifier</code> sends model categories with positive IDs, such as DWG and SAT imports, to <code>ImportedCategories</code>. Internal categories that the Visibility/Graphics dialog does not show use <code>ModelCategories</code>. Other category types retain their native tabs. Imported parents, layers and subcategories follow the same category compare, edit, preview, apply, merge and snapshot paths as other categories. Imported layers and subcategories use the imported parent's tab.</p>
-<h2 id="snapshot-data">Snapshot data</h2>
-<p><code>TemplateSnapshot</code> requires <code>Name</code>, <code>Display</code>, <code>Includes</code>, <code>Categories</code>, <code>Filters</code>, <code>RevitLinks</code> and <code>Worksets</code>. Other snapshot members are optional. A missing optional member means that the snapshot did not capture that value.</p>
+<h2 id="name">NAME</h2>
+<p>vtc specification - resolve snapshot identities and apply selected values</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="lang-text">source    src/Tools/Experimental/VTC/
+assembly  dbtools.VTC.dll
+record    TemplateSnapshot
+</code></pre>
+<h2 id="description">DESCRIPTION</h2>
+<p>A <code>TemplateSnapshot</code> holds one template's settings. Apply resolves snapshot
+identities in the target document before it writes. See <a href="vtc.html">VTC</a> for
+the runtime owners and entry points.</p>
+<h2 id="contracts">CONTRACTS</h2>
+<h3 id="template-parameters">Template parameters</h3>
+<p><code>TemplateExtractor</code> searches <code>View.GetTemplateParameterIds()</code>. A captured
+shared GUID identifies a shared parameter. Other parameters match by unique
+name. <code>TemplateParameterSpecComparer</code> ignores the spec version suffix.
+Apply uses the inclusion flag. It writes a value only for an included
+parameter with a captured spec and value.</p>
+<h3 id="filter-order">Filter order</h3>
+<p><code>TemplateApplier.ApplyFilterOrderChange</code> requires the target filter set to
+match the selected order. It restores each filter's settings after reordering
+and reads back the order by name. Apply filter rows before applying <strong>Filter Order</strong>.</p>
+<h3 id="revit-link-settings">Revit-link settings</h3>
+<p><code>RevitLinkDiffEvaluator</code> keys rows by target kind, link name and setting kind.
+<code>RevitLinkTargetResolver</code> can reuse a matching link ID in the source document.
+Across documents it requires a unique name of the same target kind.
+Linked views resolve by name and view type.
+<code>RevitLinkSettingsAdapter</code> reads, writes and verifies settings with
+<code>GetLinkOverrides</code> and <code>SetLinkOverrides</code>. It compiles <strong>Line Weights</strong>
+for Revit 2027.</p>
+<h2 id="data">DATA</h2>
 <table>
 <thead>
 <tr>
 <th>Member</th>
-<th>Data</th>
+<th>Meaning</th>
 </tr>
 </thead>
 <tbody>
 <tr>
+<td><code>Name</code>, <code>Display</code>, <code>Includes</code>, <code>Categories</code>, <code>Filters</code>, <code>RevitLinks</code>, <code>Worksets</code></td>
+<td>Required snapshot members.</td>
+</tr>
+<tr>
 <td><code>SourceDocumentGuid</code></td>
-<td>Revit's host-document creation GUID. VTC uses matching GUIDs for project-local IDs. It does not identify a linked document.</td>
+<td>Host document creation GUID. It qualifies project-local IDs.</td>
 </tr>
 <tr>
 <td><code>FilterOrder</code></td>
-<td>Ordered filter IDs and names.</td>
+<td>Optional ordered filter IDs and names.</td>
 </tr>
 <tr>
-<td><code>TemplateIncludeData.SpecId</code> and <code>SharedParameterGuid</code></td>
-<td>Parameter identity used to verify a cross-project match.</td>
+<td><code>TemplateIncludeData</code></td>
+<td>Inclusion flag and optional parameter identity and value.</td>
 </tr>
 <tr>
-<td><code>TemplateIncludeData.Value</code></td>
-<td>A writable number, whole number, text or ElementId value, captured only for included parameters that are not owned by a display row.</td>
-</tr>
-<tr>
-<td><code>TemplateIncludeData.ParameterValueData.CategoryParentName</code></td>
-<td>Parent category name for a category-valued parameter.</td>
-</tr>
-<tr>
-<td><code>FilterGraphicsData.IsEnabled</code></td>
-<td>Filter enabled state.</td>
-</tr>
-<tr>
-<td>Pattern names and <code>FillPatternTarget</code></td>
-<td>Names and kinds for line and fill pattern references.</td>
-</tr>
-<tr>
-<td><code>ViewDisplayModelData.SilhouetteEdgesGraphicsStyleType</code> and <code>SilhouetteEdgesStyleCategoryName</code></td>
-<td>Graphics style kind and category for silhouette mapping.</td>
-</tr>
-<tr>
-<td><code>RevitLinkSettingValue.ElementViewType</code></td>
-<td>View type for a linked-view setting.</td>
-</tr>
-<tr>
-<td><code>WorksetOverride.Kind</code></td>
-<td>Workset kind used with its name to match project-local worksets.</td>
-</tr>
-<tr>
-<td><code>DisplaySettingData</code> optional members</td>
-<td>Category-kind visibility, View Display Model, background, depth cueing, sketchy lines, shadow and sunlight intensity, plan view range, color-fill schemes, point-cloud overrides and coordination-model overrides.</td>
+<td><code>RevitLinkSettingValue</code></td>
+<td>Saved mode, enumeration value or linked-element identity for one setting.</td>
 </tr>
 </tbody>
 </table>
-<p>VTC captures Detail Level, Display Style and Discipline only when the matching <code>View.Has...</code> method returns true. VTC does not capture extended display members for schedule, legend or drafting views. A null optional member means that the snapshot did not capture that setting.</p>
-<p>VTC captures a parameter value only when the parameter is writable, included and has a value. A captured value also requires a captured data spec. Revit compares <code>ForgeTypeId</code> values without the version suffix, and VTC uses the same comparison. A shared parameter with captured identity matches by GUID and spec. Other parameters with captured identity match by unique name and spec. A legacy parameter row without identity data maps by unique name and applies only its inclusion flag. VTC stores an ElementId value's name and type when available. Category values also store the parent category name when available. Built-in and sentinel IDs can remain negative IDs.</p>
-<p>Some built-in parameters return an empty <code>ForgeTypeId</code>. The library preserves that empty spec and requires the same spec on the target.</p>
-<h2 id="identity-and-comparison">Identity and comparison</h2>
-<p>For project-local ElementId references, VTC uses an ID when the source and target are the same document and the element kind matches. Across documents, VTC maps by unique name and kind. Fill patterns use <code>FillPatternTarget</code>. Worksets use name and workset kind. Linked views use name and <code>ViewType</code>. A missing or ambiguous required match is a row conflict. The negative Solid line-pattern ID maps to Solid. A positive pattern ID without a name means that reference was not captured, so VTC keeps the target value. VTC does not substitute another named element.</p>
-<p>Silhouettes use the captured graphics style kind and category for name mapping. Older snapshots without a silhouette category map names within <code>Lines</code>. Revit determines whether the resolved graphics style is valid for the target view.</p>
-<p>Template parameter resolution searches only <code>View.GetTemplateParameterIds()</code>. A shared parameter with a captured GUID matches by GUID. Other parameters match by unique name. VTC checks every captured data spec and shared GUID, using Revit's version-insensitive <code>ForgeTypeId</code> equality. A value write occurs only when the selected side includes the parameter and captures a value.</p>
-<p>Parameter rows always apply the inclusion flag. VTC writes a captured parameter value only when the selected side includes the parameter and the snapshot contains its data spec and value. A null value or missing optional identity data does not capture a writable value.</p>
-<p>Filter order compares the ordered filter names. The target's filter set must equal the selected order's set before VTC changes precedence. Two comparison rows with the same key are conflicts for both rows. VTC does not select the first row silently.</p>
-<h2 id="revit-link-settings">Revit-link settings</h2>
-<p><code>TemplateSnapshot.RevitLinks</code> contains one row per link type or instance and supported setting. The row key uses target kind, link name and setting kind. Link names must be unique within a target kind.</p>
-<p>VTC supports <code>Visibility Mode</code>, <code>Linked View</code>, <code>Filters</code>, <code>Nested Links</code>, <code>Object Styles</code>, <code>Color Fill</code>, <code>View Range</code>, <code>Phase</code>, <code>Phase Filter</code>, <code>Detail Level</code> and <code>Discipline</code> in Revit 2026 and 2027. Revit 2027 also exposes <code>Line Weights</code>. The 2026 extractor omits that setting.</p>
-<p><code>RevitLinkDiffEvaluator</code> keys each row as <code>link.{type|instance}.name.{LinkName}.{SettingKind}</code>, for example <code>link.type.name.ARCH_Model.rvt.LinkVisibilityType</code>. A link ID is used only for a matching same-document link of the same target kind. Across documents, the link name and target kind must resolve uniquely. Duplicate names within one target kind are refused with <code>Revit link key '&lt;key&gt;' is ambiguous. Link names must resolve uniquely per target kind and setting.</code> Linked views use their saved view type. VTC refuses an ambiguous linked-view name and type.</p>
-<p>Link setting values use the fields and ranges in this table. Revit 2027 Line Weights accepts only modes 0 or 1.</p>
-<p>VTC reads and writes supported link settings through <code>View.GetLinkOverrides</code> and <code>View.SetLinkOverrides</code>. It does not copy the complete <code>V/G Overrides RVT Links</code> template-parameter group.</p>
+<p><code>TemplateStorage</code> accepts the following <code>RevitLinkSettingValue</code> payloads.
+The standard <code>ModeValue</code> codes are <code>0</code> for <strong>By Host View</strong>, <code>1</code> for
+<strong>By Linked View</strong> and <code>2</code> for <strong>Custom</strong>.</p>
 <table>
 <thead>
 <tr>
-<th>Setting</th>
-<th>Valid saved values</th>
+<th>Setting kind</th>
+<th><code>ModeValue</code></th>
+<th>Other fields</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Link Visibility Type, Filters, Nested Links, Object Styles, Color Fill, View Range, Phase and Phase Filter</td>
-<td><code>ModeValue</code> is 0 (By Host View), 1 (By Link View) or 2 (Custom). <code>EnumValue</code> is null.</td>
+<td><code>LinkedViewId</code></td>
+<td>Absent.</td>
+<td>Optional <code>ElementIdValue</code>, <code>ElementName</code> and <code>ElementViewType</code>. Leave <code>EnumValue</code> absent.</td>
 </tr>
 <tr>
-<td>Linked View</td>
-<td><code>ElementIdValue</code>, <code>ElementName</code> and <code>ElementViewType</code> are optional. <code>ModeValue</code> and <code>EnumValue</code> are null. A captured <code>ElementViewType</code> must name a defined <code>ViewType</code>.</td>
+<td><code>ViewDetailLevel</code></td>
+<td>Standard codes.</td>
+<td><code>EnumValue</code> from <code>0</code> through <code>3</code>.</td>
 </tr>
 <tr>
-<td>View Detail Level</td>
-<td><code>ModeValue</code> is 0, 1 or 2. <code>EnumValue</code> is 0 through 3.</td>
+<td><code>Discipline</code></td>
+<td>Standard codes.</td>
+<td>A <code>ViewDisciplineKind</code> value. Use <code>1</code> for Architectural, <code>2</code> for Structural, <code>4</code> for Mechanical, <code>8</code> for Electrical, <code>16</code> for Plumbing or <code>4095</code> for Coordination.</td>
 </tr>
 <tr>
-<td>Discipline</td>
-<td><code>ModeValue</code> is 0, 1 or 2. <code>EnumValue</code> is <code>Architectural</code> (1), <code>Structural</code> (2), <code>Mechanical</code> (4), <code>Electrical</code> (8), <code>Plumbing</code> (16) or <code>Coordination</code> (4095).</td>
+<td><code>LineWeights</code></td>
+<td><code>0</code> or <code>1</code>.</td>
+<td>Leave <code>EnumValue</code> absent.</td>
 </tr>
 <tr>
-<td>Line Weights</td>
-<td>Revit 2027 only. <code>ModeValue</code> is 0 or 1. <code>EnumValue</code> is null.</td>
+<td><code>Phase</code>, <code>PhaseFilter</code></td>
+<td>Standard codes.</td>
+<td>Optional linked <code>ElementIdValue</code> and <code>ElementName</code>.</td>
+</tr>
+<tr>
+<td><code>LinkVisibilityType</code>, <code>ViewFilterType</code>, <code>NestedLinks</code>, <code>ObjectStyles</code>, <code>ColorFill</code>, <code>ViewRange</code></td>
+<td>Standard codes.</td>
+<td>Leave <code>EnumValue</code> absent.</td>
 </tr>
 </tbody>
 </table>
-<p>Phase and Phase Filter also store optional <code>ElementIdValue</code> and <code>ElementName</code> values. VTC parses a captured linked-view type as a defined <code>ViewType</code> before mapping the saved view.</p>
-<p>Before it applies a Custom dependent link setting, VTC sets the link visibility mode to Custom. Line Weights accepts By Host View or By Link View. When that value differs from the current visibility mode, VTC sets the visibility mode to Custom.</p>
-<h2 id="apply-and-copy">Apply and copy</h2>
-<p>VTC applies each selected row in its own subtransaction and reads the setting back through the public Revit API. A mismatch rolls back that row and returns a conflict. For a category with unsupported visibility, VTC keeps any successful graphics write and flags the row as a conflict. An unexpected failure rolls back the batch.</p>
-<p>Library Load and Create Merged write captured rows that differ from the target template. Library Load resolves saved filters, filter-order entries, Revit links and named linked elements before the write transaction. In a workshared target, it also resolves worksets saved as Visible or Hidden. A missing or ambiguous required reference stops the load. Create Merged reports a missing or ambiguous linked-view match as a row conflict, including when the displayed values compare equal.</p>
-<p>Missing optional snapshot members are skipped. For template parameters, a missing value skips the value write while the inclusion flag still applies. A filter row absent on the selected side removes that filter. A template-parameter row absent on the selected side excludes that parameter. A display value unsupported by the target view type produces a row conflict. For a link present on both sides, VTC skips a Line Weights row captured on only one side.</p>
-<p>Filter rows apply before Filter Order. VTC refuses Filter Order if the target and selected filter sets differ. Otherwise it removes and re-adds filters in source order, restores each filter's visibility, graphic overrides and enabled state, and reads back the order by source names.</p>
-<p>Category rows absent on the selected side reset target visibility and graphic overrides. Workset and Revit-link rows absent on the selected side reset only the selected setting to its host default. Missing optional display values do not reset the target.</p>
-<p>The Revit-link modal applies selected settings in one <code>VTC Process Apply</code> transaction with one subtransaction per setting. A missing comparison key is an <code>ElementNotFound</code> conflict. An unexpected fault rolls back the batch.</p>
-<p>The context menu of a concrete Revit-link group or leaf row, not the <code>Revit Links</code> root, provides <strong>Open Revit Link Settings...</strong> and <strong>Copy Revit Link Settings To...</strong>. Opening the modal from a leaf shows all supported settings for that target. A successful modal apply refreshes the main comparison.</p>
-<p>The modal and copy command use one template side. <code>RevitLinkActionSourceResolver</code> selects the only side with a value or a viable selected side. When both sides are possible, App asks which template to use. It does not default to Left.</p>
-<p>Copy writes all supported settings to each target in a separate transaction inside one <code>Copy Revit Link Settings</code> transaction group. Expected failures skip only that target. An unexpected fault rolls back all copied targets. <code>Linked View</code> maps by name and view type. <code>Phase</code> and <code>Phase Filter</code> map by name. If the source link is unloaded, VTC reuses a raw ID only when source and target refer to the same linked model. Otherwise copy fails.</p>
-<h2 id="library-storage">Library storage</h2>
-<p><code>TemplateStorage</code> stores saved templates as JSON in <code>AppPaths.GetToolDataDir(&quot;VTC&quot;)</code>, normally <code>%APPDATA%\dbtools\VTC\</code>.</p>
-<p><code>TemplateStorage</code> alone derives file paths. Callers use logical template names. Rooted names and names containing path separators are rejected. <code>SavedTemplateInfo</code> exposes only the name and modification time.</p>
-<p>Required top-level members and nested values are validated on save and load. Optional members may be absent. Null entries, invalid enums and malformed nested collections are rejected with <code>TemplateStorageException</code>. VTC does not normalize or repair incompatible files.</p>
-<p><code>GetSavedTemplates</code> returns an empty list for a missing library directory. Other enumeration errors raise <code>TemplateStorageException</code> with operation <code>enumerate</code>. <code>TemplateExists</code> returns false for a missing file or directory. Other probe errors raise <code>TemplateStorageException</code> with operation <code>probe</code>, so saving does not overwrite an unverified path.</p>
-<p>Only <code>SaveTemplate</code> creates the directory. Replacing an existing name requires the user's Replace choice. Without replacement, atomic creation keeps a file saved concurrently by another process and reports a storage error.</p>
-<p><code>MergedTemplateBuilder</code> writes <code>RevitLinks</code> rows like other diff rows. Link rows participate in Preview, Process, Create Merged and merged save.</p>
-<h2 id="testing">Testing</h2>
-<p>See <a href="vtc.html#testing">VTC testing</a> for Pure and Revit-hosted fixture inventories.</p>
-<h2 id="limitations">Limitations</h2>
-<ul>
-<li>VTC compares templates in one open document. The library stores snapshots for use in another project.</li>
-<li>The public API path does not expose the complete Revit-link Custom-tab category tables, link Visible, Halftone and Underlay values, per-template Design Option visibility, shadow on/off, ambient shadows, lighting scheme, exposure or coordination-model reference-level overrides.</li>
-<li>Revit exposes no public setter for a background of type <code>None</code>. VTC extracts and compares that value but refuses to apply it.</li>
-<li>VTC does not use Revit's whole-tab <code>ApplyViewTemplateParameters</code> route for Revit links.</li>
-<li>Library Load requires a saved name and kind to map linked elements. A row without that identity is refused. Copy can reuse an ID only when both link targets reference the same linked model; otherwise copy fails.</li>
-</ul>
+<p>Supply <code>ElementViewType</code> only for <code>LinkedViewId</code>.</p>
+<p><code>TemplateStorage</code> maps a logical name to a JSON file below
+<code>AppPaths.GetToolDataDir(&quot;VTC&quot;)</code>. It validates inputs on save and load.
+An atomic save preserves a concurrent file with the same name unless
+the caller requests replacement.</p>
+<h2 id="diagnostics">DIAGNOSTICS</h2>
+<p>A missing or ambiguous required identity produces an apply conflict.
+Malformed library data raises <code>TemplateStorageException</code> with the storage
+operation and path.</p>
+<h2 id="tests">TESTS</h2>
+<p><code>TemplateApplierSettingsTests</code> checks filter order and parameter apply in
+Revit. <code>RevitLinkSnapshotRemapTests</code> checks link remapping. <code>TemplateStorageTests</code>
+checks validation and file handling.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="vtc.html">VTC</a>, <a href="../../../user-guide/tools/vtc.html">VTC user guide</a></p>
 
 </article>
 

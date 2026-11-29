@@ -89,103 +89,91 @@
         <article data-uid="">
 <h1 id="wiki-server">Wiki Server</h1>
 
-<p><code>wiki/server-config/</code> holds the configuration of the web server that serves
-this documentation site at <code>https://dbtools.greatwhitelab.net</code>. The server runs
-Caddy for the static files and a webhook container that updates them. A push to
-the <code>main</code> branch of the <code>kirsch33/dbtools-wiki</code> repository makes the server
-pull the new site.</p>
-<h2 id="publishing-flow">Publishing flow</h2>
-<ol>
-<li><code>wiki/build-docs.sh</code> writes <code>wiki/_site</code>.</li>
-<li>Publishing pushes the site to the <code>main</code> branch of <code>kirsch33/dbtools-wiki</code>.</li>
-<li>GitHub sends the push event of <code>kirsch33/dbtools-wiki</code> to
-<code>https://dbtools.greatwhitelab.net/hooks/dbtools-wiki</code>, signed with the
-shared secret in the <code>X-Hub-Signature-256</code> header.</li>
-<li>Caddy proxies <code>/hooks/*</code> to the webhook container on port 9000.</li>
-<li>The <code>dbtools-wiki</code> hook runs only when the HMAC-SHA256 signature is valid,
-<code>repository.full_name</code> is <code>kirsch33/dbtools-wiki</code> and <code>ref</code> is
-<code>refs/heads/main</code>. It then runs <code>/scripts/pull-site.sh dbtools-wiki</code>.</li>
-<li><code>pull-site.sh</code> reads the site entry from <code>sites.json</code>. On first use it
-clones the branch with depth 1 into the web directory; after that it fetches
-the branch and runs <code>git reset --hard origin/&lt;branch&gt;</code>.</li>
-<li>Caddy serves <code>/web/dbtools-wiki</code> as static files. A path that matches no
-file or directory returns <code>/index.html</code>.</li>
-</ol>
-<h2 id="files">Files</h2>
+<h2 id="name">NAME</h2>
+<p>wiki server - serve the DocFX site and refresh it on a repository push</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="lang-text">build     bash wiki/build-docs.sh full-api
+output    wiki/_site/
+config    wiki/server-config/
+</code></pre>
+<h2 id="description">DESCRIPTION</h2>
+<p>Caddy serves the static site. A webhook tells the server to refresh its
+published checkout from the <code>main</code> branch of <code>kirsch33/dbtools-wiki</code>.</p>
+<h2 id="structure">STRUCTURE</h2>
 <table>
 <thead>
 <tr>
-<th>File</th>
-<th>Content</th>
+<th>File under <code>wiki/server-config/</code></th>
+<th>Purpose</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>Dockerfile</code></td>
-<td>The webhook image: <code>almir/webhook</code>, pinned by digest, plus <code>bash</code>, <code>git</code> and <code>jq</code>. It runs as the base image's unprivileged <code>webhook</code> user.</td>
+<td><code>caddy-snippet.txt</code></td>
+<td>Routes <code>/hooks/*</code> to the webhook container and serves <code>/web/dbtools-wiki</code>.</td>
 </tr>
 <tr>
 <td><code>docker-compose.yml</code></td>
-<td>The <code>webhook</code> service: builds the image, runs <code>webhook -verbose -template -hooks=/etc/webhook/hooks.json -hotreload</code>, mounts <code>config/</code> and <code>scripts/</code> read-only and <code>/web</code> read-write, reads <code>webhook.env</code>, and joins the external <code>caddy_default</code> network.</td>
+<td>Starts the webhook container on <code>caddy_default</code> and mounts <code>/web</code>.</td>
 </tr>
 <tr>
-<td><code>webhook.env.example</code></td>
-<td>Template for <code>webhook.env</code>, which sets <code>WEBHOOK_SECRET</code>.</td>
+<td><code>Dockerfile</code></td>
+<td>Installs Bash, Git and jq in the pinned webhook image.</td>
 </tr>
 <tr>
 <td><code>config/hooks.json</code></td>
-<td>The hook definitions. <code>-template</code> lets each hook read <code>WEBHOOK_SECRET</code> with <code>getenv</code>.</td>
+<td>Checks the webhook signature, repository and branch.</td>
 </tr>
 <tr>
 <td><code>config/sites.json</code></td>
-<td>Maps a site name to <code>repo</code> (GitHub owner/name), <code>web_dir</code> and <code>branch</code> (default <code>main</code>).</td>
+<td>Maps site names to repositories, branches and local paths.</td>
 </tr>
 <tr>
 <td><code>scripts/pull-site.sh</code></td>
-<td><code>pull-site.sh &lt;site-name&gt;</code>: clones or updates one site from <code>sites.json</code>. It exits with status 1 when the name is missing or unknown, or <code>sites.json</code> is absent.</td>
-</tr>
-<tr>
-<td><code>caddy-snippet.txt</code></td>
-<td>The Caddy site block for <code>dbtools.greatwhitelab.net</code>.</td>
+<td>Clones or refreshes one site checkout.</td>
 </tr>
 </tbody>
 </table>
-<p><code>hooks.json</code> and <code>sites.json</code> also define a <code>blog</code> site (<code>kirsch33/blog</code>,
-served from <code>/web/blog</code>) that uses the same script.</p>
-<h2 id="requirements">Requirements</h2>
-<ul>
-<li>Docker with Compose, and a Caddy container on the external Docker network
-<code>caddy_default</code>.</li>
-<li>The image needs <code>bash</code>, <code>git</code> and <code>jq</code>, because <code>pull-site.sh</code> uses all
-three. The base image has only the webhook binary and <code>/bin/sh</code>; the
-<code>Dockerfile</code> adds them with <code>apk</code>.</li>
-<li>The host directory <code>/web</code> must be writable by the UID:GID in the <code>user</code>
-field of <code>docker-compose.yml</code> (<code>1001:1001</code>). Set it to the server user that
-owns the bind mounts.</li>
-<li>The site repository must be readable over anonymous HTTPS, because
-<code>pull-site.sh</code> clones <code>https://github.com/&lt;repo&gt;.git</code> without credentials.</li>
-<li>The GitHub webhook and <code>webhook.env</code> must use the same secret.</li>
-</ul>
-<h2 id="setup">Setup</h2>
+<h2 id="flow">FLOW</h2>
+<h3 id="publish">Publish</h3>
 <ol>
-<li><p>Copy <code>webhook.env.example</code> to <code>webhook.env</code> and set <code>WEBHOOK_SECRET</code>, for
-example from <code>openssl rand -hex 32</code>.</p>
+<li>Run <code>bash wiki/build-docs.sh full-api</code> to write the site to <code>wiki/_site/</code>.</li>
+<li>Push the generated site to <code>main</code> of <code>kirsch33/dbtools-wiki</code>.</li>
+<li>The push triggers the <code>dbtools-wiki</code> hook.
+It requires <code>X-Hub-Signature-256</code>, <code>repository.full_name</code> equal to
+<code>kirsch33/dbtools-wiki</code> and <code>ref</code> equal to <code>refs/heads/main</code>.</li>
+<li>The hook runs <code>/scripts/pull-site.sh dbtools-wiki</code>. The script clones the
+branch on first use. On later calls it fetches the branch and resets the
+site checkout to the fetched commit.</li>
+</ol>
+<h3 id="configure-the-webhook">Configure the webhook</h3>
+<ol>
+<li><p>Add the block in <code>caddy-snippet.txt</code> to the Caddy configuration and
+reload Caddy.</p>
 </li>
-<li><p>Check and start the service:</p>
-<pre><code class="lang-bash">docker compose config --quiet
-docker compose up -d --build
+<li><p>Set <code>WEBHOOK_SECRET</code> in <code>wiki/server-config/webhook.env</code> using
+<code>webhook.env.example</code> as the template.</p>
+</li>
+<li><p>Configure a push webhook on the publication repository with content
+type <code>application/json</code> and the same secret. Use the URL
+<code>https://dbtools.greatwhitelab.net/hooks/dbtools-wiki</code>.</p>
+</li>
+<li><p>Run this command from <code>wiki/server-config/</code> to start the container or
+rebuild it after a <code>Dockerfile</code> change.</p>
+<pre><code class="lang-bash">docker compose up -d --build
 </code></pre>
 </li>
-<li><p>Add the block from <code>caddy-snippet.txt</code> to the Caddyfile and reload Caddy.</p>
-</li>
-<li><p>On <code>kirsch33/dbtools-wiki</code>, add a webhook for push events with the payload
-URL <code>https://dbtools.greatwhitelab.net/hooks/dbtools-wiki</code>, the content type
-<code>application/json</code> and the same secret.</p>
-</li>
 </ol>
-<p><code>-hotreload</code> makes the webhook reload <code>hooks.json</code> when the file changes. A
-change to the <code>Dockerfile</code> needs <code>docker compose up -d --build</code>. To move to
-another base image, resolve its digest and rebuild on the wiki host.</p>
+<p>The running webhook applies edits to <code>config/hooks.json</code> through <code>-hotreload</code>.</p>
+<h2 id="data">DATA</h2>
+<p><code>webhook.env.example</code> names the <code>WEBHOOK_SECRET</code> variable. The webhook
+sender and container use the same value. The container needs write access
+to <code>/web</code> and anonymous HTTPS read access to its publication repository.</p>
+<h2 id="diagnostics">DIAGNOSTICS</h2>
+<p><code>pull-site.sh</code> exits with status 1 for a missing site name, missing configuration
+or unknown site. Check the site entry and the configuration mount.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="../documentation.html">Documentation</a></p>
 
 </article>
 

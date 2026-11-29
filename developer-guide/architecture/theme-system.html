@@ -89,410 +89,103 @@
         <article data-uid="">
 <h1 id="theme-system">Theme System</h1>
 
-<p><code>dbtools.Presentation.dll</code> holds the compiled WPF resources that must stay
-loaded for the life of the Revit process: theme dictionaries, stable controls
-and window shells, and settings views that register WPF dependency properties.
-Other tool views are raw XAML that Presentation parses at run time, so App,
-Core and tool assemblies contain no BAML or <code>.g.resources</code>. Each window merges
-the theme into its own resources, never into <code>Application.Resources</code>, so
-dbtools does not change the appearance of other add-ins.</p>
-<h2 id="assembly-roles">Assembly roles</h2>
-<table>
-<thead>
-<tr>
-<th>Assembly</th>
-<th>Compiled WPF content</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>dbtools.Presentation</code></td>
-<td>Theme dictionaries, stable windows, controls, tool behaviors, converters, ElevationTags and FoundationTags settings views, and the merged Helix theme</td>
-</tr>
-<tr>
-<td><code>dbtools.Core</code></td>
-<td>None. Window lifecycle, error boundaries, registry, commands and runtime hosts can be reloaded</td>
-</tr>
-<tr>
-<td>Tool assemblies</td>
-<td>None. Tool views and markup-only settings views are embedded as raw XAML</td>
-</tr>
-</tbody>
-</table>
-<p>Presentation lists its <code>Page</code> and <code>EmbeddedResource</code> items explicitly
-(<code>EnableDefaultPageItems=false</code>); default <code>Compile</code> inclusion picks up their
-code-behind. Tool assemblies contain no compiled WPF pages. A compiled settings
-view lives in Presentation under <code>Tools/&lt;TOOL&gt;/</code>, in namespace
-<code>dbtools.Presentation.Tools.&lt;TOOL&gt;</code>, when its code-behind registers WPF
-dependency properties. ElevationTags and FoundationTags use this form.
-DialogSuppression and JoistGirderWeight embed markup-only settings views in
-their tool assemblies as raw XAML.</p>
-<h2 id="settings-pack-views">Settings pack views</h2>
-<p><code>AddDbtSettingsPackDefinition&lt;TOptions, TContext&gt;</code> accepts a view factory with
-the type <code>Func&lt;ISettingsPackContext&lt;TOptions&gt;, FrameworkElement&gt;</code>. A tool module
-supplies the view in one of two forms:</p>
-<ul>
-<li>a compiled view from <code>dbtools.Presentation.Tools.&lt;TOOL&gt;</code>, created with <code>new</code>
-and given the context as <code>DataContext</code>;</li>
-<li>a markup-only view embedded in the tool as raw XAML with the logical name
-<code>dbtools.ToolViews.&lt;TOOL&gt;.&lt;View&gt;.xaml</code>, which the factory loads with
-<code>ToolWindowXaml.LoadElement</code> before it assigns the <code>DataContext</code>. TDV's
-<code>LibrarySettingsView</code> uses this form through
-<code>TdvToolModule.LoadLibrarySettingsView</code>.</li>
-</ul>
-<p>A view that registers dependency properties or needs code-behind uses the
-compiled form.</p>
-<h2 id="tool-views">Tool views</h2>
-<p>A tool embeds each view as an <code>EmbeddedResource</code> with the logical name
-<code>dbtools.ToolViews.&lt;TOOL&gt;.&lt;View&gt;.xaml</code>. <code>ToolWindowFactory.CreateModal</code> or <code>CreateModeless</code> (Core) opens
-a view in a stable shell.</p>
-<p>The modal factory returns <code>IModalToolWindowSession</code> with <code>ShowDialog</code> and
-<code>HideForPick</code>. The modeless factory returns <code>IModelessToolWindowSession</code> with
-<code>Show</code>. Both inherit the common lifecycle surface from <code>IToolWindowSession</code>.
-Creation runs these steps:</p>
-<ol>
-<li><code>ToolWindowHost.CreateModal</code> or <code>CreateModeless</code> (Presentation) creates a stable shell,
-<code>ToolWindowModalShell</code> or <code>ToolWindowModelessShell</code>.</li>
-<li>The shell initializer runs before the view is parsed. The default is
-<code>WindowInitializer.Initialize</code> or <code>InitializeModeless</code>, which applies the
-theme, binds the owner window, registers the progress overlay and installs
-the error boundary and logging.</li>
-<li><code>ToolWindowXaml.LoadElement</code> parses the raw view inside
-<code>ToolWindowReflectionScope</code>, and the view and shell receive the tool's view
-model as <code>DataContext</code>.</li>
-<li>The factory registers the session in <code>ToolWindowRegistry</code>.</li>
-</ol>
-<p>The caller shows the window with <code>session.ShowDialog()</code> or <code>session.Show()</code> and
-gets named controls with <code>session.Require&lt;T&gt;(name)</code>. The Settings, Alert,
-Logger and notification banner windows are raw resources in Presentation and
-use the same loader; so do tool template dictionaries such as the View Template Comparer (VTC) diff
-templates and the Super Girt Tool (SGT) opening view. For these windows Core keeps the state,
-commands and lifecycle and event handling; the controls need no typed
-constructor from a reloadable assembly and do no type discovery at run time.</p>
-<p>Retirement tears down bindings, automation roots, resources and callbacks.
-Core lifecycle handlers are released through <code>BehaviorState</code> and session
-cleanup before the shell closes. A custom shell initializer releases its own
-handles.</p>
-<p>Raw views name only framework types or public stable Presentation types and
-merge the theme through Presentation's <code>ResourceUri</code> markup extension before
-they use static theme keys. Tool content uses explicit keyed templates. SGT's
-opening and girt grids use stable behaviors over tool row state. The Extreme Roof Framing Tool (ERFT) and SGT
-pass immutable scene data to the stable 3D viewport, which owns camera,
-material, picking and device state (see <a href="structural-preview.html">Structural Preview</a>).</p>
-<h2 id="theme-dictionaries">Theme dictionaries</h2>
-<p>The root dictionary is:</p>
-<pre><code class="lang-text">/dbtools.Presentation;V&lt;PresentationVersion&gt;;component/Resources/Theme.xaml
+<h2 id="name">NAME</h2>
+<p>theme system - load WPF styles and tool views from their owning assemblies</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="lang-text">theme          src/dbtools.Presentation/Resources/Theme.xaml
+view loader    dbtools.Presentation.ToolWindows.ToolWindowXaml
+validation     dbtools.Core.UI.Theming.ThemeValidator
 </code></pre>
-<p><code>&lt;PresentationVersion&gt;</code> is the content version of the Presentation assembly
-(see <a href="build-pipeline.html#content-versions">Build Pipeline</a>). The root merges,
-in this order:</p>
+<h2 id="description">DESCRIPTION</h2>
+<p>Each themed window merges the theme into its own resources.
+Presentation holds compiled resources and stable WPF types. Tool
+assemblies embed raw views, which the window host parses at run time.</p>
+<h2 id="structure">STRUCTURE</h2>
+<h3 id="theme-dictionaries">Theme dictionaries</h3>
+<p><code>Theme.xaml</code> merges the dictionaries in this order.</p>
+<table>
+<thead>
+<tr>
+<th>Order</th>
+<th>Dictionary</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><code>Tokens.xaml</code></td>
+<td>Shared sizing and spacing values.</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>Brushes.Dark.xaml</code> or <code>Brushes.Light.xaml</code></td>
+<td>Semantic colors selected by <code>ThemeBrushesUriExtension</code>.</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>Converters.xaml</code></td>
+<td>Binding converters.</td>
+</tr>
+<tr>
+<td>4–7</td>
+<td><code>Controls.xaml</code>, <code>DataGrid.xaml</code>, <code>Menus.xaml</code>, <code>Components.xaml</code></td>
+<td>Styles and shared component resources.</td>
+</tr>
+</tbody>
+</table>
+<p><code>ColorThemeState.Apply</code> reloads live brush dictionaries owned by the
+calling UI thread. Use <code>DynamicResource</code> for brushes that must follow a
+theme change.</p>
+<h3 id="settings-pack-views">Settings pack views</h3>
+<p>A pack view factory returns a <code>FrameworkElement</code> with its pack context as
+<code>DataContext</code>. Use a compiled view in Presentation when the view needs
+code-behind or dependency properties. For markup-only views, embed the raw
+view in the tool and load it with <code>ToolWindowXaml.LoadElement</code>.</p>
+<p>Use <code>SettingsPack</code> for the pack header and reset action. Use <code>SettingsRow</code>
+to pair a label and editor. Bind the pack context to <code>SettingsAutoUpdateRow</code>
+for the auto-update editor. In a custom action row, give each button after
+the first <code>Margin=&quot;{DynamicResource ButtonGap}&quot;</code>. Set <code>ListEmptyState.Text</code>
+on lists, trees and grids that can be empty. Use <code>RegexPatternEditor</code>
+for regex pattern fields.</p>
+<h2 id="contracts">CONTRACTS</h2>
+<h3 id="resource-uris">Resource URIs</h3>
+<p><code>ResourceUri.CreateResourceUri</code> creates a relative component URI with
+the resource assembly's exact version. Use it for <code>ResourceDictionary.Source</code>
+and <code>Application.LoadComponent</code>. Use <code>CreateAbsoluteResourceUri</code> for an API
+without a component base, such as <code>BitmapImage.UriSource</code>.</p>
+<pre><code class="lang-text">/dbtools.Presentation;V&lt;version&gt;;component/Resources/Theme.xaml
+</code></pre>
+<p>In raw XAML, qualify Presentation CLR namespaces with
+<code>assembly=dbtools.Presentation</code>. In XAML compiled in Presentation, use
+the local CLR namespace form without the assembly qualifier.
+<code>ValidateComponentResourceUris</code> checks URI construction in product source.</p>
+<p>Use <code>DynamicResource</code> for theme keys from another dictionary on properties
+that support it. Set <code>DataGridTextColumn.ElementStyle</code> to <code>DataGridTextCell</code>
+with <code>StaticResource</code> or <code>DynamicResource</code>. Merge the theme before the
+columns resolve that key.</p>
+<h2 id="flow">FLOW</h2>
+<h3 id="tool-views">Tool views</h3>
 <ol>
-<li><code>/dbtools.Presentation;V&lt;PresentationVersion&gt;;component/Resources/Tokens.xaml</code></li>
-<li><code>/dbtools.Presentation;V&lt;PresentationVersion&gt;;component/Resources/Brushes.Dark.xaml</code> or <code>Brushes.Light.xaml</code>, the brushes of the current color theme</li>
-<li><code>/dbtools.Presentation;V&lt;PresentationVersion&gt;;component/Resources/Converters.xaml</code></li>
-<li><code>/dbtools.Presentation;V&lt;PresentationVersion&gt;;component/Resources/Controls.xaml</code></li>
-<li><code>/dbtools.Presentation;V&lt;PresentationVersion&gt;;component/Resources/DataGrid.xaml</code></li>
-<li><code>/dbtools.Presentation;V&lt;PresentationVersion&gt;;component/Resources/Menus.xaml</code></li>
-<li><code>/dbtools.Presentation;V&lt;PresentationVersion&gt;;component/Resources/Components.xaml</code></li>
+<li>Embed the view as an <code>EmbeddedResource</code> with a logical name such as
+<code>dbtools.ToolViews.&lt;Tool&gt;.&lt;View&gt;.xaml</code>. Use a framework or stable
+Presentation root element.</li>
+<li>Pass the resource stream and view model to <code>ToolWindowFactory.CreateModal</code>
+or <code>CreateModeless</code>. The standard initializer configures the shell
+before the host parses the view.</li>
+<li>Show the registered session. Attach handlers and cleanup to the session.
+See <a href="../developing/modularity.html#tool-window-sessions">Tool-window sessions</a>.</li>
 </ol>
-<p>The theme uses plain WPF controls and no control library. Each implicit style
-that changes the look of a control supplies the control's whole template, so
-no WPF system theme template draws a dbtools control. A style that extends
-another dbtools style uses <code>BasedOn</code> only within the same dictionary file:
-when WPF loads a dictionary from its <code>Source</code>, a <code>StaticResource</code> in that file
-sees only the file, the dictionaries that the file merges itself and the
-system theme, not the other dictionaries that <code>Theme.xaml</code> merges. <code>{StaticResource {x:Type Button}}</code> in
-<code>Components.xaml</code>, for example, finds the system theme's Button style. Across
-files, a style or template uses <code>DynamicResource</code>; the TreeView style of VTC
-sets <code>Template</code> to <code>{DynamicResource TreeViewTemplate}</code> from <code>Controls.xaml</code>.</p>
-<p><code>ThemeResourceLoader</code> (Core) checks this order. At startup
-<code>ThemeValidator.ValidateOrThrow</code> registers the pack URI scheme, loads each
-dictionary separately for both color themes and freezes its freezables, loads the root and checks
-its merged dictionaries, and then measures and arranges a probe tree of
-standard controls. A failure stops startup; see
-<a href="../troubleshooting.html#theme-validation">Troubleshooting</a>.</p>
-<h2 id="color-themes">Color themes</h2>
-<p>dbtools has two color themes, Dark and Light. One theme applies to every
-dbtools window. The user chooses it under <strong>General &gt; Appearance</strong> in
-<strong>Settings</strong>. The initial theme follows the Revit UI theme that
-<code>UIThemeManager.CurrentTheme</code> reports at startup.</p>
-<ul>
-<li><code>ColorThemeState</code> (Presentation) holds <code>Current</code> and <code>Default</code>. At startup
-<code>AppStartupPreparationWorkflow</code> sets <code>Default</code> from the Revit UI theme and
-starts <code>ColorThemeSettingsObserver</code> (Core) with the saved
-<code>SettingsFlags.Theme</code>. The observer applies the theme again on each
-published flag change, so a change in the Settings window shows at once;
-<strong>Save</strong> keeps it.</li>
-<li><code>Theme.xaml</code> merges the brush dictionary of <code>Current</code> through
-<code>{dbtResources:ThemeBrushesUri}</code>: <code>Resources/Brushes.Dark.xaml</code> or
-<code>Resources/Brushes.Light.xaml</code>. Both define the same keys.
-<code>ColorThemeState.Apply</code> reloads every loaded brush dictionary, and open
-windows take the new brushes through their <code>DynamicResource</code> references.
-It runs on the Revit UI thread, which every dbtools window shares; a brush
-dictionary of another UI thread keeps its brushes.
-A brush that code reads once with <code>FindResource</code> keeps its old value until
-the code reads it again.</li>
-<li><code>ThemeValidator</code> loads both brush dictionaries at startup, so a broken
-dictionary stops startup and not a later theme switch.</li>
-</ul>
-<h3 id="brush-roles">Brush roles</h3>
-<p><code>ThemeBrushKeys</code> names semantic roles. New XAML uses them:</p>
-<table>
-<thead>
-<tr>
-<th>Role</th>
-<th>Use</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>SurfaceWindow</code>, <code>SurfaceCard</code>, <code>SurfaceControl</code></td>
-<td>Elevation: window, card or panel, control rest fill. Each step is lighter in Dark</td>
-</tr>
-<tr>
-<td><code>SurfaceWell</code>, <code>SurfaceOverlay</code></td>
-<td>A list or grid inset in a card; popups, menus and tooltips</td>
-</tr>
-<tr>
-<td><code>FillHover</code>, <code>FillPressed</code></td>
-<td>Opaque hover and pressed fills of controls</td>
-</tr>
-<tr>
-<td><code>FillSubtleHover</code>, <code>FillSubtlePressed</code></td>
-<td>Translucent overlays for rows, tabs and borderless buttons</td>
-</tr>
-<tr>
-<td><code>FillSelected</code>, <code>FillSelectedHover</code>, <code>FillDisabled</code></td>
-<td>Selection and disabled filled buttons</td>
-</tr>
-<tr>
-<td><code>StrokeDivider</code>, <code>StrokeControl</code>, <code>StrokeField</code>, <code>StrokeFocus</code>, <code>StrokeWindow</code>, <code>StrokeDisabled</code></td>
-<td>Hairlines, button borders, field borders (3:1), the gold focus ring, window edges</td>
-</tr>
-<tr>
-<td><code>Text</code>, <code>TextSecondary</code>, <code>TextMuted</code>, <code>TextDisabled</code>, <code>TextPlaceholder</code></td>
-<td>Text levels; disabled text stays readable (4.5:1)</td>
-</tr>
-<tr>
-<td><code>TextAccent</code>, <code>TextSelected</code>, <code>TextSelectedSecondary</code>, <code>TextDanger</code>, <code>TextAttention</code></td>
-<td>Blue text, text on a selected row, error text, the Modified marker</td>
-</tr>
-<tr>
-<td><code>AccentFill*</code>, <code>DangerFill*</code>, <code>Attention</code></td>
-<td>Primary and danger buttons, the attention dot</td>
-</tr>
-<tr>
-<td><code>Banner*</code></td>
-<td>Notification banner surface, outline, kind colors and tints</td>
-</tr>
-</tbody>
-</table>
-<p>The older hue- and feature-named keys (<code>Paper</code>, <code>Surface</code>, <code>Body</code>,
-<code>ButtonPrimary</code> and the others) remain for existing XAML. Where a role has the
-same meaning, the older key holds the role's value.</p>
-<h3 id="tokens">Tokens</h3>
-<p><code>Tokens.xaml</code> holds the compact density and the ramps:</p>
-<ul>
-<li>Density: <code>Size.Control</code> and <code>Size.Row</code> are the compact 28 px control and
-row height; <code>MinHeight.Button</code>, <code>MinHeight.Control</code> and
-<code>Size.DataGridRow.MinHeight</code> equal them. <code>Size.ControlSmall</code> (24 px) is for
-header actions.</li>
-<li>Type: <code>FontFamily.UI</code> (Segoe UI) and <code>FontFamily.Icon</code>; sizes 12, 13, 15 and
-20 (<code>FontSize.Caption</code>, <code>FontSize.Body</code>, <code>FontSize.Subtitle</code> and
-<code>FontSize.Title</code>, <code>FontSize.Header</code>), with <code>LineHeight.*</code>.
-<code>WindowThemeApplicator</code> sets each window's font to <code>FontFamily.UI</code> and
-<code>FontSize.Body</code>, so text does not follow the system message font.</li>
-<li>Spacing: the 4 px ramp <code>Spacing4</code> to <code>Spacing32</code>, and role insets and gaps
-(<code>Inset.Button</code>, <code>Inset.Input</code>, <code>Inset.Row</code>, <code>Inset.Card</code>, <code>Inset.Dialog</code>,
-<code>Inset.Footer</code>, <code>Gap.Stack</code>, <code>Gap.Section</code>, <code>Gap.Label</code>).</li>
-<li>Radius: <code>Radius4</code> for controls, <code>Radius8</code> for cards and dialogs.</li>
-</ul>
-<h2 id="shared-controls">Shared controls</h2>
-<p><code>dbtools.Presentation.Controls</code> holds the controls that views share. Raw views
-reach them with
-<code>xmlns:controls=&quot;clr-namespace:dbtools.Presentation.Controls;assembly=dbtools.Presentation&quot;</code>.
-Their styles are in the theme.</p>
-<table>
-<thead>
-<tr>
-<th>Control</th>
-<th>Use</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>DialogFooter</code></td>
-<td>The buttons at the bottom of a dialog. The theme sets each action button's <code>Height</code> to <code>Size.Control</code> (28 device-independent pixels). <code>DialogFooter.Role</code> places each child: <code>Tertiary</code> at the left (Reset All, Copy Details), then at the right <code>Secondary</code> (Cancel, Validate) and the one <code>Primary</code>, which is rightmost whatever the declaration order. The tab order follows. In a destructive confirmation the danger button takes <code>Primary</code> and Cancel sets <code>IsDefault</code>, so Enter cancels</td>
-</tr>
-<tr>
-<td><code>SearchBox</code></td>
-<td>A filter text box with a magnifier, a <code>Placeholder</code> that names what it filters, an optional <code>ResultText</code> such as <code>2 of 12</code> and a clear button while there is text. Escape clears; the clear button and Escape update the <code>Text</code> binding at once. It is a <code>TextBox</code>, so its <code>Text</code> binding and automation id work as before</td>
-</tr>
-<tr>
-<td><code>SettingsPack</code></td>
-<td>A flat card with a <code>Title</code>. <code>IsModified</code> shows <strong>Modified</strong> and enables <strong>Reset to Defaults</strong>, which runs <code>ResetCommand</code>. <code>HasPendingChanges</code> shows <strong>Unsaved</strong> independently. UI Automation sees a group and <code>ResetAutomationId</code> names the button.</td>
-</tr>
-<tr>
-<td><code>ToolbarRow</code></td>
-<td>Commands that act on the list or content next to them, left to right with an 8 px gap</td>
-</tr>
-<tr>
-<td><code>InlineMessage</code></td>
-<td>An in-window notice with an accent bar, icon, tint, and optional heading. Info uses amber. Warning, Error, and Success use their theme colors.</td>
-</tr>
-<tr>
-<td><code>EmptyState</code></td>
-<td>A centered icon with a sentence-case heading and optional hint. <code>ListEmptyState.Text</code> and <code>ListEmptyState.Hint</code> apply it to an empty <code>ListBox</code>, <code>TreeView</code>, or <code>DataGrid</code>.</td>
-</tr>
-<tr>
-<td><code>LoadingText</code></td>
-<td>Upright loading text in the secondary text color.</td>
-</tr>
-</tbody>
-</table>
-<p><code>AlertWindowViewModel</code> orders the alert footer the same way: secondary and
-Cancel buttons, then the primary button, then a danger button at the right.
-An alert with a danger button makes its Cancel button the default.</p>
-<p>Every AlertWindow uses the same variant brush for its top stripe and header icon.
-Info uses <code>Secondary</code>, Warning uses <code>Warning</code>, Error uses <code>Error</code>, and Success uses
-<code>Success</code>. By default, the dialog measures its height from the body and sizes
-short messages to their content within the work area.</p>
-<p>Every window that <code>WindowInitializer</code> sets up gets a title bar in the colors of
-the color theme (<code>WindowCaption</code>): dark or light caption, the
-<code>SurfaceWindow</code> caption fill, <code>Text</code> caption text and the <code>StrokeWindow</code>
-border. On Windows 10 the window keeps the system caption. A theme change
-repaints open windows.</p>
-<h2 id="control-behaviors">Control behaviors</h2>
-<p>The theme sets three behaviors on standard controls:</p>
-<ul>
-<li><strong>Nested scrolling.</strong> The implicit ScrollViewer style sets
-<code>WheelForwarding.IsEnabled</code>. A scroll viewer that cannot move in the
-direction of a wheel turn passes the turn to the scroll viewer around it.
-This covers the viewers in the templates of TextBox, ListBox, ListView and
-TreeView, so a short list, tree or text box inside a scrolling page does not
-stop the page. <code>DataGridMouseWheelBehavior</code> does the same for a grid at the
-end of its range. A viewer in a popup keeps its wheel. A ScrollViewer with
-its own keyed style gets the behavior only if that style is based on the
-implicit one.</li>
-<li><strong>Long text in grids.</strong> <code>DataGridTextCell</code> cuts long text with an ellipsis.
-While the text is cut, <code>CutTextToolTip</code> shows the whole text in the tool
-tip; a tool tip that the cell sets itself stays. <code>DataGridColumnsBehavior</code>
-gives generated text columns this style. A declared column sets
-<code>ElementStyle=&quot;{StaticResource DataGridTextCell}&quot;</code>: a grid column is not in
-the element tree, so a <code>DynamicResource</code> on a column property finds only
-application resources and the cell keeps the default style.
-<code>DataGridTextCell.Wrap</code> wraps a message column; give that column
-<code>Width=&quot;*&quot;</code>, so rows grow and the grid does not scroll sideways.</li>
-<li><strong>Validation errors.</strong> A TextBox, ComboBox, CheckBox or RadioButton with a
-validation error draws its border in the <code>Error</code> brush and shows the first
-error in its tool tip. The theme replaces the WPF error adorner with
-<code>ValidationErrorTemplate</code>, which draws nothing, so the border is the only
-outline.</li>
-</ul>
-<h2 id="resource-uris">Resource URIs</h2>
-<p>Every compiled resource URI contains the assembly's version. A changed stable
-assembly therefore has a new identity, and WPF cannot select an older copy of
-Presentation that an earlier dbtools version has already loaded.</p>
-<p>The component URI is relative, so <code>Application.LoadComponent</code> does not need
-the <code>pack</code> scheme to be registered.</p>
-<ul>
-<li>Use <code>ResourceUri.CreateResourceUri</code> for <code>Application.LoadComponent</code>,
-dictionary sources and the dictionary markup extensions.</li>
-<li>Use <code>ResourceUri.CreateAbsoluteResourceUri</code> for images and icons created in
-code without a WPF base URI. It registers the pack scheme and returns
-<code>pack://application:,,,/&lt;assembly&gt;;V&lt;version&gt;;component/&lt;path&gt;</code>.</li>
-</ul>
-<p><code>WindowInitializer</code> loads the window icon with <code>BitmapCacheOption.OnLoad</code>
-inside its warning boundary; otherwise WPF can defer the file lookup until it
-creates the window handle.</p>
-<h3 id="xaml-namespaces">XAML namespaces</h3>
-<p>XAML outside Presentation refers to stable types with
-<code>clr-namespace:...;assembly=dbtools.Presentation</code>. XAML compiled by
-Presentation uses the namespace form without <code>assembly=</code>. This keeps the BAML
-compiler from resolving Presentation types through a reloadable assembly.</p>
-<h3 id="baml-assembly-versions">BAML assembly versions</h3>
-<p>The BAML assembly table must contain the final assembly version, because WPF
-resolves local markup extensions through that table separately from the outer
-pack URI. Keep SDK assembly-info generation on in WPF temporary projects. With
-it off, BAML references <code>Version=0.0.0.0</code>; if an older Presentation is already
-loaded in the default context, the CLR can satisfy that request with the older
-copy. When that copy lacks a markup extension type that the current BAML
-names, WPF throws <code>NotImplementedException</code> before it opens the merged
-dictionaries. WPF's
-local-assembly fallback runs only when loading throws, so a successful bind to
-the older copy bypasses it. See
-<a href="https://github.com/dotnet/wpf/blob/v10.0.0/src/Microsoft.DotNet.Wpf/src/PresentationFramework/System/Windows/Markup/Baml2006/Baml2006SchemaContext.cs">.NET 10 WPF assembly and type resolution</a>
-and <a href="https://github.com/dotnet/runtime/blob/v10.0.0/src/coreclr/binder/assemblybindercommon.cpp">CoreCLR version compatibility</a>.</p>
-<h2 id="source-files">Source files</h2>
-<table>
-<thead>
-<tr>
-<th>File</th>
-<th>Responsibility</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>src/dbtools.Presentation/dbtools.Presentation.csproj</code></td>
-<td>Assembly identity and the explicit list of compiled pages and embedded views</td>
-</tr>
-<tr>
-<td><code>src/dbtools.Presentation/Resources/Theme.xaml</code></td>
-<td>Root theme dictionary</td>
-</tr>
-<tr>
-<td><code>src/dbtools.Presentation/Resources/Brushes.Dark.xaml</code>, <code>Brushes.Light.xaml</code></td>
-<td>The brushes of each color theme, with the same keys</td>
-</tr>
-<tr>
-<td><code>src/dbtools.Presentation/Theming/ColorThemeState.cs</code></td>
-<td>The current and default color theme; reloads open brush dictionaries</td>
-</tr>
-<tr>
-<td><code>src/dbtools.Core/UI/Theming/ColorThemeSettingsObserver.cs</code></td>
-<td>Applies <code>SettingsFlags.Theme</code> at startup and on each flag change</td>
-</tr>
-<tr>
-<td><code>src/dbtools.Presentation/Controls/</code></td>
-<td>Shared controls</td>
-</tr>
-<tr>
-<td><code>src/dbtools.Presentation/Windows/WindowCaption.cs</code></td>
-<td>Title bar colors</td>
-</tr>
-<tr>
-<td><code>src/dbtools.Presentation/Behaviors/WheelForwarding.cs</code></td>
-<td>Wheel turns that a nested scroll viewer cannot use</td>
-</tr>
-<tr>
-<td><code>src/dbtools.Presentation/DataGrid/Behaviors/CutTextToolTip.cs</code></td>
-<td>The tool tip of cut cell text</td>
-</tr>
-<tr>
-<td><code>src/dbtools.Presentation/Resources/ResourceUri.cs</code></td>
-<td>Versioned resource URIs</td>
-</tr>
-<tr>
-<td><code>src/dbtools.Core/UI/Theming/ThemeResource/ThemeResourceLoader.cs</code></td>
-<td>Merge order check</td>
-</tr>
-<tr>
-<td><code>src/dbtools.Core/UI/Theming/ThemeValidator.cs</code></td>
-<td>Startup theme validation</td>
-</tr>
-<tr>
-<td><code>src/dbtools.App/dbtools.App.csproj</code></td>
-<td>App resources and embedded manifests; no tool XAML</td>
-</tr>
-<tr>
-<td><code>build/Distribution/DistributionContract.cs</code></td>
-<td>The product file list</td>
-</tr>
-</tbody>
-</table>
-<p>See <a href="../projects/presentation.html">dbtools.Presentation</a>,
-<a href="overview.html#contracts">Architecture Overview</a> and
-<a href="assembly-loading.html">Assembly Loading Contract</a>.</p>
+<h2 id="diagnostics">DIAGNOSTICS</h2>
+<p><code>ThemeValidator.ValidateOrThrow</code> loads both color themes, validates the
+merged dictionaries and materializes a probe tree. A startup failure names
+the failed dictionary, key or probe. See <a href="../troubleshooting.html#theme-validation">Theme validation</a>.</p>
+<h2 id="tests">TESTS</h2>
+<p><code>ResourceUriTests</code> checks URI forms. <code>ToolWindowXamlTests</code> covers raw XAML
+loading. Both are in Presentation Pure.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="../projects/presentation.html">Presentation</a>,
+<a href="../developing/settings-packs.html">Settings Packs</a></p>
 
 </article>
 

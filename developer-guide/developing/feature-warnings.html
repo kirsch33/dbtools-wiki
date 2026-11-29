@@ -89,238 +89,83 @@
         <article data-uid="">
 <h1 id="feature-warnings">Feature Warnings</h1>
 
-<p>A feature warning reports an actionable configuration or prerequisite problem.
-Active warnings block the commands named by their definitions and publish
-ribbon enablement updates. Warning state lasts for the current runtime session.
-It is not persisted to settings.</p>
-<p>The Settings window displays warning cards and opens each panel that contains an
-active warning. The Settings button shows a warning icon, and the dbtools tab
-receives a highlight when warnings exist. A disabled command's tooltip names
-every active warning that blocks it. Command preflight and contextual edit flows
-use the same registered warning policy as ribbon controls.</p>
-<h2 id="defining-warnings-in-manifest.yml">Defining warnings in manifest.yml</h2>
-<p>Declare warnings under a settings pack:</p>
-<pre><code class="lang-yaml">tool:
-  settingsPacks:
-    - key: structural.foundation_tags
-      title: &quot;Combined Foundation Tags&quot;
-      warnings:
-        - id: core.structural.combined_tags
-          title: &quot;Combined Foundation Tags Disabled&quot;
-          message: &quot;Use Settings -&gt; Combined Foundation Tags -&gt; Install/Repair. A successful repair clears the warning and re-enables the commands.&quot;
-          disableTools:
-            - dbtools.UpdateCombinedFoundationTags
-            - dbtools.MoveCombinedFoundationTags
-            - dbtools.OrganizeFoundationTypes
+<h2 id="name">NAME</h2>
+<p>feature warnings - publish configuration problems and block commands</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="lang-text">definition   manifest.yml → tool.settingsPacks[].warnings
+state        ISettingsWarningService
+validation   SettingsWarningValidator
 </code></pre>
+<h2 id="description">DESCRIPTION</h2>
+<p>A feature warning belongs to a settings pack. Its published session state
+controls the warning card and the commands it blocks.</p>
+<h2 id="structure">STRUCTURE</h2>
 <table>
 <thead>
 <tr>
-<th>Property</th>
-<th>Requirement and meaning</th>
+<th>Owner</th>
+<th>Responsibility</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>id</code></td>
-<td>Required globally unique warning identity.</td>
+<td><code>AddDbtSettingsPackDefinition</code></td>
+<td>Binds manifest metadata to the pack context.</td>
 </tr>
 <tr>
-<td><code>title</code></td>
-<td>Required warning-card title.</td>
+<td><code>SettingsWarningService</code></td>
+<td>Tracks active warning IDs and publishes individual and aggregate state.</td>
 </tr>
 <tr>
-<td><code>message</code></td>
-<td>Required description and corrective action.</td>
+<td><code>SettingsWarningValidator</code></td>
+<td>Evaluates pack contexts and records or publishes decisions.</td>
 </tr>
 <tr>
-<td><code>disableTools</code></td>
-<td>Optional list of registered ribbon <code>internalName</code> values.</td>
+<td><code>CommandPreflight</code>, <code>RibbonSettingsObserver</code></td>
+<td>Apply command blocking and ribbon availability.</td>
+</tr>
+<tr>
+<td><code>SettingsWarningViewModel</code></td>
+<td>Exposes the matching context's <strong>Clear</strong> and optional Fix action.</td>
 </tr>
 </tbody>
 </table>
-<p>Use stable IDs such as <code>core.library.invalid</code>,
-<code>core.common.elevation_tags</code>, and <code>core.structural.joist_girder</code>.
-List only commands that depend on the prerequisite. Name the problem,
-the affected operation, and the correction in the warning message.</p>
-<p><code>ToolWarningManifest</code> carries the ID, title, message, and disabled-tool list.
-The manifest is metadata. It does not activate the warning by itself.</p>
-<h2 id="registering-warning-definitions">Registering warning definitions</h2>
-<p>Register a warning through <code>AddDbtSettingsPackDefinition</code> in
-<code>ToolModule.RegisterSettingsPacks</code>. The extension reads the single pack and its
-warning from the manifest. <a href="settings-packs.html#registration">Settings Packs</a>
-contains the full registration and the typed settings section setup.</p>
-<pre><code class="lang-csharp">services.AddDbtSettingsPackDefinition&lt;MyToolSettings, SettingsPackContext&gt;(
-    manifest,
-    (_, input) =&gt; new SettingsPackContext(input.RequireWarningId()),
-    context =&gt; new MyToolSettingsView { DataContext = context },
-    context =&gt; context.HasWarning,
-    (context, active) =&gt; context.HasWarning = active);
-</code></pre>
-<p>The extension requires exactly one warning when both flag delegates are
-present. It requires no warnings when both delegates are absent. The runtime
-warning retains the context created by its pack. Callers cannot supply another
-context to its getter or setter.</p>
-<p>The context owns <code>HasWarning</code> for presentation and editing. The settings DTO
-owns persisted preferences such as <code>AutoUpdateEnabled</code>. <code>IAutoUpdateSettings</code>
-requires only that preference. Do not serialize a warning flag or derive
-command blocking from a saved flag.</p>
-<h2 id="triggering-warnings">Triggering warnings</h2>
-<p>Tools use <code>dbtools.Core.Settings.Warnings.ISettingsWarningService</code>:</p>
-<pre><code class="lang-csharp">IReadOnlyCollection&lt;ISettingsWarningDefinition&gt; Definitions { get; }
-bool IsWarningActive(string warningId);
-SettingsWarningStateChange SetWarning(string warningId, bool active);
-</code></pre>
-<pre><code class="lang-csharp">warnings.SetWarning(&quot;core.structural.combined_tags&quot;, true);
-if (warnings.IsWarningActive(&quot;core.structural.combined_tags&quot;))
-    return;
-</code></pre>
-<p>Blank or unknown IDs fail. Definitions must exist in the validated settings
-catalog before a tool uses them. Warning lookup is ordinal and case-sensitive.
-<code>SetWarning</code> updates session state and publishes the warning and aggregate
-visual state. <code>SettingsWarningStateChange</code> reports the prior and current state.</p>
-<p>The concrete <code>SettingsWarningService</code> owns active-ID enumeration and replay.
-<code>SettingsWarningPublicationPolicy</code> publishes individual warning changes, full
-replay, and aggregate <code>HasWarnings</code>. Tools receive the narrowed public
-interface, not internal publication operations.</p>
-<h2 id="validation-and-activation">Validation and activation</h2>
-<p>A warning-aware editor implements <code>ISettingsWarningContext.WarningId</code> and
-returns an invalid <code>SettingsValidationResult</code> for a configuration problem.
-The ID must belong to that pack. Use the actual result API:</p>
-<pre><code class="lang-csharp">public Task&lt;SettingsValidationResult&gt; ValidateAsync(CancellationToken ct = default)
-{
-    ct.ThrowIfCancellationRequested();
-    return Task.FromResult(string.IsNullOrWhiteSpace(LibraryPath)
-        ? SettingsValidationResult.FromErrors(&quot;Select a library path.&quot;)
-        : SettingsValidationResult.Success);
-}
-</code></pre>
-<p>This excerpt checks an editor-owned <code>LibraryPath</code>. A real library validator
-must also check its required file/directory conditions. Conditional features
-can return Success when disabled if their configuration is unnecessary then.
-Do not report an unexpected I/O or programming exception as invalid settings.</p>
-<p>Validation has distinct publication rules:</p>
-<table>
-<thead>
-<tr>
-<th>Operation</th>
-<th>Warning behavior</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Startup</td>
-<td>Load saved options into fresh runtimes without views. Activate invalid warning-aware packs. Do not proactively clear warnings.</td>
-</tr>
-<tr>
-<td>Open Settings</td>
-<td>Validate loaded options and publish warning state. A cleared warning also releases the per-document failure gate for tasks that declare it.</td>
-</tr>
-<tr>
-<td>Validate button</td>
-<td>Evaluate every pack and report validation errors. Remove a draft warning card once the draft validates. Keep active session warnings and their command blocks.</td>
-</tr>
-<tr>
-<td>Save before commit</td>
-<td>Evaluate drafts and reject blocking invalid values. Do not publish draft decisions.</td>
-</tr>
-<tr>
-<td>Save after commit</td>
-<td>Validate saved values in fresh runtimes, project decisions, and replay published state. A fresh runtime whose disposal fails again on its retry fails this validation after the replay; persisted values remain committed.</td>
-</tr>
-<tr>
-<td>Reset</td>
-<td>Commit defaults, apply them, validate, and publish.</td>
-</tr>
-</tbody>
-</table>
-<p><code>ISettingsPackSaveValidation.BlockSaveOnInvalid</code> determines whether an invalid
-draft blocks Save. Invalid settings and a validation exception are different
-outcomes. Startup logs a validation exception without activating its feature
-warning. Settings-window failures propagate through the normal error path.</p>
-<p>Startup disposes every runtime it creates. It retries a failed disposal once,
-logs persistent failures with the pack identity, and preserves cancellation
-when cleanup also fails. The warning evaluator uses the same validated
-<code>SettingsCatalog</code> as the Settings window.</p>
-<h2 id="auto-update-task-integration">Auto-update task integration</h2>
-<p><code>ViewActivationTask&lt;TSettings&gt;</code> reads the current settings once during admission.
-It returns no admission when <code>AutoUpdateEnabled</code> is false or any configured
-warning is active. Otherwise it evaluates the tool predicate and returns an
-admission that captures that settings snapshot.</p>
-<p>The hook distinguishes two failures:</p>
-<ul>
-<li>An admission failure records a document-session failure and activates
-<code>WarningIdsToSetOnFailure</code>. A settings-read failure occurs at this boundary.</li>
-<li>A failure while executing an admitted operation shows the canonical
-auto-update failure banner and suppresses further runs for that document
-session. It does not activate feature warnings automatically.</li>
-</ul>
-<p>Tool-owned prerequisite checks can activate a warning explicitly, for example
-when required shared parameters are missing. Unexpected runtime exceptions must
-propagate to the hook's safe-execution boundary. See <a href="hooks.html">Hooks</a> for
-admission, document-session identity, and failure handling.</p>
-<p>An active warning can disable the editor's toggle through <code>ToggleEnabled</code>.
-Changing the persisted <code>AutoUpdateEnabled</code> preference is a separate tool policy.
-It is not a required side effect of <code>SetWarning</code>.</p>
-<h2 id="warning-ui-and-command-blocking">Warning UI and command blocking</h2>
-<p><code>SettingsWarningViewModel</code> wraps an <code>ISettingsPackRuntimeWarning</code>. It exposes
-<code>WarningId</code>, <code>Title</code>, <code>Message</code>, <code>IsActive</code>, Clear and Fix commands, and Fix
-availability. The warning card binds to that row state.</p>
-<p>Publication reaches ribbon controls in this order:</p>
+<h2 id="contracts">CONTRACTS</h2>
 <ol>
-<li>The warning service publishes a <code>WarningChangedEventArgs</code>.</li>
-<li><code>RibbonSettingsObserver</code> receives the published change.</li>
-<li><code>RibbonVisualUpdater</code> applies its per-command enabled state.</li>
-<li><code>RibbonCompositionState</code> updates registered buttons.</li>
+<li>Give each warning a unique ID. Its <code>disableTools</code> list names registered
+ribbon <code>internalName</code> values.</li>
+<li>Supply both flag delegates to <code>AddDbtSettingsPackDefinition</code> for a pack
+with one warning. The runtime binds the delegates to its own context.</li>
+<li>Use <code>ISettingsWarningService.SetWarning</code> for programmatic changes.
+Session state stays outside persisted options. Clearing one warning
+leaves a command blocked while another active warning applies.</li>
 </ol>
-<p><code>RibbonComposition</code> registers controls before subscribing to settings changes.
-<code>RibbonVisualUpdater</code> also applies aggregate Settings-icon and tab-highlight
-updates. <code>RibbonSettingsObserver</code> owns subscription lifetime and dispatcher
-delivery. <code>RibbonCompositionState</code> owns the registered controls and panel state.</p>
-<p>Command preflight checks every applicable active warning. Ribbon enablement
-combines all active warnings for each command, so clearing one warning does not
-enable a button while another still blocks it.</p>
-<p><code>WarningChangedEventArgs</code> carries <code>WarningId</code>, <code>WarningTitle</code>, <code>PackKey</code>,
-<code>IsActive</code>, and <code>ToolInternalNamesToDisable</code>. <code>WarningSetChangedEventArgs</code>
-carries aggregate <code>HasWarnings</code>. Treat these as published state, not
-persistence requests.</p>
-<h2 id="clearing-and-fixing-warnings">Clearing and fixing warnings</h2>
-<p>Clear sets the bound context warning false and calls
-<code>ISettingsWarningService.SetWarning(id, false)</code>. It does not repair prerequisites
-or save settings. For view-activation tasks that declare the warning, clearing
-it releases their per-document failure gates so a later view activation can try
-again. A later validation or prerequisite check can activate the warning again.</p>
-<p>A tool can clear a warning programmatically after its prerequisite check
-succeeds:</p>
-<pre><code class="lang-csharp">warnings.SetWarning(&quot;core.structural.combined_tags&quot;, false);
-</code></pre>
-<p>Changing only a context property does not publish command availability.
-Use the service or the Settings validation workflow to synchronize published
-state.</p>
-<p>A context that implements <code>IWarningFixProvider</code> can add a Fix action:</p>
-<pre><code class="lang-csharp">string FixWarningId { get; }
-string FixLabel { get; }
-Task FixWarningAsync(CancellationToken ct = default);
-</code></pre>
-<p>The provider's warning ID must match the card. Blank IDs or labels fail
-construction. <code>SettingsWarningViewModel</code> invokes the provider, updates command
-state when the context changes, and logs action failures. Its <code>ActionFailed</code>
-event passes failures to Settings feedback. Disposal unsubscribes the context
-observer.</p>
-<p>Combined Foundation Tags uses Fix for Install/Repair. Its pack view loads the shared-parameter
-status when it is shown; its constructor only prepares editor state. Its background checks set the
-warning without a banner, and its commands offer Repair when they find invalid prerequisites. See
-<a href="settings-packs.html#runtime-and-context-ownership">Settings Packs</a> for host context
-and persistence ordering.</p>
-<h2 id="examples">Examples</h2>
-<p>Combined Foundation Tags uses <code>core.structural.combined_tags</code> for Update Combined
-Foundation Tags, Move Combined Tags, and Organize Foundation Types.
-Transfer Drafting Views uses <code>core.library.invalid</code> to report invalid saved
-paths in Settings. Import From Library and Export To Library open
-<strong>Select Library File</strong> while the warning is active. Joist Girder Weights uses <code>core.structural.joist_girder</code>
-for its update command. Their manifests under <code>src/Tools/</code> define the IDs
-and messages.</p>
-<p>See <a href="testing-tools.html">Testing Tools</a> for warning-service test procedures.</p>
+<h2 id="flow">FLOW</h2>
+<h3 id="validation-and-activation">Validation and activation</h3>
+<ol>
+<li>The context supplies its <code>WarningId</code> and returns a
+<code>SettingsValidationResult</code>. The validator checks that the pack owns
+that ID. Use <code>SettingsValidationResult.FromErrors</code> for invalid values or
+failed prerequisites. An unexpected validation exception aborts draft
+evaluation during Save. Startup logs the exception and does not
+activate a warning for it.</li>
+<li>Draft validation evaluates messages without publishing command
+blocking. Save validates committed options before replaying warning
+state. See <a href="settings-packs.html">Settings Packs</a>.</li>
+<li><strong>Clear</strong> publishes an inactive warning. A context can supply a
+corrective action through <code>IWarningFixProvider</code> with the matching ID.
+The provider owns the corrective work.</li>
+</ol>
+<h2 id="diagnostics">DIAGNOSTICS</h2>
+<p>Check the registered ID when a warning lookup fails. For a disabled
+command, inspect every active warning that names its <code>internalName</code>.</p>
+<h2 id="tests">TESTS</h2>
+<p><code>SettingsWarningValidatorTests</code> checks validation and publication modes.
+<code>SettingsWarningServiceTests</code> checks session state changes.
+<code>RibbonToolWarningStateTests</code> checks combined command blocking.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="settings-packs.html#registration">Pack registration</a>,
+<a href="hooks.html">Hooks</a></p>
 
 </article>
 

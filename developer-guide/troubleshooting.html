@@ -89,337 +89,101 @@
         <article data-uid="">
 <h1 id="troubleshooting">Troubleshooting</h1>
 
-<p>This page lists common build, runtime and tool errors, and how to read the
-dbtools logs. For a reported failure, read the logs in
-<code>%APPDATA%\dbtools\Logs\</code> first.</p>
-<h2 id="build">Build</h2>
-<h3 id="choosing-a-build-command">Choosing a build command</h3>
-<p>Build one project or test project with plain MSBuild:</p>
-<pre><code class="lang-bash">dotnet build path/to/project.csproj -c Release
-</code></pre>
-<p>This computes content versions, restores only the selected year and stages the
-project's runtime inputs and stages each requested year.
-<code>dotnet build build/Build.proj</code> stages and validates the complete
-distribution for every supported year, including the Dev Mode preflight and
-manifest checks. Use <code>dotnet build build/Build.proj -t:BuildTests</code> or a selected-test target to
-compile the test projects. See <a href="architecture/build-pipeline.html">Build Pipeline</a>.</p>
-<h3 id="missing-sdk-or-python">Missing SDK or Python</h3>
-<p>Install the .NET SDK version in <code>global.json</code> and check it with
-<code>dotnet --version</code>. The merge source checks and wiki build use Python 3.10 or
-later as <code>python3</code>. On Debian and Ubuntu install it with
-<code>sudo apt-get install python3</code>.</p>
-<h3 id="dbtools-daemon.protocol-package-missing-or-mismatched">dbtools-daemon.Protocol package missing or mismatched</h3>
-<p><code>BuildAll</code> requires the <code>dbtools-daemon.Protocol</code> package version pinned in
-<code>build/Distribution/protocol-package-lock.json</code>, with the SHA-256 recorded
-there. The Validation Runner loads the package after the build tasks verify it.
-If the package is missing or its bytes differ from the lock, obtain the pinned
-package and update the lock. <code>sourceKind</code> is <code>github-release</code> for a published
-release, or <code>local-candidate</code> for an approved local candidate with its
-<code>candidate-&lt;version&gt;</code> tag, daemon commit, and copies of the bundle README and
-<code>SHA256SUMS</code>. Do not point the build at a daemon checkout or bypass the check.</p>
-<p><code>BuildAll</code> does not need the daemon CLI or an installed Revit. The DIST suite
-and Revit-hosted Entry projects use the daemon VSTest adapter.</p>
-<h3 id="dev-mode-preflight-fails">Dev Mode preflight fails</h3>
-<p><code>ValidateStagedProduct</code> runs the Dev Mode policy on each year and prints:</p>
-<pre><code class="lang-text">Revit &lt;year&gt; Dev Mode preflight: &lt;n&gt; failures, &lt;m&gt; warnings; outcome=&lt;x&gt;
-</code></pre>
-<p>Both years must pass. Every collectible-boundary warning (<code>CollectibleThreadStatic</code>,
-<code>CollectibleAssemblyLoadContextType</code>) counts as a failure.
-A failed policy, boundary, graph, identity or candidate-byte check needs a
-source fix and a new build.</p>
-<h3 id="unsupported-revit-year">Unsupported Revit year</h3>
-<p>The supported desktop years are Revit 2026 (2026.5 or later) and Revit 2027;
-the distribution and reference metadata use the year keys 2026 and 2027. A
-build or candidate for any other year is rejected; there is no
-fallback framework.</p>
-<h3 id="revit-backup-files-in-test-models">Revit backup files in test models</h3>
-<p>Revit writes backup copies (<code>*.0001.rvt</code>, <code>*.00001.rvt</code>) when it saves a model.
-Under <code>testing/RevitTestModels/</code> these files are ignored by Git. The build does
-not delete them; remove them by hand when you no longer need them.</p>
-<h2 id="runtime">Runtime</h2>
-<h3 id="tool-assembly-fails-to-load">Tool assembly fails to load</h3>
-<pre><code class="lang-text">InvalidOperationException: Failed to load tool assembly 'dbtools.GM' from the declared Tools path '&lt;path&gt;' in ALC rooted at 'dbtools'.
-</code></pre>
-<p>Related errors from <code>ToolAssemblyResolver</code>:</p>
-<ul>
-<li><code>Tool assembly '&lt;name&gt;' was not found at the declared Tools path '&lt;path&gt;'.</code></li>
-<li><code>Tool assembly path '&lt;path&gt;' declares simple name '&lt;x&gt;', expected '&lt;name&gt;'.</code></li>
-<li><code>Tool assembly '&lt;name&gt;' is already loaded from '&lt;path&gt;', but the declared Tools path is '&lt;path&gt;'.</code></li>
-</ul>
-<p>App loads each tool from <code>Tools/&lt;name&gt;.dll</code> beside <code>dbtools.dll</code>. Check that
-the year directory has the complete product tree (see
-<a href="architecture/assembly-loading.html">Assembly Loading Contract</a>) and that the
-manifest's assembly name matches the file. Rebuild with <code>dotnet build build/Build.proj</code>.</p>
-<h3 id="assembly-already-loaded-during-dev-mode-reload">&quot;Assembly already loaded&quot; during Dev Mode reload</h3>
-<p>Revit shows a popup about an assembly that is already loaded during or after
-<code>BuildAll</code>, while the dbtools-daemon Dev Mode driver watches the distribution.
-Causes:</p>
-<ul>
-<li>The driver watches the multi-year root <code>.artifacts/dist/Release</code> instead of
-one year directory.</li>
-<li>A reload starts while the build replaces staged files.</li>
-<li>dbtools code loaded or resolved a <code>dbtools.*</code> assembly or type outside the
-driver's collectible <code>AssemblyLoadContext</code> (for example through an
-<code>AppDomain</code>-wide scan or <code>Assembly.Load</code>), so the context cannot unload.</li>
-</ul>
-<p>Point the driver directly at one year directory, <code>.artifacts/dist/Release/2026</code>
-or <code>.artifacts/dist/Release/2027</code>. The driver watches that directory as
-builds stage files. <code>BuildApp</code>, <code>BuildAll</code>, and test builds that reference
-<code>ProductOutput.proj</code> write the year directory after compilation.
-<code>BuildApp</code> and test builds stage files without running Dev Mode preflight.
-Run <code>dotnet build build/Build.proj</code> to stage and validate both Release years.</p>
+<h2 id="name">NAME</h2>
+<p>troubleshooting - diagnose build, startup and command failures</p>
+<h2 id="description">DESCRIPTION</h2>
+<p>For an add-in failure, open the most recent dbtools log. Use the command name
+and correlation ID to follow the operation and its exception.</p>
+<h2 id="build">BUILD</h2>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Cause and action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The SDK resolver cannot find a compatible SDK.</td>
+<td>Install the feature band and minimum patch in <code>global.json</code>. Check with <code>dotnet --version</code>.</td>
+</tr>
+<tr>
+<td>The build refuses the Protocol package.</td>
+<td>Compare the package version and SHA-256 with <code>build/Distribution/protocol-package-lock.json</code> and supply the pinned package.</td>
+</tr>
+<tr>
+<td>The Dev Mode preflight fails.</td>
+<td>Read the year, rule and assembly in the <code>ValidateStagedProduct</code> output. Correct that source and rebuild.</td>
+</tr>
+<tr>
+<td>A Revit year is rejected.</td>
+<td>Set <code>RevitYear</code> to <code>2026</code> or <code>2027</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>See <a href="reference/build.html">Build commands</a> for one-year builds and test compilation.</p>
+<h2 id="runtime">RUNTIME</h2>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Cause and action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A tool assembly fails to load.</td>
+<td>Match the manifest assembly name to the file below <code>Tools/</code> and its assembly identity. Verify the root assembly path in the error.</td>
+</tr>
+<tr>
+<td><code>Restart Revit to load this ribbon definition.</code></td>
+<td>The proposed ribbon definition conflicts with retained controls. Restart Revit with the intended build.</td>
+</tr>
+<tr>
+<td><code>InlineRevitCallGate requires an active Revit API context.</code></td>
+<td>The call is outside an API callback. Use a queued run scope for modeless work.</td>
+</tr>
+<tr>
+<td><code>WpfDispatcher.Queue</code> fails during shutdown.</td>
+<td>The generation's operation registry may be retired. Stop posting work when the session retires.</td>
+</tr>
+</tbody>
+</table>
 <h3 id="theme-validation">Theme validation</h3>
-<p>Startup validates the theme with <code>ThemeValidator.ValidateOrThrow</code>; a failure
-stops startup. In a Revit-hosted test run, read the daemon job's startup
-failure output instead of waiting for a dialog.</p>
-<h4 id="theme-dictionary-merge-failed">Theme dictionary merge failed</h4>
-<pre><code class="lang-text">InvalidOperationException: Theme dictionary merge failed at '/dbtools.Presentation;V&lt;PresentationVersion&gt;;component/Resources/Brushes.Light.xaml'.
-</code></pre>
-<p>A resource dictionary did not load: a missing assembly reference, a broken
-<code>StaticResource</code> chain or invalid XAML. Rebuild with <code>dotnet build build/Build.proj</code> and
-check that the year directory contains <code>dbtools.Presentation.dll</code> from the
-same build.</p>
-<h4 id="theme-resource-freeze-failed">Theme resource freeze failed</h4>
-<pre><code class="lang-text">InvalidOperationException: Theme resource freeze failed for key '&lt;key&gt;' in '&lt;source&gt;'.
-</code></pre>
-<p>A <code>Freezable</code> resource (brush, geometry) cannot be frozen, usually because it
-has a binding or a dynamic reference. Make its values static.</p>
-<h4 id="theme-merged-dictionary-contract-mismatch">Theme merged dictionary contract mismatch</h4>
-<pre><code class="lang-text">InvalidOperationException: Theme merged dictionary contract mismatch: expected 7 dictionaries but found 6 in '&lt;root&gt;'.
-InvalidOperationException: Theme merged dictionary contract mismatch at index &lt;i&gt;: expected '&lt;uri&gt;' but found '&lt;uri&gt;'.
-</code></pre>
-<p><code>Resources/Theme.xaml</code> must merge these dictionaries in this order:
-<code>Tokens.xaml</code>, the brushes of the current color theme (<code>Brushes.Dark.xaml</code> or
-<code>Brushes.Light.xaml</code>), <code>Converters.xaml</code>, <code>Controls.xaml</code>, <code>DataGrid.xaml</code>,
-<code>Menus.xaml</code> and <code>Components.xaml</code>. See
-<a href="architecture/theme-system.html#theme-dictionaries">Theme System</a>.</p>
-<h3 id="revit-api-context-errors">Revit API context errors</h3>
-<pre><code class="lang-text">ContextUnavailableException: No UIApplication in current gate scope.
-InvalidOperationException: ActiveUIDocument is null.
-</code></pre>
-<p>Code used the Revit API outside a valid API context, for example from a
-modeless window without the call gate, after the document closed, or during
-shutdown. Run Revit API work through <code>IRevitCallGate.RunAsync</code>, check that a
-document is open, and handle cancellation when a document closes.</p>
-<h3 id="wpf-dispatcher-errors">WPF Dispatcher errors</h3>
-<pre><code class="lang-text">InvalidOperationException: No WPF Dispatcher is available (Application.Current is null and no Revit window dispatcher could be resolved).
-InvalidOperationException: WPF Dispatcher is shutting down.
-</code></pre>
-<p>UI work ran during early startup or late shutdown, when no dispatcher is
-available. Check for a dispatcher and for <code>Dispatcher.HasShutdownStarted</code>
-before UI work. Use <code>WpfDispatcher.Post</code> for queued work and observe its task.
-Use <code>WpfDispatcher.Invoke</code> only when the caller must wait for the UI action.
-See the <a href="projects/core.html#dispatcher-operation-retirement">dispatcher operation retirement contract</a>
-for generation shutdown behavior.</p>
-<h3 id="unhandled-ui-exception-from-a-window-command">Unhandled UI exception from a window command</h3>
-<p>A WPF command that calls <code>ISafeExecutor.RunAsync</code> and lets the exception
-propagate into an <code>AsyncRelayCommand</code> raises a Dispatcher unhandled exception,
-which the Dev Mode driver host can also show. In window commands, use
-<code>ISafeExecutor.RunWithoutThrowingAsync</code>: it logs and notifies but does not
-rethrow. Use <code>RunAsync</code> where the caller must receive the exception.</p>
-<h3 id="xamlparseexception-on-a-read-only-binding">XamlParseException on a read-only binding</h3>
-<pre><code class="lang-text">System.Windows.Markup.XamlParseException: A TwoWay or OneWayToSource binding cannot work on the read-only property '&lt;name&gt;' ...
-</code></pre>
-<p><code>Run.Text</code> binds <code>TwoWay</code> by default. Binding it to a get-only property fails
-when the window loads. Set <code>Mode=OneWay</code> (or <code>OneTime</code> for an immutable value),
-or bind a <code>TextBlock.Text</code> instead.</p>
-<h3 id="contextual-ribbon-layout-changes">Contextual ribbon layout changes</h3>
-<p>A contextual ribbon injector that modifies Revit's contextual tabs eagerly (for
-example the Multi-Select tab) or inserts at index 0 shifts the native buttons.
-Inject only when the selection contains matching elements, append panels and
-buttons with <code>Add</code>, and remove them when the selection no longer matches. Core's
-<code>ContextualRibbonInjector</code> follows these rules.</p>
-<h3 id="other-startup-and-manifest-errors">Other startup and manifest errors</h3>
+<p><code>ThemeValidator</code> loads both brush dictionaries and builds a probe tree.
+When a merge or freeze fails, use the dictionary path and resource key in the
+exception to find the owner in <a href="architecture/theme-system.html#theme-dictionaries">Theme dictionaries</a>.
+Check the assembly version in a component URI when a resource cannot load.</p>
+<h2 id="logs">LOGS</h2>
 <table>
 <thead>
 <tr>
-<th>Message</th>
-<th>Cause</th>
+<th>Location</th>
+<th>Use</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>AppRuntime not initialized.</code></td>
-<td>Code ran before App startup completed or after shutdown</td>
+<td><code>%APPDATA%\dbtools\Logs\dbtools-*.log</code></td>
+<td>Normal logs. A valid <code>DBT_USER_DATA_DIR</code> relocates the directory.</td>
 </tr>
 <tr>
-<td><code>Manifest '&lt;id&gt;' is missing required 'panel' field.</code> (and other <code>missing required</code> messages)</td>
-<td>Invalid <code>manifest.yml</code></td>
+<td><code>Logs\dbtools.Fallback.log</code> under the data directory</td>
+<td>Startup or shutdown failures outside normal logging.</td>
 </tr>
 <tr>
-<td><code>Tool module type '&lt;type&gt;' not found in assembly '&lt;assembly&gt;'.</code></td>
-<td>The manifest module type or assembly name is wrong</td>
+<td><code>Trace</code></td>
+<td>Startup diagnostics when <code>DBT_USER_DATA_DIR</code> is refused and file logging is unavailable.</td>
 </tr>
 </tbody>
 </table>
-<h2 id="tools">Tools</h2>
-<h3 id="transfer-drafting-views-tdv">Transfer Drafting Views (TDV)</h3>
-<p><code>TransferException</code> carries a <code>TransferErrorCode</code>:</p>
-<table>
-<thead>
-<tr>
-<th>Code</th>
-<th>Meaning</th>
-<th>Action</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>DestinationTypeMissing</code></td>
-<td>The destination has no matching drafting view type</td>
-<td>Create the view type in the destination</td>
-</tr>
-<tr>
-<td><code>SourceTypeNameUnavailable</code></td>
-<td>The source view type name cannot be read</td>
-<td>Check that the source is a valid drafting view</td>
-</tr>
-<tr>
-<td><code>CreateViewFailed</code></td>
-<td>The destination view could not be created</td>
-<td>Check write access and view limits</td>
-</tr>
-<tr>
-<td><code>CopyElementsFailed</code></td>
-<td>The view elements could not be copied</td>
-<td>Check the elements and the target view</td>
-</tr>
-<tr>
-<td><code>OverridesFailed</code></td>
-<td>The view overrides could not be copied</td>
-<td>Some overrides cannot be transferred</td>
-</tr>
-</tbody>
-</table>
-<h3 id="view-template-comparer-vtc-raw-xaml-resource-not-found">View Template Comparer (VTC): raw XAML resource not found</h3>
-<pre><code class="lang-text">System.IO.FileNotFoundException: Embedded tool XAML resource 'dbtools.ToolViews.VTC.AlertBodyTemplates.xaml' was not found.
-</code></pre>
-<p>The VTC alert body templates are an <code>EmbeddedResource</code> with the logical name
-<code>dbtools.ToolViews.VTC.AlertBodyTemplates.xaml</code>, read with
-<code>ToolWindowXaml.ReadEmbeddedResource</code>. Check the item and its <code>LogicalName</code> in
-<code>dbtools.VTC.csproj</code>. The shared VTC dictionaries are in
-<code>src/dbtools.Presentation/Tools/VTC</code>.</p>
-<h2 id="logs">Logs</h2>
-<h3 id="log-files">Log files</h3>
-<p>Logs are written to <code>%APPDATA%\dbtools\Logs\</code>. File names use Eastern time:</p>
-<pre><code class="lang-text">dbtools-&lt;RevitYear&gt;-&lt;InstanceId&gt;-&lt;Timestamp&gt;-&lt;Nonce&gt;.log
-dbtools-&lt;RevitYear&gt;-&lt;InstanceId&gt;-&lt;Timestamp&gt;-&lt;Nonce&gt;-manual-&lt;ManualTimestamp&gt;.log
-</code></pre>
-<p>The second form is written after <strong>Start New Log File</strong> in the logger window.
-The first line of each file names the Revit year, the instance id and the Revit process id, so a log can be matched to its Revit process.
-Example: <code>dbtools-2026-ABC123-20260124-143022345-a1b2c3d4.log</code>.</p>
-<p>Startup cleans up old files: at most 50 files across all instances, at most 14
-days old, and at most 100 MB in total while more than one file remains (the
-newest file is kept even if it alone is larger).</p>
-<p>Failures that occur before logging starts are written to
-<code>%APPDATA%\dbtools\Logs\dbtools.Fallback.log</code>.</p>
-<p>When <code>DBT_USER_DATA_DIR</code> names a directory, the log files and
-<code>dbtools.Fallback.log</code> are in <code>Logs\</code> below that directory. A refused value
-writes no file; the startup failure goes to <code>Trace</code> and to the startup failure
-dialog, which <code>DBT_TEST_RUN_ID</code> suppresses.</p>
-<h3 id="debug-mode">Debug mode</h3>
-<p>Debug mode lowers the minimum log level from <code>Information</code> to <code>Debug</code>, shows
-the logger window and flushes the log buffer every 120 ms instead of 600 ms.
-It is off at every startup and is not saved. It turns on when:</p>
-<ul>
-<li>you enable it in the Settings window or open the logger window;</li>
-<li>you click <strong>Details</strong> on an Error banner. This opens the logger window and
-turns on Debug Mode. An Error-level log entry by itself does not open the window.</li>
-</ul>
-<p>Closing the logger window turns debug mode off.</p>
-<h3 id="logger-window">Logger window</h3>
-<p>The title is <code>dbtools Log - Revit &lt;Year&gt; [&lt;InstanceId&gt;]</code>. The window is a
-modeless utility window. The logger host applies pin mode changes centrally:
-a change that keeps the owner mode only updates <code>Topmost</code>, and a change of
-owner mode closes and recreates the window. Code must not change the owner of
-the live window directly. The window provides:</p>
-<ul>
-<li>the columns Source, Time, Level, Message and Duration. Source is narrow
-and shows the first namespace segment after <code>dbtools</code> and the type name,
-for example <code>JoistGirderWeight · AutoUpdateTask</code>. A name that does not fit
-is still and shortened in the middle, keeping the start of the tool and the
-end of the type name (<code>Joist…AutoUpdateTask</code>). While the pointer is over the
-row, or the row is selected, the full name scrolls as a ticker: it holds at
-its start, scrolls left and repeats after a gap. It returns to its start when
-the pointer leaves or the selection moves. With Windows animation effects
-off, names never scroll. Rows have no tooltips;</li>
-<li>message text without its markers: a leading <code>[Tag]</code> shows as a chip, and
-the execution phase, the elapsed time and the correlation ID leave the text.
-Duration shows the elapsed time of a timed entry, for example <code>460 ms</code>,
-<code>5.6 s</code> or <code>1 min 45 s</code>;</li>
-<li>a details pane (the toolbar info button, a double-click on an entry, or
-<strong>Show Details</strong> in the context menu). Opening it scrolls the selected entry
-into view. It shows every value of the selected
-entry: time with milliseconds, level, full source, message, tag, phase,
-duration, correlation ID, the logged text and the exception. <strong>Copy Details</strong>
-copies these values;</li>
-<li>the start row of a finished operation is hidden: its finish row shows the
-duration. A start row stays until its operation finishes, and a search shows
-every matching start row. <strong>Show Start Rows</strong> in the context menu shows every
-start row;</li>
-<li>level filters for <code>INFO</code>, <code>WARN</code>, <code>ERROR</code> and <code>DEBUG</code>, and a text search
-that matches the logged text and the displayed text;</li>
-<li><strong>Copy All</strong> and <strong>Export</strong>, which save every retained entry in arrival
-order regardless of the filters, with the logged text unchanged. Export
-writes <code>dbtools-log_&lt;yyyyMMdd_hhmmss&gt;&lt;AM|PM&gt;.txt</code>;</li>
-<li>auto-scroll, which follows new entries. Scrolling up pauses it until you
-scroll back to the bottom or until a new entry arrives after 15 s idle;
-turning it off keeps it off;</li>
-<li><strong>Start New Log File</strong> (in the danger menu), which starts a new file, clears
-the window and logs a confirmation with the same instance ID. If closing the
-previous file fails, the new file stays active and a warning is logged.</li>
-</ul>
-<h3 id="correlation-ids-and-execution-phases">Correlation IDs and execution phases</h3>
-<p><code>ISafeExecutor</code> gives every operation a GUID correlation ID and logs its phases:</p>
-<pre><code class="lang-text">[&quot;Start&quot;] &quot;GM Apply&quot; starting (CorrelationId=...)
-[&quot;Complete&quot;] &quot;GM Apply&quot; completed in 1234ms (CorrelationId=...)
-</code></pre>
-<p>The log file and exports keep this text. The logger window shows
-<code>GM Apply completed</code> with <code>1.2 s</code> in Duration, and keeps the phase and
-correlation ID in the details pane.</p>
-<table>
-<thead>
-<tr>
-<th>Phase</th>
-<th>Level</th>
-<th>Meaning</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>Start</code></td>
-<td>Information</td>
-<td>The operation started</td>
-</tr>
-<tr>
-<td><code>Complete</code></td>
-<td>Information</td>
-<td>The operation finished</td>
-</tr>
-<tr>
-<td><code>Cancel</code></td>
-<td>Warning</td>
-<td>The operation was canceled</td>
-</tr>
-<tr>
-<td><code>Error</code></td>
-<td>Error</td>
-<td>The operation failed</td>
-</tr>
-</tbody>
-</table>
-<p>Search for the correlation ID to find every entry of one operation and its
-duration.</p>
-<h2 id="reporting-a-problem">Reporting a problem</h2>
-<p>Include:</p>
-<ol>
-<li>the log file from <code>%APPDATA%\dbtools\Logs\</code>, or a logger window export;</li>
-<li>the Revit version (year and build number);</li>
-<li>the dbtools version;</li>
-<li>the correlation ID of the failed operation;</li>
-<li>the steps to reproduce;</li>
-<li>a screenshot of any error dialog.</li>
-</ol>
+<p><strong>Debug Mode</strong> lowers the log threshold from Information to Debug for the
+current session. <code>AppFallbackFailureLog</code> records the startup phase when it
+has one. For a refused <code>DBT_USER_DATA_DIR</code>, set an absolute path to an
+existing writable directory or remove the environment override.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="developing/testing-tools.html">Testing Tools</a>,
+<a href="architecture/assembly-loading.html">Assembly Loading Contract</a></p>
 
 </article>
 

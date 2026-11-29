@@ -89,164 +89,113 @@
         <article data-uid="">
 <h1 id="dbtools.app">dbtools.App</h1>
 
-<p><code>dbtools.App</code> builds <code>dbtools.dll</code>, the Revit add-in entry and the App runtime. It targets <code>net10.0-windows</code> (<code>DBT_RevitTargetFramework</code>) for desktop Revit 2026 (2026.5 or later) and Revit 2027.</p>
-<h2 id="project">Project</h2>
-<table>
-<thead>
-<tr>
-<th>Item</th>
-<th>Value</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Project</td>
-<td><code>src/dbtools.App/dbtools.App.csproj</code></td>
-</tr>
-<tr>
-<td>Assembly</td>
-<td><code>dbtools.dll</code></td>
-</tr>
-<tr>
-<td>Target</td>
-<td><code>net10.0-windows</code></td>
-</tr>
-<tr>
-<td>Product references</td>
-<td><code>dbtools.Core</code>, <code>dbtools.Presentation</code></td>
-</tr>
-<tr>
-<td>Manifests</td>
-<td>Embedded in App for every tool</td>
-</tr>
-</tbody>
-</table>
-<p>Revit API references are compile-only and are never staged as product runtime files. <code>DBT_RemoveForbiddenHostAssemblies</code> removes RevitAPI, RevitAPIUI, AdWindows, UIFramework, System.Runtime and System.ObjectModel DLLs after copying. Deletion errors fail the build. <code>RibbonNativeAccess</code> reads Revit's internal ribbon panel and item wrappers. Product output stages App at the year root and the tool assemblies below <code>Tools/</code>.</p>
-<h2 id="responsibilities">Responsibilities</h2>
-<p>App owns:</p>
-<ul>
-<li>the public parameterless Revit entry (<code>AddinEntry</code>) and the daemon idle acknowledgement;</li>
-<li>the non-inlined startup and shutdown boundary, and the startup fallback diagnostics;</li>
-<li>lifecycle, Core hook composition, ribbon composition, the settings host and shutdown;</li>
-<li>the embedded tool manifests.</li>
-</ul>
-<p>The fourteen tool projects under <code>src/Tools/</code> own their tool assemblies, including the Super Girt Tool (SGT), Settings and DialogSuppression. Each tool owner embeds its icons, raw views and manifest-declared design-time view models. Presentation owns the stable themes and compiled WPF controls.</p>
-<h2 id="source-tree">Source tree</h2>
-<pre><code class="lang-text">src/dbtools.App/
-├── Addin/             # Revit entry and installed-copy idle acknowledgement
-├── Composition/       # DI and manifest-facing registration
-├── Host/              # failure, test-run and window-owner boundaries
-├── Lifecycle/         # publication, cleanup and lifecycle state
-├── Logging/           # App logging-window integration
-├── Ribbon/            # planning, Revit effects, state and startup styling
-├── Runtime/           # App runtime, runtime initialization and local Revit task ownership
-├── Settings/          # App settings host and integration
-├── Shutdown/          # synchronous shutdown workflow
-└── Startup/           # entry boundary, preparation, startup ownership, background and deferred work, effects
+<h2 id="name">NAME</h2>
+<p>dbtools.App - Revit add-in entry, service composition and ribbon</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="lang-text">project   src/dbtools.App/dbtools.App.csproj
+assembly  dbtools.dll
+entry     dbtools.App.Addin.AddinEntry
 </code></pre>
-<h2 id="startup">Startup</h2>
-<p><code>AddinEntry</code> has a public parameterless constructor for Revit. The first action of <code>OnStartup</code> checks <code>DBTOOLS_DAEMON_REVIT_ROLE</code> and the load context of the entry assembly.</p>
-<ul>
-<li><strong>Idle copy:</strong> only a file-backed entry in <code>AssemblyLoadContext.Default</code> acknowledges the installed idle copy. It records the key <code>dbtools-daemon.IdleAddin:&lt;simple-name&gt;</code> (for App, <code>dbtools-daemon.IdleAddin:dbtools</code>) with the entry location as its value, and returns success without touching the ribbon, events or other startup work.</li>
-<li><strong>Normal startup:</strong> every other context (<code>ProductLoadContext</code>, <code>DevModeLoadContext</code>, a null context and any other context) enters <code>ToolWindowCallbackScope</code> and the non-inlined <code>AppStartupBoundary</code>. Startup initializes the App runtime, validates themes, composes the ribbon, starts the Revit call gate and publishes deferred startup work.</li>
-</ul>
-<p><code>AddinProcessRole</code> reads <code>DBTOOLS_DAEMON_REVIT_ROLE</code> for both startup checks.
-Any nonempty role identifies a daemon launch for the idle-copy check. Only
-<code>job</code> suppresses window activation because test workers run on a private
-desktop. <code>devmode</code> allows activation in a developer's interactive Revit.</p>
-<p>Startup reads <code>ControlledApplication.VersionNumber</code> through <code>AppStartupHost</code> after it enters the Revit API scope. <code>AppRuntimeInitializer</code> passes the parsed year to <code>AppRuntimeHostLifecycle.InitializeHost</code>. <code>InitializeHost</code> publishes the year to <code>RevitInstanceIdentity</code> before it creates logging or services. Logging, the per-year settings file and the service registrations use the parsed year.</p>
-<p><code>AppStartupHost.ReadTheme</code> supplies the Revit theme until Settings specifies a theme. <code>AttachDocumentChangeStamp</code> connects the shared document stamp to the controlled application during runtime initialization. The service root creates its <code>RevitCallGateTask</code> and <code>ExternalEvent</code> on first task resolution.</p>
-<p><code>AppRuntimeInitializer</code> then resolves the startup services, configures <code>WindowStaticRuntime</code> and builds the <code>AppStartupContext</code>. If initialization fails, it shuts down the runtime that it created and then resets the window runtime, but only when this attempt configured it. A rejected duplicate configuration leaves the incumbent window runtime in place. The report puts the initiating failure first.</p>
-<p>If entering the Revit API scope fails, <code>AppLifecycleCoordinator</code> records <code>startup API context</code> in the fallback log, shows the preparation message and returns failure before creating a runtime.</p>
-<p>Preparation runs <code>ValidateTheme</code>, <code>CreateDeferredStartupRunner</code>, <code>ComposeRibbon</code>, <code>PublishInitialStartupEffects</code> and <code>StartBackgroundStartup</code> in that order. A failed phase is logged as <code>Startup phase {Phase} failed</code> with the original exception, is presented with the theme, ribbon, startup effects, background startup or preparation message, and returns the captured handles for cleanup. A failure outside the phases is reported as phase <code>TransferStartupOwnership</code> with the preparation message. Startup state publication failures use the publication message whether registration fails before publication or observation registration fails after publication. Publication cleanup finishes before one presentation attempt. A rejected candidate is cleaned directly without publishing it over the incumbent lifecycle state. Deferred UI failures use the <code>Deferred UI Startup</code> safe-execution path.</p>
-<p>The lifecycle cleanup subscription and the deferred startup subscription each register their own <code>Idling</code> handler through a separate <code>AppLifecycleIdlingRegistration</code>. The optional Idling subscribe and unsubscribe pair of <code>AppStartupConfiguration</code> reaches both. <code>AppStartupHost</code> supplies the <code>ApplicationInitialized</code> subscription and removal. Cleanup registers first, so a pending failed-startup cleanup gets the first <code>Idling</code> callback. The cleanup subscription attempts its handler removal once. Startup ownership captures the deferred subscription before it registers, so cleanup can retry a failed removal.</p>
-<p><code>AppDeferredStartupSubscription</code> records a monotonic timestamp when deferred startup begins. The <code>Deferred UI Startup</code> result uses that timestamp for its elapsed time, including the period before the completion observer runs.</p>
-<p>Startup failure dialogs are suppressed while <code>DBT_TEST_RUN_ID</code> is active. A failed dialog callback is contained and recorded in the fallback log with the initiating failure first. App log templates identify their emitting owner with <code>[EmittingType]</code>; tool-module registration uses the <code>AppToolModuleRegistrar</code> bootstrap logger category. A registration failure names the tool, the manifest resource, the registration stage and the module type, or <code>manifest-only</code> for a manifest without a module.</p>
-<p>Failure cleanup runs synchronously at the Revit API boundary and combines the primary and cleanup failures. A startup, shutdown or ribbon-runtime failure that cannot reach the normal log is written by a BCL-only writer to <code>Logs\dbtools.Fallback.log</code> below <code>AppPaths.BaseDir</code> (default <code>%APPDATA%\dbtools</code>), so a missing Core or UI dependency does not hide the diagnostic. After a refused <code>DBT_USER_DATA_DIR</code>, <code>AppFallbackFailureLog</code> writes no file and its records reach <code>Trace</code> only.</p>
-<h2 id="shutdown">Shutdown</h2>
-<p><code>OnShutdown</code> uses the same load-context boundary as startup and runs lifecycle cleanup synchronously. An idle installed entry or an entry that refused <code>DBT_USER_DATA_DIR</code> returns success directly. Without a published lifecycle state, shutdown succeeds before opening a Revit API scope. While cleanup that another owner started is unfinished, shutdown fails and leaves the state published. Completed cleanup returns its recorded result, and shutdown clears only the publication that it cleaned.</p>
-<p>Each generation keeps the handles it acquires. <code>AppStartupOwnership</code> holds the background startup task state, the ribbon composition, the deferred and cleanup subscriptions, and the service root's <code>RevitCallGateTask</code>. <code>AppRuntimeResources</code> holds the <code>AppRuntime</code>. Shutdown releases these captured handles.</p>
-<ul>
-<li><code>AppLocalRevitTaskLifecycle.Shutdown(task, cancelPending)</code> retires and disposes the captured task. Cleanup after a published background startup failure, startup replacement, or an abandoned builder cancels queued work. Normal shutdown drops queued work.</li>
-<li><code>AppRuntimeHostLifecycle.ShutdownHost(runtime)</code> detaches the captured runtime from <code>AppRuntimeAccessor</code> only while it is current, then disposes it.</li>
-<li>Replacement cleanup and an abandoned startup builder release only their own handles. A replacement runtime stays published. A replacement task stays live.</li>
-</ul>
-<p>A lifecycle cleanup subscription that still holds a queued startup failure when it is disposed records that failure in the fallback log and throws only a handler-removal failure, so a replacement is not rejected for a stale fault.</p>
-<p>The <code>App runtime host lifecycle</code> (<code>ShutdownHost</code>) step runs before the <code>Window static runtime contract</code> step (<code>WindowStaticRuntime.Reset</code>, which also retires dispatcher operations). These steps and the cleanup summary are written to the fallback log after logging is disposed. The <code>Revit task host</code> step logs failures through the live logger.</p>
-<h2 id="composition">Composition</h2>
-<p><code>AppRuntimeFactory</code> builds the service root once from the ribbon target and the Revit year. <code>AppServiceProviderFactory</code> registers the Revit year once as an <code>int</code> singleton, then logging, settings (<code>AppPaths.GetSettingsFile(revitYear)</code>), UI ownership, Revit call gates, safe execution, command preflight, hooks, alerts and ribbon composition. It returns the concrete <code>ServiceProvider</code>. <code>AppServiceRoot</code> owns the provider: disposal stops the logger window host, disposes the provider and its singletons, then disposes logging.</p>
-<p><code>AppHostedComposition.EnsureRuntime(uiApplication, createControlledApplication)</code>
-starts the App lifecycle with a headless failure presenter and an isolated ribbon
-target. When startup is needed, it asks the fixture for a <code>UIControlledApplication</code>
-wrapper of the daemon-provided <code>UIApplication</code>. Startup configures the static
-window runtime, publishes the App service root's call-gate task, attaches the
-application hooks and completes deferred UI startup. A change to <code>AppPaths.BaseDir</code>
-replaces the hosted lifecycle. <code>ShutdownRuntime()</code> releases the lifecycle that
-hosted composition started.</p>
-<p><code>CreateLoggingRuntime()</code> uses the initialized year. <code>BuildServiceProvider(logging, isolationName, configure)</code> requires Core's concrete logging runtime and the published App call-gate task. It gives each provider a distinct ribbon prefix and applies <code>configure</code> after App registrations. The fixture provider borrows the task. The caller disposes the provider and logging runtime.</p>
-<p><code>AppToolModuleRegistrar</code> asks Core's <code>ToolModuleCatalog</code> to discover the embedded manifest resources once. It instantiates the module owners, collects their settings, services and hooks in temporary registration state, validates module responsibilities and merges the state into the App container.</p>
-<p>Core's <code>ToolAssemblyResolver</code> loads the module, command, availability and icon owner of each manifest by explicit path from the product year's <code>Tools/</code> directory, in the active owning load context. It checks the declared PE identity, rejects a loaded image with the same name from another path or identity, and probes no other directory.</p>
-<p>Manifest registration infers command-owned availability when <code>availabilityType</code> is omitted and rejects a redundant explicit command type. An explicit separate availability class keeps the existing resolution route. Synchronous command preflight reuses the executing command for its own availability check. Contextual edits and separate availability classes create one instance at validation. Settings uses its inferred command availability and remains available without an active document. <code>ToolCommand.Execute</code> and <code>IsCommandAvailable</code> enter the Presentation callback scope of the owning assembly. <code>ExecutionContext</code> flow is suppressed across callbacks, so host dispatchers and timers cannot keep a reference to an owning load context.</p>
-<h2 id="ribbon">Ribbon</h2>
-<p>Ribbon planning builds each <code>PushButtonData</code> directly from a <code>ToolRegistration</code>: the file-backed <code>Location</code> of the command assembly, the command full name and the optional availability class full name. A button definition carries the logical tool internal name. <code>RibbonTarget.GetItemName</code> adds the target prefix for Revit. Grouped controls keep manifest order and use the same definitions. Settings, SGT and DialogSuppression use the same registration path as every other tool.</p>
-<p><code>RibbonControlPlanBuilder.Create</code> turns the tool registrations into one <code>RibbonPlan</code>. Its panels follow the order Common, Structural, Testing, Services and Settings, then other panel names in ordinal order. Each <code>RibbonPanelPlan</code> lists its controls by <code>order</code>. At equal <code>order</code>, split buttons come first, then pulldown buttons, stacks and push buttons. Push buttons with equal <code>order</code> keep their registry order. <code>RibbonComposition</code> passes the same plan to retained-panel discovery, validation, creation and execution. <code>RibbonCompositionState</code> uses <code>RevitRibbonButton</code> to update the tool's native <code>PushButton</code>.</p>
-<p><code>RibbonComposition</code> owns ribbon creation, settings subscriptions and disposal. <code>Compose</code> returns that same owner after successful initialization. A duplicate composition throws <code>InvalidOperationException</code>: <code>Ribbon controls are already composed for this process. App startup cannot continue.</code> The rejected attempt preserves the incumbent ribbon state and subscriptions. A failed initialization rolls back its own panels and subscriptions and permits a retry before disposal.</p>
-<p>On a reload (Dev Mode), <code>RibbonComposition</code> finds the retained panels without changing them and validates every requested panel and button before it removes, creates or restores anything. A refused reload leaves the ribbon unchanged and throws <code>InvalidOperationException</code> with a message that ends <code>Restart Revit to load this ribbon definition.</code></p>
+<h2 id="description">DESCRIPTION</h2>
+<p>App starts and stops the product runtime. It embeds the tool manifests and
+composes the ribbon from registrations. See <a href="../architecture/assembly-loading.html">Assembly Loading Contract</a>
+for the installed layout and the idle copy.</p>
+<h2 id="structure">STRUCTURE</h2>
 <table>
 <thead>
 <tr>
-<th>Retained ribbon change</th>
-<th>Result</th>
+<th>Path under App</th>
+<th>Owner</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Same assembly path and command class</td>
-<td>Button reused.</td>
+<td><code>Addin/</code></td>
+<td><code>AddinEntry</code>, user data selection and idle acknowledgement.</td>
 </tr>
 <tr>
-<td>Changed availability class on a retained button</td>
-<td>Applied.</td>
+<td><code>Startup/</code>, <code>Lifecycle/</code>, <code>Shutdown/</code></td>
+<td>Startup phases, lifetime ownership and synchronous shutdown.</td>
 </tr>
 <tr>
-<td>Cleared availability class</td>
-<td>Refused; restart Revit.</td>
+<td><code>Composition/ToolModule/</code></td>
+<td><code>AppToolModuleRegistrar</code> validates and merges module registrations.</td>
 </tr>
 <tr>
-<td>Removed, reordered or retyped items or buttons</td>
-<td>Refused; restart Revit.</td>
+<td><code>Runtime/</code></td>
+<td><code>AppRuntimeInitializer</code> and the App service provider.</td>
 </tr>
 <tr>
-<td>Changed stack placement, membership or row boundaries, or an item added to a retained stack</td>
-<td>Refused; restart Revit.</td>
-</tr>
-<tr>
-<td>Changed assembly path or command class</td>
-<td>Refused; restart Revit.</td>
-</tr>
-<tr>
-<td>New panel items or grouped-button children after the retained items</td>
-<td>Appended.</td>
+<td><code>Ribbon/</code></td>
+<td>Plans, retained panel validation, native control creation and settings subscriptions.</td>
 </tr>
 </tbody>
 </table>
-<h2 id="tests">Tests</h2>
-<ul>
-<li><strong>Pure</strong> tests cover entry decisions, startup and cleanup ownership, ribbon planning and state, settings and production service registration. The test output includes the product tool owners in <code>Tools/</code>. Revit reference images supply types and reject native calls.</li>
-<li><strong>Local</strong> tests cover startup against Revit's document events and window owner, plus native ribbon composition, retained controls and command bindings.</li>
-<li><strong>HostedTurns</strong> tests cover App startup and failed-startup cleanup across native <code>ExternalEvent</code> and <code>Idling</code> turns. The startup case checks runtime publication and deferred UI effects. The cleanup case checks handler removal, queued work cancellation, and task retirement. The deferred startup case checks that <code>Idling</code> runs the subscription once within a Revit API scope.</li>
-</ul>
-<p>App Pure publishes startup through <code>AppStartupPreparationWorkflow</code> and shuts it down through <code>AppLifecycleCoordinator</code>.
-The replacement service root stays published and its own call-gate task drains the queued work.
-App Local checks that a modeless gate delivers the live <code>UIApplication</code> and cancels calls after its root retires.
-The gate comes from the root's <code>IAppRunScopeFactory</code>.</p>
-<p>App Pure and the App HostedTurns daemon entry stage <code>dbtools.App.StartupProbe</code> under <code>Tools/</code>. Each test copy of App contains a probe manifest. The normal module catalog registers the probe in manifest order.</p>
-<p>HostedTurns starts after Revit initialization. It exercises native <code>Idling</code> delivery. App Pure exercises the one-shot subscription across <code>ApplicationInitialized</code> and <code>Idling</code> callbacks.</p>
-<p>On the daemon's hidden desktop, hosted NUnit cases that wait for <code>IExternalCommand.Execute</code> after <code>PostCommand</code> time out.
-The <a href="../architecture/build-pipeline.html#dev-mode-scenario">Dev Mode scenario</a> exercises ribbon command dispatch through Revit with verified command proxies.</p>
-<p>Revit-hosted tests take runtime ownership from the staged product tree. Tool project references stay compile references and do not add separate product images to the test dependency closure. Hosted inputs include the complete year root with <code>Tools/</code> preserved; test assemblies, NUnit files and companions are separate inputs. The daemon's <code>ProductLoadContext</code> forwards product references to the same product instances that App uses.</p>
-<p>Release checks validate App's entry identity, embedded manifest ownership, command and availability owners, the stable Presentation resources, source-map freshness and the placement in the year tree.</p>
-<p>See <a href="../architecture/assembly-loading.html">Assembly Loading Contract</a>, <a href="../architecture/overview.html#contracts">Architecture Overview</a> and <a href="../architecture/test-pipeline.html">Test Pipeline</a>.</p>
+<h2 id="contracts">CONTRACTS</h2>
+<ol>
+<li><code>AddinEntry</code> checks the idle condition before entering the non-inlined
+<code>AppStartupBoundary</code>. <code>AddinIdleTests</code> and <code>AddinUserDataTests</code> cover the
+entry conditions.</li>
+<li><code>AppToolModuleRegistrar</code> stages module contributions before it merges
+them into the application registry. <code>AppToolModuleRegistrarTests</code> checks
+failed and successful registrations.</li>
+<li><code>RibbonControlPlanBuilder</code> produces the plan shared by validation and
+creation. <code>RibbonComposition</code> rejects duplicate composition and disposes
+its own subscriptions. <code>RibbonControlPlanBuilderTests</code> covers order and
+grouping.</li>
+<li><code>RibbonControlBuilder</code> validates retained controls before applying a
+plan. Append controls after the retained controls, or buttons after the
+retained items in a split button or pulldown. Preserve retained order,
+types, command bindings and stack membership and boundaries. A retained
+availability class can change to another class. Clearing it requires a
+restart. Restart Revit if the validator reports
+<code>Restart Revit to load this ribbon definition.</code></li>
+</ol>
+<h2 id="flow">FLOW</h2>
+<ol>
+<li><code>AppStartupLifecycle</code> reads the version through
+<code>AppStartupHost.ReadVersionNumber</code> and parses the Revit year.
+<code>AppRuntimeInitializer</code> uses that year to initialize logging and services
+and configures the static window runtime.</li>
+<li><code>AppStartupPreparationWorkflow</code> validates themes, prepares deferred
+startup, composes the ribbon, publishes initial effects and starts
+background startup.</li>
+<li><code>AppLifecycleCoordinator</code> publishes lifecycle state and owns cleanup
+of failed startup. <code>AppDeferredStartupWorkflow</code> applies the remaining
+effects when the main window becomes available.</li>
+<li><code>AppShutdownWorkflow</code> retires the created tool-window sessions first. It
+then cancels pending startup, releases handlers, detaches hooks and shuts
+down the Revit task. <code>AppRuntimeHostLifecycle.ShutdownHost</code> disposes the
+runtime before <code>WindowStaticRuntime.Reset</code> retires dispatcher work.</li>
+</ol>
+<h2 id="diagnostics">DIAGNOSTICS</h2>
+<p><code>AppStartupPreparationReporter</code> records the failing phase. For failures
+outside normal logging, see <a href="../troubleshooting.html#runtime">Startup and theme failures</a>.</p>
+<h2 id="tests">TESTS</h2>
+<pre><code class="lang-bash">dotnet test testing/Daemon/Pure/App.Pure.Entry.csproj
+dotnet test testing/Daemon/Hosted/App.Hosted.Entry.csproj
+dotnet test testing/Daemon/Hosted/App.HostedTurns.Hosted.Entry.csproj
+</code></pre>
+<h3 id="hosted-composition">Hosted composition</h3>
+<p><code>AppHostedComposition.EnsureRuntime</code> starts the App against an isolated
+ribbon target and completes its hooks and deferred startup. It replaces an
+owned lifecycle when the test profile changes. <code>ShutdownRuntime</code> releases
+the lifecycle that hosted composition started.</p>
+<p>For a fixture that needs its own service provider, use
+<code>CreateLoggingRuntime</code> after the Revit year is initialized. Pass that
+runtime to <code>BuildServiceProvider</code> while the hosted App is running. The
+provider borrows the published Revit call-gate task. The optional
+<code>configure</code> callback runs after App registration. Dispose the provider and
+logging runtime in the fixture. See
+<a href="../developing/testing-tools.html#hosted-app-runtime">Hosted App runtime</a>.</p>
+<p><code>StageAppStartupProbe</code> in <code>AppStartupProbe.targets</code> places the
+<code>dbtools.App.StartupProbe</code> assembly in the test output's <code>Tools/</code> directory.
+It embeds the probe manifest in the test output's copy of <code>dbtools.dll</code>.
+The probe goes through the production manifest catalog.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="../architecture/overview.html">Architecture overview</a>,
+<a href="../developing/hooks.html">Hooks</a>,
+<a href="../architecture/build-pipeline.html#dev-mode-scenario">Build Pipeline</a></p>
 
 </article>
 

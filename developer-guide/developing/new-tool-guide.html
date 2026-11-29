@@ -2,9 +2,9 @@
 <html>
   <head>
     <meta charset="utf-8">
-      <title>Creating New Tools | dbtools </title>
+      <title>Creating a Tool | dbtools </title>
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <meta name="title" content="Creating New Tools | dbtools ">
+      <meta name="title" content="Creating a Tool | dbtools ">
       
       
       <link rel="icon" href="../../images/favicon.ico">
@@ -87,425 +87,82 @@
         </div>
 
         <article data-uid="">
-<h1 id="creating-new-tools">Creating New Tools</h1>
+<h1 id="creating-a-tool">Creating a Tool</h1>
 
-<p>A dbtools tool owns its source, manifest, resources, production assembly, and tests.
-App discovers embedded manifests, registers services, and composes ribbon controls.
-Each tool assembly ships under the product year's <code>Tools/</code> directory.
-Service and settings modules follow the same assembly contract as ribbon tools.</p>
-<p>Use this page to create the tool boundary. See <a href="modularity.html">Modularity</a> for
-runtime services, <a href="settings-packs.html">Settings Packs</a> for configuration,
-<a href="hooks.html">Hooks</a> for events, and <a href="testing-tools.html">Testing Tools</a> for validation.</p>
-<h2 id="prerequisites">Prerequisites</h2>
-<p>Run commands from the repository root. Desktop builds support Revit 2026 (2026.5 or later) and Revit 2027. Both use <code>net10.0-windows</code>. The selected year chooses API
-references and output directories.</p>
-<p>Build the product for the target year before adding a tool. The same command
-runs on Linux, native Windows and WSL 2.</p>
-<pre><code class="lang-bash">dotnet build build/Build.proj -t:BuildApp -p:RevitYear=2026
+<h2 id="name">NAME</h2>
+<p>creating a tool - add a tool assembly and register its entry points</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="lang-text">src/Tools/&lt;Category&gt;/&lt;Tool&gt;/dbtools.&lt;Tool&gt;.csproj
+src/Tools/&lt;Category&gt;/&lt;Tool&gt;/manifest.yml
+src/Tools/&lt;Category&gt;/&lt;Tool&gt;/App/Composition/
 </code></pre>
-<p><a href="testing-tools.html#build-and-validation-commands">Build and validation commands</a>
-explains the targets, defaults, logs, and source gates.</p>
-<h2 id="choose-the-owner-and-names">1. Choose the owner and names</h2>
-<p>Place a tool under <code>src/Tools/&lt;Category&gt;/&lt;Tool&gt;/</code>. Categories such as <code>Common</code>,
-<code>Structural</code>, <code>Experimental</code>, and <code>Services</code> organize source. They do not enter
-CLR namespaces. A tool's namespace root is <code>dbtools.&lt;Tool&gt;</code>.</p>
-<p>Follow the repository's <code>.agents/canon/CANON.md</code> naming contract:</p>
-<ul>
-<li>Mirror folders in namespaces beneath the component root.</li>
-<li>Give each C# identity its own file with the same name. Partial companions may
-use dotted suffixes, such as <code>Workflow.Validation.cs</code>.</li>
-<li>Put manifest-facing commands and modules under <code>App/Composition/</code>.</li>
-<li>Put whole-tool composition, windows, navigation, and session lifetime under <code>App/</code>.</li>
-<li>Put user capabilities under <code>Features/&lt;Concept&gt;/</code> and shared tool language under <code>Domain/</code>.</li>
-<li>Put Revit adapters beneath the nearest owning concept's <code>Revit/</code> folder.</li>
-<li>Create only populated owners. CANON bans <code>Shell</code> and <code>Shared</code> as production
-owners and treats <code>Models</code> as a generic kind bucket.</li>
-</ul>
-<p>For example:</p>
-<pre><code class="lang-text">src/Tools/Common/MyTool/
-├── App/
-│   ├── Composition/
-│   │   ├── MyToolCommand.cs
-│   │   └── MyToolToolModule.cs
-│   ├── DesignTime/
-│   │   └── MyToolWindowDesignTimeViewModel.cs
-│   ├── ViewModels/
-│   │   └── MyToolWindowViewModel.cs
-│   └── Views/
-│       └── MyToolWindow.xaml
-├── Assets/
-│   └── my_tool.png
-├── Features/
-│   └── Inspection/
-│       └── InspectionWorkflow.cs
-├── Settings/
-├── Tests/
-├── dbtools.MyTool.csproj
-└── manifest.yml
+<h2 id="prerequisites">PREREQUISITES</h2>
+<p>Use the SDK in <code>global.json</code> and the project rules in
+<code>.agents/canon/CANON.md</code>. Read <a href="../architecture/overview.html">Architecture overview</a>
+for the assembly boundaries.</p>
+<h2 id="steps">STEPS</h2>
+<ol>
+<li>Create the project below <code>src/Tools/&lt;Category&gt;/&lt;Tool&gt;/</code> with namespace
+<code>dbtools.&lt;Tool&gt;</code>. Set <code>DBT_IsToolAssembly</code> and use
+<code>DBT_RevitTargetFramework</code> and <code>DBT_DesktopRevitHostIdentity</code>. Keep
+tool capabilities in <code>Features/</code> and manifest entry points in <code>App/Composition/</code>.
+Exclude test sources from the production assembly with
+<code>&lt;Compile Remove=&quot;Tests\**\*.cs&quot; /&gt;</code>.</li>
+<li>Reference Core and use the repository's Revit reference packages.
+For a tool with raw views, enable WPF, reference Presentation and set
+<code>&lt;EnableDefaultPageItems&gt;false&lt;/EnableDefaultPageItems&gt;</code>. Embed the
+views with explicit logical names. See <a href="../architecture/theme-system.html">Theme System</a>.
+Embed one <code>&lt;iconBaseKey&gt;_icon.png</code> per icon key with an <code>.Icons.</code>
+segment in its resource name. <code>RibbonIconLoader</code> scales it to 16 and 32 pixels.</li>
+<li>Add <code>manifest.yml</code> with the simple assembly name and the relevant module
+and command types. Follow the <a href="../reference/manifest-yml.html">manifest reference</a>
+for required fields, run profiles and groups. Match each <code>iconBaseKey</code>
+to an embedded icon.
+App embeds manifests from the tool tree. Add the tool assembly to
+<code>DistributionContract.ProductFiles</code>.
+Add one <code>build/Distribution/tool-contracts.json</code> entry per <code>commandType</code>.
+Key it by the command class name without the <code>Command</code> suffix and use
+the exact fully qualified type as <code>command_type</code>. Set <code>interaction</code> to
+<code>window</code>, <code>pick</code>, <code>logic</code> or <code>selection</code>. Supply <code>title</code> as the expected
+window title or <code>null</code> when the route has no title. List the
+repository-relative paths that define the expected text in <code>source_files</code>.
+Add a <code>RunWindowAsync</code> case in <code>DevModeScenarioTests.Windows.cs</code> for a
+window route. Update the expected totals in
+<code>Verified_proxies_match_the_tool_contract</code> when the route counts change.</li>
+<li>Implement each ribbon command as a <code>ToolCommand</code> with
+<code>[Transaction(TransactionMode.Manual)]</code>. Select its run profile in the
+manifest and resolve services from the command context. Put document
+access inside the gate and model writes in a transaction. See
+<code>ICommandContext</code> for error and warning banners.</li>
+<li>Add a <code>ToolModule</code> when the tool contributes settings, services, packs or
+hooks. Use <a href="settings-packs.html">Settings Packs</a> and <a href="hooks.html">Hooks</a>
+for those registrations.</li>
+<li>For a window, open a registered <a href="modularity.html#tool-window-sessions">tool-window session</a>.
+Register its preview under <a href="sandbox-integration.html#register-a-window">Sandbox Integration</a>.</li>
+<li>Place tests in the tool's <code>Tests/</code> directory. Use
+<code>dbtools.&lt;Tool&gt;.Pure.Tests.csproj</code> for Windows Pure and
+<code>dbtools.&lt;Tool&gt;.Local.Tests.csproj</code> for Revit-hosted tests. Add the matching
+<code>&lt;Tool&gt;.Pure.Entry.csproj</code> or <code>&lt;Tool&gt;.Hosted.Entry.csproj</code> under
+<code>testing/Daemon/Pure/</code> or <code>testing/Daemon/Hosted/</code>. Import <code>../Entry.targets</code>
+in each Entry.</li>
+</ol>
+<h2 id="check">CHECK</h2>
+<pre><code class="lang-bash">dotnet build build/Build.proj -p:RevitYear=2026 -t:ValidateManifestTypes
+dotnet test testing/dbtools.Build.Tests/dbtools.Build.Tests.csproj --filter &quot;FullyQualifiedName~ToolContractsTests&quot;
+dotnet build build/Build.proj -t:BuildDevModeScenario -p:RevitYear=2026
 </code></pre>
-<p>The optional <code>Settings/</code> and <code>Tests/</code> entries represent actual content, not
-placeholder directories. Short tool prefixes use Pascal-compressed forms such
-as <code>Gm</code>, <code>Sgt</code>, and <code>Tdv</code>. Window names pair with their runtime and design-time
-ViewModels, for example <code>GmWindow</code>, <code>GmWindowViewModel</code>, and
-<code>GmWindowDesignTimeViewModel</code>.</p>
-<h2 id="create-the-production-project">2. Create the production project</h2>
-<p>Every tool manifest root needs a production project with
-<code>DBT_IsToolAssembly=true</code>, including a module with no ribbon commands.
-Add production and test projects to <code>dbtools.sln</code> under the owning solution folder.</p>
-<p>This project is a starting point for the example tool's <code>dbtools.MyTool.csproj</code>:</p>
-<pre><code class="lang-xml">&lt;Project Sdk=&quot;Microsoft.NET.Sdk&quot;&gt;
-  &lt;PropertyGroup&gt;
-    &lt;TargetFramework&gt;$(DBT_RevitTargetFramework)&lt;/TargetFramework&gt;
-    &lt;DBT_RevitHostIdentity&gt;$(DBT_DesktopRevitHostIdentity)&lt;/DBT_RevitHostIdentity&gt;
-    &lt;DBT_IsToolAssembly&gt;true&lt;/DBT_IsToolAssembly&gt;
-    &lt;RootNamespace&gt;dbtools.MyTool&lt;/RootNamespace&gt;
-    &lt;ImplicitUsings&gt;enable&lt;/ImplicitUsings&gt;
-  &lt;/PropertyGroup&gt;
-  &lt;ItemGroup&gt;
-    &lt;Compile Remove=&quot;Tests\**\*.cs&quot; /&gt;
-    &lt;ProjectReference Include=&quot;..\..\..\dbtools.Core\dbtools.Core.csproj&quot; /&gt;
-    &lt;PackageReference Include=&quot;Microsoft.Extensions.Logging.Abstractions&quot; /&gt;
-    &lt;EmbeddedResource Include=&quot;Assets\*.png&quot;&gt;
-      &lt;Link&gt;Resources\Icons\%(Filename)%(Extension)&lt;/Link&gt;
-    &lt;/EmbeddedResource&gt;
-  &lt;/ItemGroup&gt;
-&lt;/Project&gt;
-</code></pre>
-<p>The repository supplies year-specific Revit API metadata packages through
-<code>Directory.Build.targets</code>. Do not copy installed Revit DLLs into the product.
-Declare a direct, versionless package reference when source uses that package's
-API. Prefer the smallest package that supplies the API.</p>
-<p>When tests need internal production types, declare visibility in the tool
-project for the exact consuming assembly names:</p>
-<pre><code class="lang-xml">&lt;ItemGroup&gt;
-  &lt;InternalsVisibleTo Include=&quot;dbtools.MyTool.Pure.Tests&quot; /&gt;
-  &lt;InternalsVisibleTo Include=&quot;dbtools.MyTool.Local.Tests&quot; /&gt;
-&lt;/ItemGroup&gt;
-</code></pre>
-<p>Content-derived assembly identity applies by default to tool assemblies through
-<code>build/MSBuild/ContentVersion.targets</code>. This includes non-WPF tools.</p>
-<p>For WPF, add <code>UseWPF=true</code>, reference Presentation where used, and add
-<code>CommunityToolkit.Mvvm</code> when using its generators. Tool views are raw embedded
-XAML. Disable automatic Page compilation and give each raw resource an explicit
-logical name:</p>
-<pre><code class="lang-xml">&lt;PropertyGroup&gt;
-  &lt;UseWPF&gt;true&lt;/UseWPF&gt;
-  &lt;EnableDefaultPageItems&gt;false&lt;/EnableDefaultPageItems&gt;
-&lt;/PropertyGroup&gt;
-&lt;ItemGroup&gt;
-  &lt;ProjectReference Include=&quot;..\..\..\dbtools.Presentation\dbtools.Presentation.csproj&quot; /&gt;
-  &lt;PackageReference Include=&quot;CommunityToolkit.Mvvm&quot; /&gt;
-  &lt;EmbeddedResource Include=&quot;App\Views\MyToolWindow.xaml&quot;
-                    LogicalName=&quot;dbtools.ToolViews.MyTool.MyToolWindow.xaml&quot; /&gt;
-&lt;/ItemGroup&gt;
-</code></pre>
-<p>Tools with Revit-dependent designer source can exclude <code>**\Revit\**\*.cs</code> when
-<code>DesignTimeBuild=true</code>. Keep designer-only resource dictionaries separate from
-runtime raw views. If a project compiles <code>Properties\DesignTimeResources.xaml</code>,
-its Page metadata can declare <code>SubType=Designer</code>, <code>Generator=MSBuild:Compile</code>,
-and <code>ContainsDesignTimeResources=true</code>.</p>
-<h2 id="declare-the-manifest">3. Declare the manifest</h2>
-<p>A ribbon module can use this manifest:</p>
-<pre><code class="lang-yaml">id: dbtools.MyTool
-assembly: dbtools.MyTool
-moduleType: dbtools.MyTool.App.Composition.MyToolToolModule
-order: 0
-panel: Common
-tool:
-  ribbonTools:
-    - internalName: dbtools.MyTool
-      commandType: dbtools.MyTool.App.Composition.MyToolCommand
-      runProfile: InlineUi
-      displayText: &quot;My Tool&quot;
-      iconBaseKey: my_tool
-      tooltip: &quot;Inspect the active model&quot;
-      controlKind: PushButton
-      order: 50
-</code></pre>
-<p><code>assembly</code> is the actual simple assembly name. It does not end with <code>.dll</code> in
-any case and contains no <code>/</code>, <code>\</code>, <code>,</code> or <code>:</code>; the same rule applies to
-<code>sandboxWindows</code> assembly fields. App embeds manifests centrally, but compiles
-no tool source, XAML, or assets. The product build discovers declared tool projects and stages their assemblies under
-<code>&lt;year&gt;/Tools/</code>. <code>build/MSBuild/ProductOutput.proj</code> builds and stages those owners.
-<code>ToolAssemblyResolver</code> loads the declared file in the root assembly's owning
-context. Runtime resolves modules, commands, icons, and raw views from that owner.</p>
-<h3 id="manifest-fields">Manifest fields</h3>
-<table>
-<thead>
-<tr>
-<th>Field</th>
-<th>Requirement and meaning</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>id</code></td>
-<td>Required unique tool identifier.</td>
-</tr>
-<tr>
-<td><code>assembly</code></td>
-<td>Required simple assembly name.</td>
-</tr>
-<tr>
-<td><code>moduleType</code></td>
-<td>Optional fully qualified <code>ToolModule</code> type.</td>
-</tr>
-<tr>
-<td><code>order</code></td>
-<td>Required load order, lower first. Use <code>0</code> without an ordering requirement.</td>
-</tr>
-<tr>
-<td><code>panel</code></td>
-<td>Required for every ribbon manifest and by settings-pack registration. Accepted values: <code>Settings</code>, <code>Common</code>, <code>Structural</code>, <code>Testing</code>, <code>Services</code>.</td>
-</tr>
-<tr>
-<td><code>tool.settings.configSection</code></td>
-<td>Optional single JSON property name in <code>settings.&lt;year&gt;.json</code>.</td>
-</tr>
-<tr>
-<td><code>tool.settingsPacks</code></td>
-<td>Optional pack definitions with required <code>key</code> and <code>title</code>.</td>
-</tr>
-<tr>
-<td><code>tool.ribbonTools</code></td>
-<td>Ribbon command definitions. May be absent for a service/settings/hook module.</td>
-</tr>
-<tr>
-<td><code>sandboxWindows</code></td>
-<td>Optional raw-view previews. See <a href="sandbox-integration.html#register-a-window">Sandbox Integration</a>.</td>
-</tr>
-</tbody>
-</table>
-<p>A module must own at least one responsibility: ribbon tools, settings, settings
-packs, or registered lifecycle hooks. A moduleless manifest requires <code>panel</code> and
-at least one ribbon tool. It cannot declare settings or settings packs.</p>
-<p>For a service module, retain the project and declare its actual owner:</p>
-<pre><code class="lang-yaml">id: dbtools.DialogSuppression
-assembly: dbtools.DialogSuppression
-moduleType: dbtools.DialogSuppression.App.Composition.DialogSuppressionToolModule
-order: -1
-panel: Services
-tool:
-  settings:
-    configSection: Tools.DialogSuppression
-  settingsPacks:
-    - key: services.dialog_suppression
-      title: &quot;Dialog Suppression&quot;
-</code></pre>
-<h3 id="ribbon-fields">Ribbon fields</h3>
-<table>
-<thead>
-<tr>
-<th>Field</th>
-<th>Requirement and meaning</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>internalName</code></td>
-<td>Required unique control identity, also used by warning definitions.</td>
-</tr>
-<tr>
-<td><code>commandType</code></td>
-<td>Required fully qualified concrete <code>ToolCommand</code> type.</td>
-</tr>
-<tr>
-<td><code>availabilityType</code></td>
-<td>Optional separate type implementing <code>IExternalCommandAvailability</code>. Omit for command-owned availability.</td>
-</tr>
-<tr>
-<td><code>runProfile</code></td>
-<td><code>InlineUi</code> by default, or <code>QueuedModeless</code>.</td>
-</tr>
-<tr>
-<td><code>displayText</code></td>
-<td>Required label. YAML double-quoted strings support <code>\n</code> line breaks.</td>
-</tr>
-<tr>
-<td><code>iconBaseKey</code></td>
-<td>Required embedded icon key without extension.</td>
-</tr>
-<tr>
-<td><code>tooltip</code></td>
-<td>Required tooltip text.</td>
-</tr>
-<tr>
-<td><code>controlKind</code></td>
-<td><code>PushButton</code> by default, or <code>SplitButtonItem</code>, <code>PulldownButtonItem</code>, <code>StackedButtonItem</code>.</td>
-</tr>
-<tr>
-<td><code>group</code></td>
-<td>Required nonblank group for grouped controls. Invalid for a push button.</td>
-</tr>
-<tr>
-<td><code>order</code></td>
-<td>Required order within the panel/group.</td>
-</tr>
-<tr>
-<td><code>groupDisplayText</code></td>
-<td>Optional group header text.</td>
-</tr>
-<tr>
-<td><code>groupTooltip</code></td>
-<td>Optional group header tooltip.</td>
-</tr>
-<tr>
-<td><code>groupIconBaseKey</code></td>
-<td>Optional group header icon key.</td>
-</tr>
-</tbody>
-</table>
-<p>Optional values cannot be blank. Push buttons cannot carry grouped-control
-metadata. Entries in one panel with the same <code>controlKind</code> and <code>group</code> form one
-split button, pulldown button or stack, ordered by <code>order</code>. The lowest-order
-split entry is the primary command. The remaining entries are its dropdown
-commands. App planning and Revit construction use that sequence.</p>
-<p>Use a 32×32 main icon such as <code>my_tool.png</code>. An optional 16×16 companion is
-<code>my_tool_16.png</code>. Match the base filename to <code>iconBaseKey</code>.</p>
-<h2 id="register-services">4. Register services</h2>
-<p><code>ToolModule</code> lives in <code>dbtools.Core.Tools.Modules.Composition</code>.
-Its registration methods receive the manifest from
-<code>dbtools.Core.Tools.Manifest</code>:</p>
-<table>
-<thead>
-<tr>
-<th>Method</th>
-<th>Contribution</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>RegisterSettings</code></td>
-<td>Typed persistence sections.</td>
-</tr>
-<tr>
-<td><code>RegisterServices</code></td>
-<td>Tool services and dependency injection registrations.</td>
-</tr>
-<tr>
-<td><code>RegisterSettingsPacks</code></td>
-<td>Settings catalog definitions and context/view factories.</td>
-</tr>
-<tr>
-<td><code>RegisterHooks</code></td>
-<td>Lifecycle hook registrations in <code>ToolRegistry</code>.</td>
-</tr>
-</tbody>
-</table>
-<p>Startup calls <code>RegisterSettings</code>, <code>RegisterServices</code>, <code>RegisterSettingsPacks</code>,
-and <code>RegisterHooks</code> in that order for each module before validating and merging
-its registrations. Keep modules limited to composition. Put behavior with the
-feature that owns it.
-For example, a module can register a feature workflow:</p>
-<pre><code class="lang-csharp">using dbtools.Core.Tools.Manifest;
-using dbtools.Core.Tools.Modules.Composition;
-using dbtools.MyTool.Features.Inspection;
-using Microsoft.Extensions.DependencyInjection;
-
-namespace dbtools.MyTool.App.Composition;
-
-public sealed class MyToolToolModule : ToolModule
-{
-    public override void RegisterServices(IServiceCollection services, ToolManifest manifest)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(manifest);
-        services.AddScoped&lt;InspectionWorkflow&gt;();
-    }
-}
-</code></pre>
-<p>A simple moduleless command may declare <code>[CommandService(typeof(Workflow))]</code> on
-the command. Framing Joins uses this pattern for <code>FramingJoinsWorkflow</code>.
-Do not reconstruct ribbon registrations in a module. App resolves concrete
-command and availability types. Core constructs their shared registrations.</p>
-<h2 id="implement-the-command">5. Implement the command</h2>
-<p>Use <code>ToolCommand</code> from <code>dbtools.Core.Tools.Commands</code> for ribbon commands.
-It supplies safe execution, contextual logging, command preflight, and scope
-creation/disposal. Revit constructs the command with an inert parameterless
-constructor. Resolve services inside <code>RunAsync</code>:</p>
-<pre><code class="lang-csharp">using Autodesk.Revit.Attributes;
-using dbtools.Core.Tools.Commands;
-using dbtools.Core.Tools.Commands.Context;
-using dbtools.MyTool.Features.Inspection;
-
-namespace dbtools.MyTool.App.Composition;
-
-[Transaction(TransactionMode.Manual)]
-public sealed class MyToolCommand : ToolCommand
-{
-    protected override Task RunAsync(ICommandContext context)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        return context.Resolve&lt;InspectionWorkflow&gt;().ExecuteAsync(context.Document);
-    }
-}
-</code></pre>
-<p>This example assumes the feature defines <code>InspectionWorkflow.ExecuteAsync(Document)</code>.
-The context exposes <code>UIApplication</code>, <code>UIDocument</code>, <code>Document</code>, <code>Logger</code>,
-<code>OwnerHandleProvider</code>, <code>ShowErrorBanner</code>, <code>ShowWarningBanner</code>, and inherited
-<code>Resolve&lt;T&gt;()</code>. Use the error banner for a failure and the warning banner for
-an expected refusal or a partial result.
-A documentless command overrides <code>RequiresActiveDocument=false</code>. Accessing its
-<code>Document</code> or <code>UIDocument</code> throws.</p>
-<p>Every <code>ToolCommand</code> implements <code>IExternalCommandAvailability</code>. Omit
-<code>availabilityType</code> to infer the concrete command. An explicit type equal to the
-command is rejected. A separate availability class uses an explicit type.
-The default predicate requires an
-open document unless <code>RequiresActiveDocument</code> is false. Override
-<code>IsCommandAvailableCore</code> for other predicates and use <code>CommandAvailability</code>
-methods such as <code>HasActiveView</code>, <code>HasSelection</code>, or
-<code>HasCategorySelection</code>. Pass <code>HasCategorySelection</code> the <code>selectedCategories</code>
-argument of <code>IsCommandAvailableCore</code>.</p>
-<p>Use the scoped <code>ITransactionRunner</code> for model changes. Its callbacks are
-synchronous, even though the entrypoint returns a Task. A modeless command uses
-the queued run profile and an owned session. See <a href="modularity.html">Modularity</a>
-for call-gate, transaction, logging, and session contracts.</p>
-<h2 id="add-views-settings-and-hooks">6. Add views, settings, and hooks</h2>
-<p>A tool view embeds a stable element such as <code>Grid</code>. It has no <code>x:Class</code>,
-code-behind, tool CLR namespace, or event attributes. Presentation supplies the
-window shell. Core's <code>ToolWindowFactory</code> installs runtime services and registers
-its session. See <a href="modularity.html#tool-window-sessions">Tool-window sessions</a>.</p>
-<p>Use <code>ObservableObject</code>, <code>[ObservableProperty]</code>, and <code>[RelayCommand]</code> from
-CommunityToolkit.Mvvm for bindable state and commands. Match the ViewModel's
-folder and namespace. Keep design-time ViewModels independent of Revit and
-production services. <a href="sandbox-integration.html">Sandbox Integration</a> describes
-resource names, manifest declarations, visibility, and preview construction.</p>
-<p>For persisted options, define a DTO and a source-generated JSON context. Register
-one <code>SettingsSection&lt;T&gt;</code> and read it through <code>ISettingsProvider</code>. A settings
-pack adds the editor context and view. <a href="settings-packs.html">Settings Packs</a>
-contains the complete registration and persistence sequence.</p>
-<p>For view-change work, register an <code>IViewActivationTask</code> service. For owned event
-subscriptions, implement <code>IHookLifecycle</code> and register the concrete service and
-its lifecycle registration. <a href="hooks.html">Hooks</a> describes admission, failure
-handling, rollback, and synchronous shutdown. <a href="feature-warnings.html">Feature Warnings</a>
-describes configuration failures that disable commands.</p>
-<h2 id="add-tests-and-validate">7. Add tests and validate</h2>
-<p>Tests live under the owning <code>Tests/</code> directory and mirror production ownership:</p>
-<pre><code class="lang-text">Tests/
-├── Features/Inspection/InspectionWorkflowTests.cs
-├── Integration/Revit/Features/Inspection/InspectionWorkflowHostedTests.cs
-├── Support/
-├── dbtools.MyTool.Pure.Tests.csproj
-└── dbtools.MyTool.Local.Tests.csproj
-</code></pre>
-<p>Pure projects compile plain NUnit tests against the tool project. Local projects
-use explicit positive compile membership for <code>[RevitLocal]</code> fixtures and their
-support. A DA project claims coverage only through real APS WorkItem tests.
-Optional <code>*.Portable.Pure.Tests</code> projects exercise portable production targets
-on Linux. Keep the execution projects separate.</p>
-<p>Use focused commands during development:</p>
-<pre><code class="lang-bash">dotnet test testing/Daemon/Pure/GM.Pure.Entry.csproj --list-tests --filter &quot;FullyQualifiedName~DuplicateDetectionEngineTests&quot;
-dotnet test testing/Daemon/Pure/GM.Pure.Entry.csproj --filter &quot;FullyQualifiedName~DuplicateDetectionEngineTests&quot;
-dotnet build build/Build.proj -t:BuildSelectedLocalTests -p:RevitYear=2026 -p:TestProjects=dbtools.GM.Local.Tests
-</code></pre>
-<p>Add the tool's Entry projects under <code>testing/Daemon/Pure/</code> and
-<code>testing/Daemon/Hosted/</code> for the lanes the tool supports. Use the tool key in
-the project names and import <code>../Entry.targets</code>.
-See <a href="testing-tools.html#daemon-adapter-entry-projects">Daemon adapter entry projects</a>.</p>
-<p>Run the new tool's Windows Pure fixtures through its Pure Entry project. Use Revit-hosted tests for
-ribbon composition and commands that need the Revit API. Use Windows Pure
-fixtures for WPF bindings, themes, and window cleanup. See
-<a href="testing-tools.html">Testing Tools</a> for selection and execution commands.</p>
+<p><code>ValidateManifestTypes</code> stages the year and resolves manifest type strings
+and embedded <code>xamlResource</code> names. <code>ValidateStagedProduct</code> runs
+<code>PortableToolManifestValidator</code> to check <code>TransactionMode.Manual</code>.
+<code>ToolContractsTests</code> checks command coverage and contract keys.</p>
+<p>For a window route, check that its contract key matches a <code>RunWindowAsync</code>
+case. The hosted
+<a href="../architecture/build-pipeline.html#dev-mode-scenario">Dev Mode scenario</a>
+exercises the <code>Route_&lt;name&gt;</code> case.</p>
+<p>Compile and run the affected fixtures using <a href="testing-tools.html">Testing Tools</a>.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="modularity.html">Modularity</a>, <a href="../documentation.html">Documentation</a>,
+<a href="../architecture/build-pipeline.html#dev-mode-scenario">Dev Mode scenario</a></p>
 
 </article>
 

@@ -89,314 +89,177 @@
         <article data-uid="">
 <h1 id="testing-tools">Testing Tools</h1>
 
-<p>Run <code>dotnet test</code> from the repository root on Linux, native Windows or WSL 2
-with the .NET SDK declared in <code>global.json</code>. Select a project for the behavior
-under test.</p>
-<table>
-<thead>
-<tr>
-<th>Tests</th>
-<th>Project</th>
-<th>Execution</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Portable Pure</td>
-<td><code>*.Portable.Pure.Tests.csproj</code> and portable projects under <code>testing/</code></td>
-<td>Local VSTest</td>
-</tr>
-<tr>
-<td>Windows Pure</td>
-<td><code>testing/Daemon/Pure/&lt;Tool&gt;.Pure.Entry.csproj</code></td>
-<td>Windows VSTest on a daemon worker</td>
-</tr>
-<tr>
-<td>Revit-hosted</td>
-<td><code>testing/Daemon/Hosted/&lt;Tool&gt;.Hosted.Entry.csproj</code></td>
-<td>NUnit in Revit on a daemon worker</td>
-</tr>
-<tr>
-<td>Design Automation</td>
-<td><code>Engine.DesignAutomation.Entry.csproj</code></td>
-<td>NUnit in the APS Revit 2027 engine through dbtools-daemon</td>
-</tr>
-</tbody>
-</table>
-<p>Pure fixtures run without Revit. The daemon uses its hidden desktop. See
-<a href="../architecture/test-pipeline.html">Test Pipeline</a> for inputs and project membership.</p>
-<h2 id="build-and-validation-commands">Build and validation commands</h2>
+<h2 id="name">NAME</h2>
+<p>testing tools - select, build and run the fixture for a code path</p>
+<h2 id="description">DESCRIPTION</h2>
+<p>Use <code>dotnet test</code> with the project that owns the behavior. Run portable
+fixtures locally and use an Entry project for Windows Pure, Revit-hosted
+or Design Automation fixtures. See <a href="../architecture/test-pipeline.html">Test Pipeline</a>
+for project and input boundaries.</p>
+<h2 id="build-and-validation-commands">BUILD AND VALIDATION COMMANDS</h2>
+<p>Run these commands from the repository root. <code>BuildTests</code> compiles all test
+graphs. A selected build target takes project filename stems in <code>TestProjects</code>.
+Local compilation takes <code>RevitYear</code> and does not start Revit.</p>
 <pre><code class="lang-bash">dotnet build build/Build.proj -t:BuildTests
-dotnet build build/Build.proj -t:BuildSelectedLocalTests -p:RevitYear=2026 -p:TestProjects=dbtools.GM.Local.Tests
-dotnet build build/Build.proj -t:BuildSelectedPureTests -p:TestProjects=dbtools.GM.Pure.Tests
+dotnet build build/Build.proj -t:BuildSelectedLocalTests -p:RevitYear=2026 -p:TestProjects=dbtools.Core.Local.Tests
 </code></pre>
-<p><code>BuildTests</code> compiles the Pure, Local and Design Automation graphs.
-<code>BuildSelectedLocalTests</code> and <code>BuildSelectedDesignAutomationTests</code> compile
-the selected tests without launching Revit or submitting a WorkItem.
-<code>-p:RevitYear</code> selects the year of the Local graph. The Design Automation graph
-builds <code>dbtools.DesignAutomation.Engine.DA.Tests</code> for Revit 2027 only. See
-<a href="../reference/build.html">Build commands</a> for targets, properties and binlogs.</p>
 <h3 id="source-checks">Source checks</h3>
-<p>The merge check runs these commands from a fresh clone.</p>
 <pre><code class="lang-bash">python3 -m unittest discover -s .agents/work/tests
 python3 .agents/checks/integrity.py --wiki-only
 python3 .agents/work/canon_source_fidelity.py --gate --mechanical-root testing --mechanical-root build
 dotnet build build/Build.proj -t:ValidateComponentResourceUris
-dotnet build build/Build.proj
+dotnet build build/Build.proj -t:ValidateManifestTypes
 </code></pre>
-<p>The tooling tests need Python 3, Git, Bash and <code>flock</code>. The component URI check
-rejects interpolated component resource URIs outside the versioned
-<code>ResourceUri</code> builder. <code>BuildAll</code> checks compiled resource identities and
-manifest type references. Run <code>dotnet build build/Build.proj -t:ValidateManifestTypes</code>
-to build the product and check manifest type references from edited source.</p>
-<h2 id="daemon-adapter-entry-projects">Daemon adapter entry projects</h2>
-<p>The adapter reads the relay URL from the current user's installed daemon
-settings. It reads credentials from the daemon's credential store. To override
-the URL, set <code>&lt;RelayUrl&gt;</code> under <code>&lt;dbtools-daemon&gt;</code> in the runsettings file.
-<code>DBTOOLS_DAEMON_RELAY_URL</code> takes precedence over both. In Bash use
-<code>export DBTOOLS_DAEMON_RELAY_URL=https://relay.example.com</code>. In PowerShell use
-<code>$env:DBTOOLS_DAEMON_RELAY_URL = 'https://relay.example.com'</code>.</p>
-<h3 id="windows-pure">Windows Pure</h3>
-<pre><code class="lang-bash">dotnet test testing/Daemon/Pure/GM.Pure.Entry.csproj --filter &quot;FullyQualifiedName~DuplicateDetectionEngineTests&quot;
+<p>The URI target checks component resource construction. The manifest
+target stages the product and resolves declared types. See
+<a href="../reference/build.html">Build commands</a> for the rest of the targets.</p>
+<h2 id="daemon-adapter-entry-projects">DAEMON ADAPTER ENTRY PROJECTS</h2>
+<p>Set the default relay in the daemon settings.</p>
+<pre><code class="lang-text">dbtools-daemon-cli settings --action set --relay &lt;URL&gt;
 </code></pre>
-<p>Each Pure Entry submits one test project to Windows VSTest with no Revit year.
-Use <code>Sandbox.Pure.Entry.csproj</code> for tool window rendering and flows that run
-with sample inputs. Sandbox uses the same window-local themes and default-owner
-registry as Revit. <code>Application.Current</code> is null. See
-<a href="../projects/sandbox.html#window-captures">Sandbox window captures</a>.
-Run the Core and SGT portable projects directly as shown under <a href="#portable-tests">Portable tests</a>.
-Use the separate AutoCAD Entry for RecordSet tests that require AutoCAD Core
-Console on the worker.</p>
-<pre><code class="lang-bash">dotnet test testing/Daemon/Pure/RecordSet.Cad.Pure.Entry.csproj
-</code></pre>
-<h3 id="revit-hosted">Revit-hosted</h3>
-<pre><code class="lang-bash">dotnet test testing/Daemon/Hosted/VTC.Hosted.Entry.csproj --filter &quot;FullyQualifiedName~CategoryTabClassifierTests&quot;
-</code></pre>
-<p>Hosted Entry projects build both years and submit one job per selected year.
-The default is <code>2026,2027</code>. To run one year, set
-<code>DBTOOLS_DAEMON_REVIT_YEARS</code> to <code>2026</code> or <code>2027</code> before <code>dotnet test</code>.
-In Bash use <code>export DBTOOLS_DAEMON_REVIT_YEARS=2026</code>. In PowerShell use
-<code>$env:DBTOOLS_DAEMON_REVIT_YEARS = '2026'</code>.</p>
-<p>App, Core, GM and SGT each have a <code>&lt;Tool&gt;.HostedTurns.Hosted.Entry.csproj</code>
-for fixtures that need native Revit turns. Run it separately from the tool's
-<code>&lt;Tool&gt;.Hosted.Entry.csproj</code>.</p>
-<pre><code class="lang-bash">dotnet test testing/Daemon/Hosted/Core.HostedTurns.Hosted.Entry.csproj
-</code></pre>
-<h3 id="distribution-acceptance">Distribution acceptance</h3>
-<p>Build the content-addressed input archive from a clean checkout.</p>
-<pre><code class="lang-bash">dotnet build build/Build.proj -t:PackageSandboxValidationInput
-</code></pre>
-<p>Set <code>ValidationArchive</code> to the path printed by the build. Run a separate
-command for each year, using the exact test name as the filter.</p>
-<pre><code class="lang-text">dotnet test testing/Daemon/Pure/Distribution.Pure.Entry.csproj -p:ValidationArchive=&lt;archive&gt; --filter &quot;FullyQualifiedName=dbtools.Distribution.Windows.Tests.WindowsAcceptanceTests.ValidatesTheStagedCandidateFor2026&quot;
-dotnet test testing/Daemon/Pure/Distribution.Pure.Entry.csproj -p:ValidationArchive=&lt;archive&gt; --filter &quot;FullyQualifiedName=dbtools.Distribution.Windows.Tests.WindowsAcceptanceTests.ValidatesTheStagedCandidateFor2027&quot;
-</code></pre>
-<p>Each request includes the archive and runs one Windows VSTest process. The
-test validates the archive, opens and closes the year's manifest windows,
-checks that the candidate generation retires, and runs the staged Sandbox.</p>
-<h3 id="selection-and-results">Selection and results</h3>
-<p>Use <code>--list-tests</code> to discover tests. Use <code>--filter</code> with
-<code>FullyQualifiedName</code>, <code>DisplayName</code>, or <code>TestCategory</code>. Omit the filter to
-run the full project. Use <code>dotnet build</code> on the Entry project to compile
-without submitting a job. Use <code>--no-build</code> after building the current source
-with the same configuration and properties.</p>
-<p><code>TreatNoTestsAsError</code> fails the run when discovery or execution reports zero
-tests. The adapter also fails a run whose daemon job selected tests but ran
-none, with &quot;no selected test ran&quot;; a run in which every selected test is
-skipped fails this way.</p>
-<p>The adapter reports failures to VSTest. To find the daemon jobs for a run,
-set <code>DBTOOLS_DAEMON_LABEL</code> to a unique value before running <code>dotnet test</code>,
-or set <code>&lt;Label&gt;</code> under <code>&lt;dbtools-daemon&gt;</code> in the run settings. Every job
-carries the label. List the jobs with <code>dbtools-daemon-cli jobs --json</code> and
-find those with that label.</p>
-<h2 id="portable-tests">Portable tests</h2>
-<pre><code class="lang-bash">dotnet test src/dbtools.Core/Tests/dbtools.Core.Portable.Pure.Tests.csproj
-dotnet test src/Tools/Structural/SGT/Tests/dbtools.SGT.Portable.Pure.Tests.csproj
-dotnet test testing/dbtools.Build.Tests/dbtools.Build.Tests.csproj --filter &quot;TestCategory!=ProductArtifacts&quot;
-</code></pre>
-<p>Run <code>testing/dbtools.Distribution.Tests/dbtools.Distribution.Tests.csproj</code>
-directly in the same way. Product artifact tests require a clean checkout
-with current Release artifacts. See <a href="../architecture/test-pipeline.html#artifact-tests">Artifact tests</a>.</p>
-<h2 id="test-project-setup">Test project setup</h2>
-<p>Create test projects beneath the production owner's <code>Tests/</code> directory. Follow
-<a href="../architecture/test-pipeline.html#test-projects">Test Pipeline</a> for project
-properties, source membership, portable targets, and runtime dependencies.</p>
-<h2 id="testsupport-and-fixture-inputs">TestSupport and fixture inputs</h2>
-<p><code>testing/TestSupport</code> contains source-linked shared helpers, not replacement
-product behavior:</p>
+<p>For one runsettings file, set <code>&lt;RelayUrl&gt;</code> in <code>&lt;dbtools-daemon&gt;</code>.
+<code>DBTOOLS_DAEMON_RELAY_URL</code> overrides both sources. The adapter uses the
+daemon's stored credentials.</p>
 <table>
 <thead>
 <tr>
-<th>Directory</th>
-<th>Purpose</th>
+<th>Entry</th>
+<th>Tests</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>Execution/</code></td>
-<td><code>[RevitLocal]</code> and <code>[RevitDA]</code> attributes in <code>dbtools.Tests.Shared.Execution</code>.</td>
+<td><code>testing/Daemon/Pure/&lt;Tool&gt;.Pure.Entry.csproj</code></td>
+<td>Windows VSTest, without Revit.</td>
 </tr>
 <tr>
-<td><code>Paths/</code></td>
-<td>Repository lookup, staged model paths, and installed family-template resolution.</td>
+<td><code>testing/Daemon/Hosted/&lt;Tool&gt;.Hosted.Entry.csproj</code></td>
+<td>Hosted NUnit fixtures. Defaults to 2026 and 2027. Set <code>DBTOOLS_DAEMON_REVIT_YEARS</code> to select one year.</td>
 </tr>
 <tr>
-<td><code>Logging/</code></td>
-<td>NUnit output bridge and explicit App-path initialization.</td>
+<td><code>testing/Daemon/Hosted/&lt;Tool&gt;.HostedTurns.Hosted.Entry.csproj</code></td>
+<td>Fixtures that need separate native Revit turns. App, Core, ERFT, FoundationTags, GM and SGT have an Entry.</td>
 </tr>
 <tr>
-<td><code>Fakes/</code></td>
-<td>Recording notifiers/loggers/overlays and inline boundary helpers.</td>
-</tr>
-<tr>
-<td><code>Revit/</code></td>
-<td>Ambient Revit host, document leases, counted call gates, read counters and queued-turn journeys.</td>
-</tr>
-<tr>
-<td><code>Wpf/</code></td>
-<td>Bounded dispatcher pumps, fault scopes, binding capture, and modal protection.</td>
-</tr>
-<tr>
-<td><code>Settings/</code></td>
-<td>Isolated settings data and generated metadata.</td>
-</tr>
-<tr>
-<td><code>GM/</code></td>
-<td>Shared GM construction, assertions, external doubles, and Local harness support.</td>
+<td><code>testing/Daemon/Pure/RecordSet.Cad.Pure.Entry.csproj</code></td>
+<td>Record Set fixtures that require AutoCAD Core Console.</td>
 </tr>
 </tbody>
 </table>
-<p>For example, <code>RecordingErrorNotifier</code> exposes banner counts, title/message,
-and <code>AllBanners</code>. <code>RecordingProgressOverlay</code> exposes Show/Hide counts and step
-updates. Assert product outcomes in addition to boundary observations.
-Shared doubles live in <code>testing/TestSupport/Fakes</code> under
-<code>dbtools.Tests.Shared.Fakes</code>. <code>InlineSafeExecutor</code> exposes <code>RunCount</code> and
-<code>OptionsHistory</code>. <code>InlineTransactionRunner</code> exposes <code>RunCount</code> and
-<code>TransactionNames</code>. Use the production executor, transaction service, or call
-gate when its behavior is the subject of the test.</p>
-<p>Source-link Pure helpers into Pure projects and Revit helpers into Local
-projects. Shared neutral helpers can serve both. Keep NUnit setup scopes and
-fixture namespaces aligned with their owner.</p>
-<h3 id="revit-call-budgets">Revit call budgets</h3>
-<p><code>CountingRevitCallGate</code> counts each <code>IRevitCallGate.RunAsync</code> request.
-<code>RevitReadCounters</code> counts each wrapped collector, <code>EditFamily</code> call,
-temporary transaction and regeneration. Counters advance once per wrapped
-operation, independent of the number of returned elements. Tests must wrap the
-Revit API operation they measure; unwrapped calls do not affect the count.</p>
-<p><code>QueuedRevitTurnJourney.RunAsync</code> starts a supplied action from dispatcher work
-and runs its gate calls through a real <code>ExternalEvent</code> turn. The result includes
-the gate request count and the native turn summaries. Use it for hosted tests of
-modeless user actions that ordinary hosted callbacks would run inline. Mark its
-fixture with <code>[Category(&quot;RevitHostedTurns&quot;)]</code> so the daemon releases the current
-API callback at an incomplete await. Compile these fixtures in a
-<code>*.HostedTurns.Local.Tests</code> project so shared assembly setup owns fixtures with
-one turn mode.</p>
-<p><code>RevitCallGateModelInspectionTests</code> inspects the staged project and a small
-project created for the test in one native queued turn. Each inspection uses
-five collectors, one family edit, one temporary transaction and one regeneration.</p>
-<p><code>FramingTypeProbeBudgetTests</code> loads 160 editable framing families with four
-types each into the staged project. The test measures analysis through the
-real Revit gate and rolls back the families and target wall.</p>
-<p><code>ScaleRevitTestModelGenerator</code> populates fixture documents inside a transaction.
-<code>TransferDiscoveryScaleTests</code> creates libraries of 12 and 120 empty drafting
-views. Discovery returns every drafting view in one request to the registered
-Revit call gate.</p>
-<p><code>SourceExtractionTests</code> adds one beam and either 48 or 480 columns to the staged
-project. The generator places the distant columns in one batch. ERFT extracts
-only the supporting column at either size. The fixture rolls back the additions.</p>
-<p>Both fixtures use the registered command profile. Each logs elapsed time for
-model setup and for the measured operation. The assertions use counts and results.</p>
-<h3 id="model-paths">Model paths</h3>
-<p><code>TestPathResolver</code> reads <code>DBTOOLS_DAEMON_REVIT_MODELS_DIR</code> on every call.
-The daemon supplies the staged root. Relative paths retain their directory
-segments. Rooted paths and <code>.</code> or <code>..</code> traversal segments fail.</p>
-<pre><code class="lang-csharp">var project = TestPathResolver.ResolveTestProjectPath(&quot;2026&quot;);
+<h3 id="selection-and-results">Selection and results</h3>
+<p>Use <code>--list-tests</code> to list fixtures without submitting a job. Add a
+<code>--filter</code> for <code>FullyQualifiedName</code> or <code>TestCategory</code>. An Entry build
+writes the runsettings path and does not submit tests.</p>
+<pre><code class="lang-bash">dotnet test testing/Daemon/Pure/Core.Pure.Entry.csproj --filter &quot;FullyQualifiedName~CallGateDelegateValidatorTests&quot;
+DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/Core.HostedTurns.Hosted.Entry.csproj
 </code></pre>
-<p>The host project resides at <code>&lt;year&gt;/dbtools_test_model.rvt</code>. Its relative
-link resides beside it at <code>_LinkedModels/sgt_test_linked_model.rvt</code>. Use
-<code>CopyTestProject</code> when a fixture needs both files in a temporary directory.</p>
-<p><code>RevitFamilyTemplateResolver</code> searches only requested template names beneath
-<code>CommonApplicationData/Autodesk/RVT &lt;running-year&gt;/Family Templates</code>.
-It orders English-Imperial candidates first, then paths deterministically.
-<code>BasicFileInfo.Extract(...).Format</code> must equal the running Revit year.
-No matching installed template yields Inconclusive with observed formats/errors.
-Repository-controlled models and assets are different: missing staged files
-must fail the test.</p>
-<h3 id="hosted-context-and-cleanup">Hosted context and cleanup</h3>
-<p>Set <code>DBT_StartHostedAppRuntime</code> in a Local test project that uses App
-composition or needs App's Revit hooks. Elevation Tags and Joist Girder
-Weight enable the flag for their view-activation hooks. Profile setup calls
-<code>RevitHost.EnsureRuntime(app)</code> with the daemon-provided <code>UIApplication</code>.
-<code>RevitLocalApplication</code> creates the <code>UIControlledApplication</code> wrapper when
-App starts. Profile teardown shuts down the App lifecycle
-before releasing the assembly's test profile. The next assembly in the same
-Revit process starts its own App lifecycle with a fresh profile. If a job
-leaves a hosted lifecycle active, App replaces it when the profile path changes.
-Startup validates the theme, configures window capabilities, composes an
-isolated ribbon, attaches ViewActivated and contextual ribbon hooks, and
-completes deferred UI startup. The test profile sets <code>AutoUpdateEnabled</code>
-to <code>false</code> for Elevation Tags, Combined Foundation Tags and Joist Girder
-Weights. Tests of those updates enable the relevant setting with the
-production settings provider and restore it during cleanup.
-Use <code>RevitHost.RunAsync(...)</code> with the daemon-provided <code>UIApplication</code> to
-enter an explicit Revit API scope. A fixture can resolve <code>RevitCallGateTask</code>
-from the App service root to construct a <code>QueuedRevitCallGate</code>. App owns
-that task through shutdown.
-A fixture that builds its own App container uses
-<code>AppHostedComposition.CreateLoggingRuntime()</code> and
-<code>AppHostedComposition.BuildServiceProvider(logging, isolationName, configure)</code>.
-The optional <code>configure</code> callback runs after App registrations. The fixture
-disposes its provider and logging runtime. WPF name-only product loads resolve
-with the active App assembly.
-The API scope ends when the synchronous test body returns its task. A fixture without the App
-runtime opens the same scope around its synchronous product call. After an
-incomplete await, enter a scope again only if the driver still owns the native
-callback on the Revit dispatcher. Use a queued gate after the callback returns.</p>
-<p><code>DBT_TEST_RUN_ID</code> keeps App startup failures headless. Hosted App composition
-captures startup failure messages. Fixtures release their windows, static
-state, documents and overlays. A hosted fixture that needs a sandbox window
-runtime passes <code>DispatcherOperationRegistry.IsRetired</code> and
-<code>DispatcherOperationRegistry.Start</code> to <code>WindowStaticRuntimeTestScope</code>. The
-scope releases the configuration, retires dispatcher work, and restores the
-incoming dispatcher registry state. An assembly that sets
-<code>DBT_StartHostedAppRuntime</code> starts and shuts down its own App runtime.
-Its fixtures can verify <code>WindowStaticRuntime.IsConfigured</code> inside
-<code>RevitHost.RunAsync(...)</code>. The shared after-test action checks the App
-registry for retained tool windows. The daemon terminal owns final release
-of its active Autodesk document. Use document leases for fixture documents.</p>
-<p>When work and cleanup fail, preserve both. Attempt every owned document close,
-UIDocument disposal, logging shutdown, transaction-group finalization, and
-window/session disposal. A production launch smoke must use the production
-session owner and await its exact startup and failure-bearing completion.
-Await session completion to observe Closed handlers, ViewModel cleanup,
-and scope disposal.</p>
-<h2 id="add-or-move-a-fixture">Add or move a fixture</h2>
+<p>VSTest reports the outcome. Use <code>--logger trx</code> and <code>--results-directory</code>
+to keep a TRX report. Set <code>DBTOOLS_DAEMON_LABEL</code> to find the associated
+jobs by label.</p>
+<h3 id="distribution-acceptance">Distribution acceptance</h3>
+<p>Build the validation archive.</p>
+<pre><code class="lang-bash">dotnet build build/Build.proj -t:PackageSandboxValidationInput
+</code></pre>
+<p>Set <code>validation_archive</code> to the <code>.zip</code> path printed by the build. Run one
+year per invocation with the exact test name. For 2027 select
+<code>ValidatesTheStagedCandidateFor2027</code>.</p>
+<pre><code class="lang-bash">validation_archive='&lt;archive path from the build&gt;'
+dotnet test testing/Daemon/Pure/Distribution.Pure.Entry.csproj -p:ValidationArchive=&quot;$validation_archive&quot; --filter &quot;FullyQualifiedName=dbtools.Distribution.Windows.Tests.WindowsAcceptanceTests.ValidatesTheStagedCandidateFor2026&quot;
+</code></pre>
+<h2 id="portable-tests">PORTABLE TESTS</h2>
+<pre><code class="lang-bash">dotnet test src/dbtools.Core/Tests/dbtools.Core.Portable.Pure.Tests.csproj
+dotnet test src/Tools/Structural/SGT/Tests/dbtools.SGT.Portable.Pure.Tests.csproj
+dotnet test testing/dbtools.Build.Tests/dbtools.Build.Tests.csproj --filter &quot;TestCategory!=ProductArtifacts&quot;
+dotnet test testing/dbtools.Distribution.Tests/dbtools.Distribution.Tests.csproj
+</code></pre>
+<p>Before the Distribution suite, run <code>dotnet build build/Build.proj</code> to stage
+both Release years and their reference inventories. For the
+<code>ProductArtifacts</code> selection, prepare <a href="../architecture/test-pipeline.html#artifact-tests">its required builds</a>.</p>
+<h2 id="fixture-inputs">FIXTURE INPUTS</h2>
+<p>Use the production composition for the behavior under test. Use
+<code>testing/TestSupport/</code> for external doubles, isolated settings, model
+leases and dispatcher helpers.</p>
+<h3 id="model-paths">Model paths</h3>
+<p><code>TestPathResolver</code> reads <code>DBTOOLS_DAEMON_REVIT_MODELS_DIR</code>. Resolve
+<code>&lt;year&gt;/dbtools_test_model.rvt</code> with <code>ResolveTestProjectPath</code>. When a fixture
+needs a writable copy, <code>CopyTestProject</code> copies the project and
+<code>_LinkedModels/sgt_test_linked_model.rvt</code> together. Keep the relative
+layout in <code>RevitTestModel</code> items.</p>
+<p>Use <code>RepoRootLocator.Resolve</code> for repository files. It takes
+<code>DBT_TEST_REPO_ROOT</code> when set, otherwise the embedded <code>dbtools.RepoRoot</code>
+assembly metadata. Use <code>RevitFamilyTemplateResolver.Resolve</code> for installed
+<code>.rft</code> files. Supply the accepted filenames. The resolver prefers
+English-Imperial candidates and checks the file format against the
+running Revit year. A missing matching installed template makes the test
+inconclusive.</p>
+<h3 id="revit-call-and-read-budgets">Revit call and read budgets</h3>
+<p>Wrap the production gate with <code>CountingRevitCallGate</code> and assert
+<code>CallCount</code> for the operation under test. For reads inside that gate, use
+<code>RevitReadCounters.CountCollector</code>, <code>CountEditFamily</code>,
+<code>CountTemporaryTransaction</code> and <code>CountRegeneration</code> around the operations
+being measured. Read <code>Snapshot</code> after the operation. Each counter includes
+only calls wrapped by its corresponding method.</p>
+<h3 id="hosted-turns">Hosted turns</h3>
+<p>Mark a hosted-turn fixture with <code>[RevitLocal]</code> and
+<code>[Category(&quot;RevitHostedTurns&quot;)]</code> and put it in the Hosted Turns project.
+The category lets the worker release the Revit callback at an incomplete
+await. Start <code>QueuedRevitTurnJourney.RunAsync</code> inside the application's API
+callback. It invokes the action on the dispatcher outside API context and
+supplies a real queued gate. Its result includes the call count and
+native turn summaries. <code>RevitCallGateModelessHostedTurnCertificationTests</code>
+exercises that boundary and the cost of batched reads.</p>
+<pre><code class="lang-bash">dotnet test testing/Daemon/Hosted/Core.HostedTurns.Hosted.Entry.csproj --filter &quot;FullyQualifiedName~RevitCallGateModelessHostedTurnCertificationTests&quot;
+</code></pre>
+<p><code>ErftContextualEditHostedTurnTests</code> selects an adjusted column or beam and invokes
+the Edit command on its Revit contextual tab. The framing case places the beam
+start at the top of a supporting column in a disposable project. The Edit
+workflow reconstructs the saved plan with the adjusted member in a later callback.</p>
+<p><code>UpdateCombinedFoundationTagsHostedTurnTests</code> invokes Select Modified on an
+update result and reads the new Revit selection.</p>
+<h3 id="hosted-app-runtime">Hosted App runtime</h3>
+<p>Set <code>DBT_StartHostedAppRuntime=true</code> in a Local project that needs the
+App runtime or hooks. This links the profile setup and <code>RevitHost</code> into
+the project. The test profile seeds <code>AutoUpdateEnabled=false</code> for Elevation
+Tags, Foundation Tags and Joist Girder Weight.</p>
+<p><code>RevitHost.RunAsync</code> supplies an API scope only for the body's synchronous
+prefix. Use the call gate for Revit work after an incomplete await.
+<code>AppHostedComposition.EnsureRuntime</code> starts the owned runtime for the
+profile and <code>ShutdownRuntime</code> releases it. For a fixture-specific
+provider, <code>BuildServiceProvider</code> borrows that runtime's call-gate task.
+App stages <code>dbtools.App.StartupProbe</code> for tests of manifest discovery.
+See <a href="../projects/app.html#hosted-composition">Hosted composition</a> for
+logging ownership, provider configuration and startup-probe staging.</p>
+<h3 id="pure-revit-stubs">Pure Revit stubs</h3>
+<p>Stub API calls throw <code>NotSupportedException</code>. <code>RevitStubCallGuardAttribute</code>
+records the exception and fails the case even when the caller catches it.
+Use <code>[AllowRevitStubCalls]</code> on a test method that checks this exception.
+Put fixtures that need real Revit API behavior in a hosted project.</p>
+<h3 id="scale-models">Scale models</h3>
+<p>Use <code>ScaleRevitTestModelGenerator</code> to seed disposable inputs in a
+transaction before measuring the operation. Vary the input count and
+assert the same behavior and the required call or read budget at each size.
+<code>TransferDiscoveryScaleTests</code> uses <code>AddDraftingViews</code>.
+ERFT's <code>SourceExtractionTests</code> uses <code>AddBeamWithColumns</code>.
+Keep setup and cleanup outside the measured operation.</p>
+<h3 id="hosted-ui-restrictions">Hosted UI restrictions</h3>
+<p>Use modeless sessions for hosted window behavior. Run blocking modal
+behavior in Windows Pure with a stand-in owner. The hosted modal tripwire
+guards the Revit UI dispatcher. The worker also checks native windows and
+owners. Use <a href="../projects/sandbox.html#window-captures">Sandbox window captures</a>
+for visual inspection.</p>
+<h2 id="add-or-move-a-fixture">ADD OR MOVE A FIXTURE</h2>
 <ol>
-<li>Identify the production operation and the result to assert.</li>
-<li>Select Pure tests for behavior without Revit, Revit-hosted tests for real
-API/document/session behavior, or Design Automation tests for APS execution.</li>
-<li>Mirror the production path beneath <code>Tests/</code>, or <code>Tests/Integration/Revit/</code>
-for Revit-hosted fixtures. Include the fixture and support in the matching project.</li>
-<li>Use real product workflows, matchers, planners, and persistence. Supply
-doubles for external inputs such as Revit, network, filesystem, and time.</li>
-<li>List the selection, run the focused fixture, and run the affected Pure suites.
-Compile Revit-hosted fixtures separately when a Revit worker is unavailable.</li>
+<li>Put the fixture under its production owner's <code>Tests/</code> directory and
+include it in the matching project.</li>
+<li>Use <code>[RevitLocal]</code> when the fixture needs native document or application
+behavior. Use the separate <code>RevitHostedTurns</code> category and project
+when it waits for native turns.</li>
+<li>Declare any staged model inputs in the project. Keep document changes
+within fixture-owned copies or rollback scopes.</li>
+<li>For calls that require App composition, use the hosted runtime setup
+in the owning project. Apply settings through <code>ISettingsProvider</code> and
+restore them during cleanup.</li>
 </ol>
-<p>Windows Pure tests can load Revit types and use their constants and enum values.
-Use production registrations and pass incidental Revit data through existing
-product boundaries. A Revit stub method throws <code>NotSupportedException</code> with
-the message <code>&lt;assembly&gt; is a test stub. Its API calls require the host.</code> This
-includes calls from type initializers and calls that construct a Revit attribute
-through <code>GetCustomAttribute&lt;TransactionAttribute&gt;()</code>. Use <code>GetCustomAttributesData()</code>
-to read attribute metadata. An NUnit action fails the case even if a catch block
-handles the stub exception. Apply <code>[AllowRevitStubCalls]</code> to a test method that
-checks this failure. Use Windows Pure tests for actual WPF behavior. Use
-Revit-hosted tests for document changes and other behavior that calls Revit.
-<code>Local</code>, <code>Both</code>, and <code>DA</code> NUnit categories are invalid routing metadata.
-Use <code>[RevitLocal]</code> and <code>[RevitDA]</code> for those execution hosts. Other categories
-can describe properties independent of the host.</p>
-<p>Tests never send OS input or depend on the OS foreground; see
-<a href="../architecture/test-pipeline.html#user-interface-input">User interface input</a>.</p>
 <h3 id="global-mapper-examples">Global Mapper examples</h3>
 <p>Use <code>GmPureTestComposition</code> for GM Pure tests that compose panes or workflows.
 It calls <code>AddGm</code> and runs <code>GmSessionComposer</code> in one scope per session.
@@ -411,6 +274,10 @@ Keep preview data native until the WPF boundary.</p>
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>GmSessionJourneys</code></td>
+<td>Startup, Families expansion and mapping, Duplicates acceptance, tab changes, Deep Scan, Parameter Use repair, Commit Review, and close and reopen.</td>
+</tr>
 <tr>
 <td><code>StatePersistenceTests</code>, <code>UIStateCacheTests</code>, <code>UIStateLifecycleTests</code></td>
 <td>UI-state and saved-mapping persistence.</td>
@@ -445,15 +312,12 @@ Keep preview data native until the WPF boundary.</p>
 </tr>
 </tbody>
 </table>
+<p>Journey tests live under <code>src/Tools/Common/GM/Tests/Journeys/</code>. They use the bindings'
+view model properties and commands, and check the resulting rows, plan, Apply outcome,
+or state after reopen. Test doubles supply Revit query and write results. Commit Review
+uses the production presenter with <code>HiddenCommitReviewDialogHost</code>.</p>
 <p>Use Revit-hosted tests for document adapters, shared parameters, deep scans,
 window composition with Revit dependencies, and active-view/document behavior.</p>
-<h3 id="super-girt-tool-examples">Super Girt Tool examples</h3>
-<p>SGT Windows Pure tests use the production session graph for opening, Bulk Edit,
-and preview-edit commands. <code>UIStateStoreTests</code> exercises file-backed UI state.
-<code>ExtentResolverTests</code> and <code>MemberResolutionSpanIndexTests</code> exercise the portable
-domain. <code>PreviewEditingQueriesTests</code> exercises the portable snap and gap queries.
-<code>PreviewPlacementParityTests</code> uses Revit-hosted execution for placement parity.
-Real geometry, document writes, and Revit selection also require Revit.</p>
 <h3 id="example-native-duplicate-detection">Example: native duplicate detection</h3>
 <p><code>DuplicateDetectionEngineTests.DetectAsync_HigherScore_WithParameterOverlap</code>
 uses real duplicate matchers and asserts their returned pairs. The fixture's
@@ -490,161 +354,16 @@ public async Task DetectAsync_HigherScore_WithParameterOverlap()
 <p>View Template Comparer (VTC) supplies <code>CategoryTabClassifierTests</code>, which opens
 the staged project and classifies real Revit categories. That fixture uses
 <code>[RevitLocal]</code> to exercise the category adapter.</p>
-<h3 id="hosted-ui-restrictions">Hosted UI restrictions</h3>
-<p>Revit-hosted tests cannot display blocking modals. The daemon rejects modal
-dialogs, disabled native owners, and Revit unhandled-exception windows.
-This restriction also applies to short-lived dialogs.</p>
-<p>Show hosted sessions modelessly with <code>Show</code> and bounded <code>DispatcherDrain</code> or
-<code>DispatcherFaultScope</code> helpers. Keep API, assembly-context, theme, and real Revit
-owner checks hosted. Test <code>ShowDialog</code> results, modal-loop exit, native owner
-disable/restore, and modal-child refusal in Windows Pure tests with real WPF
-windows and stand-in owners. Audit indirect alert and file-picker calls too.</p>
-<p><code>ToolWindowDialog</code> rejects Revit processes/routing categories before using the
-session. Its bounded watchdog supports Windows Pure tests, including a
-<code>beforeShow</code> callback. Hosted assembly setup also installs a modal tripwire on
-Revit's UI dispatcher: it records WPF <code>ShowDialog</code> entry and posts a
-Send-priority close of that exact dialog. The test fails even after Pass,
-Ignore, or Inconclusive. The daemon can detect a modal before the tripwire runs.</p>
-<p>CommonDialog may raise the event without a WPF Window. The tripwire records it
-without closing an unrelated window. Native message boxes, TaskDialog,
-disabled owners, and separate STA dispatchers remain outside that backstop.
-The daemon's window probe is authoritative.</p>
-<p>Exceptional closure tests use Core's per-window error boundary. Assert that
-only the exact attached window receives a classified handled-error signal,
-foreign failures remain unhandled, and unsubscribe/detach remove the observer.
-Hosted sessions consume that signal through a bounded modeless pump, finalize,
-and surface the original error before cleanup/lifetime assertions. Modal-frame
-behavior remains Windows Pure coverage.</p>
-<h2 id="test-settings-and-warnings">Test settings and warnings</h2>
-<p>Use isolated files with the real settings reader and writer. Cover defaults,
-layering, case-insensitive keys, generated serialization, invalid values,
-atomic batches, competing writes, cancellation, and corrupt files. Exercise
-pending changes and post-commit failures through the real context and
-persistence workflow. Use Windows Pure tests for WPF bindings and owner handles.
-Use Revit-hosted tests for prerequisite actions that modify a document.</p>
-<p>With real warning, catalog, and context services, check these outcomes:</p>
-<ul>
-<li>Invalid saved configuration activates a warning during startup.</li>
-<li>An unsaved invalid draft leaves shared command blocking unchanged.</li>
-<li>Save and Reset publish decisions for committed values.</li>
-<li>Clear and Fix act on the matching context and report failures.</li>
-<li>Command preflight checks every applicable active warning. Ribbon enabled
-state follows the latest individual warning update.</li>
-<li>A runtime execution exception suppresses the task for its document session.</li>
-<li>A startup validation exception is logged without activating a feature warning.</li>
-</ul>
-<h2 id="aps-design-automation-engine-tests">APS Design Automation engine tests</h2>
-<p>Register the repository once as a relay project with
-<code>dbtools-daemon-cli project-create --dir &lt;repository-root&gt; --name &lt;name&gt;</code>. The
-deployment must list the project's GUID in <code>AllowedProjectIds</code>. Get the GUID with
-<code>dbtools-daemon-cli project-list --json</code>.</p>
-<p>Run the Revit 2027 example by naming the Design Automation Entry project with
-the deployment ID and the project GUID.</p>
-<pre><code class="lang-bash">DBTOOLS_DAEMON_APS_DEPLOYMENT='&lt;deployment&gt;' \
-DBTOOLS_DAEMON_PROJECT_ID='&lt;project-guid&gt;' \
-dotnet test testing/Daemon/DesignAutomation/Engine.DesignAutomation.Entry.csproj \
-  --logger trx --results-directory .artifacts/da-results
+<h2 id="aps-design-automation-engine-tests">APS DESIGN AUTOMATION ENGINE TESTS</h2>
+<p>The engine Entry selects <code>dbtools.DesignAutomation.Engine.DA.Tests</code>
+and Revit 2027. Mark engine fixtures with <code>[RevitDA]</code>.
+Set <code>DBTOOLS_DAEMON_APS_DEPLOYMENT</code> and
+<code>DBTOOLS_DAEMON_PROJECT_ID</code> for the relay project that owns the deployment.</p>
+<pre><code class="lang-bash">dotnet test testing/Daemon/DesignAutomation/Engine.DesignAutomation.Entry.csproj
 </code></pre>
-<p>The adapter selects the test assembly from the runsettings file and uses the
-GUID to identify the relay project.</p>
-<p>The Entry sets <code>Executor</code> to <code>revit_design_automation</code> and <code>Years</code> to <code>2027</code>.
-For file-based configuration, build the Entry and copy the file named by
-<code>Daemon settings</code> in the build output. Keep <code>Sources</code> and add <code>ApsDeployment</code>
-and <code>ProjectId</code> under <code>dbtools-daemon</code>. Pass the copy with <code>--settings &lt;file&gt;</code>.</p>
-<p>Use <code>--list-tests</code> to discover the two tests locally. A test run prints counts
-in VSTest and writes a TRX to <code>.artifacts/da-results/</code> with the command above.
-The daemon records the run under the selected project in Studio <strong>History</strong>.</p>
-<p>The Autodesk APS free tier for Revit automation includes 300 processing minutes
-per month (<a href="https://www.autodesk.com/products/autodesk-platform-services/product-details">product details</a>).
-The dbtools deployment budgets 30 of them per month. The relay caps the app at 1,800 seconds per UTC month. The
-120-second WorkItem processing limit gives a worst-case charge of 180 seconds.
-The relay charges at least that amount for each WorkItem that runs.</p>
-<h3 id="daemon-cli">Daemon CLI</h3>
-<p>Build the example assembly and pass its path to the CLI.</p>
-<pre><code class="lang-bash">dotnet build testing/dbtools.DesignAutomation.Engine.DA.Tests/dbtools.DesignAutomation.Engine.DA.Tests.csproj -p:RevitYear=2027
-dbtools-daemon-cli submit \
-  --assembly .artifacts/bin/dbtools.DesignAutomation.Engine.DA.Tests/debug_2027/dbtools.DesignAutomation.Engine.DA.Tests.dll \
-  --design-automation &quot;&lt;deployment&gt;&quot; --year 2027
-</code></pre>
-<p>The CLI matches the <code>--assembly</code> path to one local project
-binding. The CLI run also appears in Studio <strong>History</strong>.</p>
-<p>The engine loads the DB-only NUnit assembly and supplies RevitAPI and NUnit.
-It passes the engine's <code>Application</code> to each example test. The host rejects
-references to RevitAPIUI, AdWindows, UIFramework, WPF and Windows Forms. The host
-rejects <code>[Apartment]</code>, <code>[RequiresThread]</code> and async test, setup or teardown methods.
-The examples create a project document in the engine. To supply <code>.rvt</code> files to
-other CLI tests, use <code>--model</code> and open each file by its staged relative path.</p>
-<h2 id="results-and-troubleshooting">Results and troubleshooting</h2>
-<p>VSTest reports executed, passed, failed and skipped counts. Use
-<code>--logger trx</code> to write a TRX file and <code>--results-directory</code> to choose its
-location. Find daemon jobs by their <a href="#selection-and-results">run label</a>.</p>
-<table>
-<thead>
-<tr>
-<th>Failure</th>
-<th>Action</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Missing model or parameters</td>
-<td>Check the project-declared model closure and the daemon-staged paths.</td>
-</tr>
-<tr>
-<td>Stale or missing test output</td>
-<td>Run <code>dotnet test</code> without <code>--no-build</code> to build and test the current source.</td>
-</tr>
-<tr>
-<td>Relay or host initialization</td>
-<td>Check the relay URL and the daemon's worker configuration.</td>
-</tr>
-<tr>
-<td>Hidden desktop refusal</td>
-<td>Find <code>visible_desktop_violation</code> or <code>private_desktop_unavailable</code> in the daemon result.</td>
-</tr>
-<tr>
-<td>Batch-only failure</td>
-<td>Isolate shared state in setup and teardown and inspect cleanup errors.</td>
-</tr>
-<tr>
-<td>Missing product artifact</td>
-<td>Build the Release distribution from a clean checkout and compile the test graph.</td>
-</tr>
-</tbody>
-</table>
-<p>BUILD fixtures in the <code>ProductArtifacts</code> category require a source-current
-<code>dotnet build build/Build.proj</code> and compiled hosted test outputs. See
-<a href="../architecture/test-pipeline.html#artifact-tests">Artifact tests</a>.
-<code>DistributionContractTests</code> inspect real output references and reject bundled
-Revit host DLLs. Revit supplies those DLLs at runtime.</p>
-<p><code>DevModeCollectibleUnloadTests</code> (in <code>dbtools.Distribution.Tests</code>) checks on
-Linux that a Dev Mode generation unloads. For each of 2026 and 2027 it loads
-the <code>BuildAll</code> output into a collectible <code>AssemblyLoadContext</code>, composes it,
-unloads it and requires the context to be collected:</p>
-<ul>
-<li><code>Tool_module_composition_releases_the_collectible_generation</code> runs
-<code>AppToolModuleRegistrar.RegisterModules</code> and builds and disposes the provider.</li>
-<li><code>Retiring_gm_mapping_work_releases_the_collectible_generation</code> retires GM's
-operation gate from its busy notification and while work is in flight. It checks
-that cancellation settles without the window dispatcher and the generation collects.</li>
-<li><code>Resolved_app_singletons_release_the_collectible_generation</code> builds the App
-provider from <code>AppServiceProviderFactory.RegisterServices</code> and resolves every
-closed singleton that is not a WPF type. A singleton whose resolution runs a
-WPF or Revit UI static initializer that fails on Linux is left out; the test
-lists these singletons and fails when the list changes.</li>
-</ul>
-<p>A host context stands in for the Revit process. It holds
-<code>dbtools.Presentation</code>, the Windows Desktop runtime
-pack rewritten as IL-only images, and the year's Revit API reference packages
-rewritten as IL-only images whose methods throw. The test project restores the
-runtime pack selected by the SDK. <code>BuildAll</code> restores the Revit packages.
-No window opens and no Revit call runs, so Revit-side caches, Revit
-events and WPF resource lookups after a reload are outside this test.</p>
-<p>Inspect <code>%APPDATA%/dbtools/Logs/</code> first for reported application failures.
-Hosted job output returns application logs. Use the selected Revit year's
-journal for a crash only when those logs are inconclusive.</p>
-<p>See <a href="../architecture/test-pipeline.html">Test Pipeline</a> and
-<a href="../architecture/build-pipeline.html">Build System</a>.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="../architecture/test-pipeline.html">Test Pipeline</a>,
+<a href="../reference/build.html">Build commands</a></p>
 
 </article>
 
