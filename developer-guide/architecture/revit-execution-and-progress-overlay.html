@@ -347,7 +347,9 @@ reloadable object, for any callback that Revit can keep after the call.</p>
 <p><code>BlockingFailureDefinitionIds</code> keeps the IDs in their original order, including duplicates. <code>ITransactionFailureDefinitionSource</code> exposes the GUIDs and descriptions to code that runs without the Revit API. GM's <code>GroupEditErrorMatcher</code> matches Revit's four group-edit failures.</p>
 <p>Sources: <code>src/dbtools.Core/Revit/Transactions/{TransactionRunner,TransactionExecutor,TransactionDisposal,TransactionBoundary,TransactionFailurePreprocessor}.cs</code>.</p>
 <h3 id="transaction-groups">Transaction groups</h3>
-<p><code>ITransactionGroupService</code> makes several transactions on the active document one Revit undo entry. It is the manual lifecycle; the caller owns the <code>try</code>/<code>finally</code> around <code>FinalizeAsync</code>, in the workflow that knows whether to commit or roll back.</p>
+<p><code>ITransactionGroupService</code> makes several transactions on the active document one Revit undo entry.
+An open group and its committed inner writes can survive the Revit API callback that opens it.
+The caller explicitly finalizes the group within that callback and owns the <code>try</code>/<code>finally</code> around <code>FinalizeAsync</code>.</p>
 <pre><code class="lang-csharp">public interface ITransactionGroupService
 {
     bool IsActive { get; }
@@ -360,11 +362,12 @@ reloadable object, for any callback that Revit can keep after the call.</p>
 <ul>
 <li>If the document is already modifiable, <code>BeginAsync</code> creates no group, <code>IsActive</code> becomes <code>true</code>, and <code>FinalizeAsync</code> only resets state.</li>
 <li><code>LastFinalizationOutcome</code> reports <code>Committed</code> or <code>RolledBack</code> when Revit confirms that result, including when a later cleanup step fails. It is <code>Unconfirmed</code> before confirmation and resets when a new session begins.</li>
-<li><code>FinalizeAsync</code> accepts only <code>TransactionGroupFinalization.Commit</code> (assimilate) and <code>Rollback</code>; another value fails before the inactive-session check. Finalization always clears the active group state and attempts disposal of the owned group. If the operation and the cleanup both fail, the operation failure comes first in an ordered aggregate.</li>
-<li>The caller explicitly finalizes the group while it has Revit API access.
-Super Girt Tool (SGT), GM Commit Review, and Transfer Drafting Views (TDV)
-finalize their groups inside their modal callbacks. TDV owns a separate
-group for the destination document.</li>
+<li><code>FinalizeAsync</code> accepts <code>TransactionGroupFinalization.Commit</code> (assimilate) and <code>Rollback</code>. Other values fail before the inactive-session check.
+A supported call that reaches an active session clears its state and attempts disposal of the owned group.
+If the operation and disposal both fail, the ordered aggregate lists the operation failure first.</li>
+<li>GM Commit Review disposes its session after its dispatcher frames return. It uses the GM cleanup route to roll back the captured group even if the active document changes. The GM workspace reports an unconfirmed rollback.</li>
+<li>If an inline finalization call fails and leaves the SGT session active, the owning command retries rollback once after the modal frame returns. The error reports a confirmed rollback or warns of an unconfirmed outcome.</li>
+<li>ERFT reports that changes may remain in the model if it cannot confirm the group outcome. TDV owns a separate group for its destination document.</li>
 </ul>
 <p><code>TransactionGroupService</code> also implements <code>IAtomicTransactionGroup.RunAsync</code>.
 In one gate call it begins the group, runs the work, and assimilates the
