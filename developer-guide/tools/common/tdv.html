@@ -202,8 +202,12 @@ choice, the workflow rejects the active model and its central path.
 A browsed path applies to one workflow. <code>LibrarySelectionDialogTests</code>
 and <code>LibrarySelectionWorkflowTests</code> check the selection routes.</li>
 <li><code>LibraryDocumentService</code> checks the saved Revit year before opening.
-<code>LibraryDocumentServiceTests</code> checks year refusal in Pure and both open
-routes in Revit. <code>RevitYearOwnerTests</code> checks refusal of a Revit 2026 library
+After the open it holds the library in <code>ToolHeldDocuments</code>, so view-activation
+tasks do not run on it. Every close path releases it: save, synchronize,
+discard, a failed close and a close refused for the active document.
+<code>TransferWorkflowTests</code> checks the hold and each release route in Pure.
+<code>LibraryDocumentServiceTests</code> checks year refusal in Pure, and in Revit
+both open routes and that the activated library has the held key. <code>RevitYearOwnerTests</code> checks refusal of a Revit 2026 library
 in Revit 2027 before the <code>DocumentOpening</code> event.
 <code>TransferWindow.RunWithProgressAsync</code> shows <strong>Drafting View Library</strong> for
 library open, drafting view discovery, and release. It hides during the
@@ -220,7 +224,7 @@ Entering the result modal completes the shell's pending overlay hide.
 <li>Before releasing the library, <code>LibraryTransferWorkflow.ReactivateHostDocument</code>
 restores the project captured by the command if the active document changed.
 A preview export can activate the library, and Revit refuses to close the
-active document.</li>
+active document. The held library runs no view-activation task.</li>
 <li><code>ImportTransferWorkflow</code> requests discard. <code>ExportTransferWorkflow</code> saves or
 synchronizes when <code>TransferDestinationChanges.Any</code> is true, including
 <code>Unverified</code> changes. It otherwise requests discard. <code>TransferWorkflowTests</code>
@@ -259,7 +263,12 @@ checks workspace removal after sync and discard closes. See
 <code>SaveAndCloseAsync_WhenSaveAndCloseBothFail_PreservesPrimaryThenClose</code>
 checks the order of errors when library save and close both fail.</p>
 <p><code>TransferException</code> carries a <code>TransferErrorCode</code>. Diagnose the stage named
-by the code and use the inner error for the Revit failure.</p>
+by the code and use the inner error for the Revit failure.
+<code>DraftingViewWriter</code> throws <code>DraftingViewCopyException</code> for a content-copy failure.
+Its message names no element. <code>TransferRunState.RecordFailure</code> stores its
+<code>ElementReference</code> in <code>TransferError.ElementReference</code>, and <strong>Copy Details</strong>
+appends it to the row. The <strong>Per-View Issues</strong> grid shows neither IDs nor
+references.</p>
 <table>
 <thead>
 <tr>
@@ -292,17 +301,12 @@ by the code and use the inner error for the Revit failure.</p>
 <tr>
 <td><code>CopyElementsFailed</code></td>
 <td>Copy source view elements.</td>
-<td>Check the elements and target view named by the failing row.</td>
+<td>Check the elements named by the copied element reference and the target view of the failing row.</td>
 </tr>
 <tr>
 <td><code>OverridesFailed</code></td>
 <td>Copy graphic overrides after element copy.</td>
-<td>Use the inner error to identify the affected element or override.</td>
-</tr>
-<tr>
-<td><code>ValidationFailed</code></td>
-<td>No product code emits this value.</td>
-<td><code>TransferPresentationContractsTests</code> uses it in a report fixture.</td>
+<td>Use the copied element reference and the inner error to identify the affected element or override.</td>
 </tr>
 <tr>
 <td><code>ClearDestinationViewFailed</code></td>
