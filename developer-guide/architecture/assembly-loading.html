@@ -115,6 +115,25 @@ Serilog and Microsoft.Extensions merge inputs. SGT owns LibTessDotNet.
 For a NuGet input, use its package ID as the <code>DBT_MergeAssembly</code>
 <code>Include</code>. <code>AssemblyMerge.targets</code> uses that name to update
 <code>PackageReference</code> items.</p>
+<p>The merge serves two needs:</p>
+<ul>
+<li><strong>Dev Mode tiers.</strong> Dev Mode keeps <code>dbtools.Presentation</code> loaded across
+reloads and loads App, Core and the tool assemblies again in a collectible
+context for each generation. A merged library lives in the tier of its
+owner. Serilog and the Microsoft.Extensions libraries merge into
+Presentation. Keeping Serilog in the stable tier keeps its <code>[ThreadStatic]</code>
+fields out of collectible assemblies. In .NET 9 and .NET 10 builds that
+lack the runtime fix, reuse of a collectible thread-static slot after
+unload can corrupt memory. See the <a href="https://github.com/dotnet/runtime/pull/136481">.NET 10 CoreCLR backport</a>.</li>
+<li><strong>Shared load context.</strong> A host can load several add-ins into one load
+context. The context holds one version per simple assembly name. A
+reference can bind to a previously loaded assembly if its version meets
+or exceeds the requested version. A lower loaded version fails the bind.
+Merged types carry the assembly identity of their owner. References in
+dbtools to these types bind to the owner's assembly, even if the host or
+another add-in loads a separate copy of the library.
+See the <a href="https://learn.microsoft.com/en-us/dotnet/core/dependency-loading/understanding-assemblyloadcontext#versioning-rules">assembly load context versioning rules</a>.</li>
+</ul>
 <h2 id="contracts">CONTRACTS</h2>
 <ol>
 <li><code>ToolAssemblyResolver.LoadAssembly</code> accepts a simple assembly name.
@@ -161,11 +180,12 @@ generations. See <a href="test-pipeline.html">Test Pipeline</a> and
 requirements. <code>AddinIdleTests</code> checks the idle condition. <code>MergeReferenceGuardTests</code>
 checks reference rejection.</p>
 <p><code>DevModeLifetimeAnalyzerTests</code> checks the restrictions and suppression
-scope. <code>DevModeResolverSafetyTests</code> inventories product resolver
-registrations and load overrides and exercises compatible and mismatched
-assembly identities. <code>DevModeXamlBindingAuditTests</code> verifies resolved
-binding paths against dependency properties or change notifications.
-<code>OneTime</code> bindings and unresolved sources are counted separately.</p>
+scope. <code>DevModeResolverSafetyTests</code> exercises the Sandbox candidate and runtime
+resolvers with compatible and mismatched assembly identities.
+<code>DevModeXamlBindingAuditTests</code> parses the XAML and C# sources under <code>src/</code>,
+resolves types from the staged product assemblies, and verifies resolved
+binding paths against dependency properties or change notifications. <code>OneTime</code> bindings and unresolved sources are counted
+separately.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="overview.html#contracts">Architecture overview</a>,
 <a href="../projects/core.html#dispatcher-operation-retirement">Dispatcher operation retirement</a>,

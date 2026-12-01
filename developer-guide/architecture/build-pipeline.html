@@ -98,7 +98,8 @@ Source    build/Tasks/Pipeline/
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
 <p><code>BuildApp</code> stages the product for each selected Revit year. <code>BuildAll</code>
-validates both Release years and writes the release build record. See
+with <code>RevitYear</code> stages and validates that year. Without <code>RevitYear</code>,
+<code>BuildAll</code> validates both Release years and writes the release build record. See
 <a href="../reference/build.html">Build commands</a> for targets and options.</p>
 <p>Desktop builds use the Nice3point Revit API packages pinned in
 <code>Directory.Packages.props</code>. These packages supply the metadata for
@@ -181,8 +182,10 @@ restores the production graph for each year.</li>
 <li><code>ProductOutput.proj</code> compiles each year and checks the product file set.
 It copies files with changed contents to the stage in one step, then
 validates versioned resource URIs.</li>
-<li><code>ValidateStagedProduct</code> checks assembly metadata and tool manifests in
-each staged year. It authenticates the Protocol package and runs Dev Mode
+<li><code>ValidateStagedProduct</code> checks content versions, assembly metadata and
+<a href="../reference/manifest-yml.html">tool manifests</a> in each staged year. A single-year <code>BuildAll</code> runs the
+same checks in <code>ValidateStagedYears</code>. <code>ValidateStagedProduct</code> also
+authenticates the Protocol package and runs Dev Mode
 preflight against the staged App assembly.</li>
 <li>The release build binds the compiled scenarios to the staged product in
 <code>acceptance/dev-mode-scenario.json</code>. It writes <code>build.json</code> after the
@@ -233,7 +236,7 @@ Validation requires zero failures and zero warnings for both years.</p>
 <td>Current restore graph until <code>Clean</code>.</td>
 </tr>
 <tr>
-<td><code>assembly-merge/</code></td>
+<td><code>obj/&lt;project&gt;/&lt;pivot&gt;/main/&lt;framework&gt;/merge/</code></td>
 <td><code>MergeAssembly</code></td>
 <td>Assembly merger and merge tests</td>
 <td>Incremental scratch until <code>Clean</code>.</td>
@@ -251,16 +254,16 @@ Validation requires zero failures and zero warnings for both years.</p>
 <td>Package-versioned images until <code>Clean</code>.</td>
 </tr>
 <tr>
+<td><code>obj/revit-refs/&lt;Configuration&gt;/&lt;year&gt;/</code></td>
+<td>Revit reference staging</td>
+<td>Portable validator and Sandbox archiver</td>
+<td>Current Revit metadata images per configuration and year.</td>
+</tr>
+<tr>
 <td><code>dist/&lt;Configuration&gt;/&lt;year&gt;/</code></td>
 <td><code>ProductOutput.proj</code></td>
 <td>Validation, bundle, Sandbox, hosted tests and Dev Mode</td>
 <td>Current stage per configuration and year.</td>
-</tr>
-<tr>
-<td><code>sandbox/Release/revit-refs/&lt;year&gt;/</code></td>
-<td>Revit reference staging</td>
-<td>Portable validator and Sandbox archiver</td>
-<td>Current Revit metadata images.</td>
 </tr>
 <tr>
 <td><code>sandbox/Release/validate-dist-&lt;sha256&gt;.zip</code></td>
@@ -329,10 +332,12 @@ The scope permits declared windows through the interaction and cleanup.
 Settings with Save declares exact UI Automation names and native captions.
 It declares <code>dbtools - Settings</code>, <code>dbtools</code> for alerts, and
 <code>dbtools Notification</code> for the feedback banner.
-The route starts each banner search before it invokes <strong>Save Settings</strong> or
-<strong>Validate</strong>. It keeps looking while the click reply is pending.
-For measured banners, the window search supplies <code>Layout ready</code>.
-The route then checks that the expected control is visible and reports <code>Open</code>.
+The route waits for <strong>Save Settings</strong> to close Settings and checks the saved
+Alias and auto-update setting. The <strong>Settings Saved</strong> expiry record confirms
+that the banner displayed for its lifetime.
+The route starts the validation banner search before it invokes <strong>Validate</strong>.
+In generation 3 the window search supplies <code>Layout ready</code> and the route checks
+that the expected control is visible and reports <code>Open</code>.
 The second Settings invocation in generation 2 also declares the Log window
 by its <code>DbtoolsLogWindow</code> AutomationId. The route uses the same selector to
 find the Log window after Settings closes. After correcting and validating
