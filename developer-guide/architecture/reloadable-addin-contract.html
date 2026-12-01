@@ -106,9 +106,9 @@ generation of the other assemblies into a collectible
 outside it still references one of its objects, types or assemblies.
 Revit, WPF and the .NET runtime keep some references for the life of the
 process. Each rule below forbids one way to create such a reference.</p>
-<p>The rules and their codes follow the collectible-tier section of the Dev
-Mode add-in contract, policy identity <code>devmode-stable-graph/v4</code>.
-<code>DeclaredStableGraph</code> is a dbtools rule.</p>
+<p>The collectible-tier codes follow the Dev Mode add-in contract, policy
+identity <code>devmode-stable-graph/v4</code>. The scan also checks the declared stable
+tier and the Revit call boundaries.</p>
 <h2 id="structure">STRUCTURE</h2>
 <h3 id="tiers">Tiers</h3>
 <table>
@@ -264,6 +264,24 @@ the inputs this tier owns at runtime.</p>
 <td>The source rules classify stable code from the declared set.</td>
 <td>Scan</td>
 </tr>
+<tr>
+<td><code>NativeTransactionGroup</code></td>
+<td>Only <code>RevitTransactionGroups.Begin</code> constructs a native <code>TransactionGroup</code> or references it by type token or full name.</td>
+<td>The factory ends the queued turn before later calls can write inside a leaked group.</td>
+<td>Scan</td>
+</tr>
+<tr>
+<td><code>NativeApiContextProbe</code></td>
+<td><code>RevitCallGateApiContext</code> methods have no native <code>ExternalEvent</code> references.</td>
+<td>A refused <code>ExternalEvent</code> probe delays modeless work before it reaches the Revit queue.</td>
+<td>Scan</td>
+</tr>
+<tr>
+<td><code>NativeApiContextScope</code></td>
+<td><code>dbtools.Core</code> defines <code>RevitCallGateApiContext</code>, its <code>Enter(UIApplication)</code> method and its nested <code>Scope</code> type. Only callback owners and the checked inline gate call <code>Enter</code>. Only <code>Enter</code> creates <code>Scope</code>.</td>
+<td>A scope created elsewhere lets work bypass the Revit call gate.</td>
+<td>Scan</td>
+</tr>
 </tbody>
 </table>
 <p><code>DBTDEV002</code> routes Revit application events through Core's hooks.
@@ -295,8 +313,7 @@ clear matches any type at its position. Repeated uses of one parameter
 must match the same type.
 A store into a receiver constructed by the same code is exempt.</li>
 <li>Suppress a <code>DBTDEV</code> rule with <code>SuppressMessage</code> on one member. Give
-the rule ID and a nonblank justification. The suppression test
-checks explicit severity overrides and build suppression lists.</li>
+the rule ID and a nonblank justification.</li>
 </ol>
 <h2 id="flow">FLOW</h2>
 <ol>
@@ -317,7 +334,8 @@ Release optimization. It checks the rule code for each violation and an
 empty result for the clean layout. <code>DevModeRetentionAnalyzerTests</code> seeds
 each source rule next to the form that the rule accepts, and checks that
 the analyzer stable tier matches <code>StableAssemblyNames</code>.
-<code>DevModeLifetimeAnalyzerTests</code> checks the suppression policy.</p>
+<code>DevModeLifetimeAnalyzerTests</code> checks which Revit and dispatcher calls the
+analyzer accepts.</p>
 <h2 id="limits">LIMITS</h2>
 <ul>
 <li>The scan follows stack values through branch predecessors and
