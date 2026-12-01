@@ -99,7 +99,9 @@ Source    build/Tasks/Pipeline/
 <h2 id="description">DESCRIPTION</h2>
 <p><code>BuildApp</code> stages the product for each selected Revit year. <code>BuildAll</code>
 with <code>RevitYear</code> stages and validates that year. Without <code>RevitYear</code>,
-<code>BuildAll</code> validates both Release years and writes the release build record. See
+<code>BuildAll</code> validates both Release years. It writes the release build record
+for a clean Git checkout. If the source tree has changes or lacks Git
+metadata, it reports that it skips the record and continues validation. See
 <a href="../reference/build.html">Build commands</a> for targets and options.</p>
 <p>Desktop builds use the Nice3point Revit API packages pinned in
 <code>Directory.Packages.props</code>. These packages supply the metadata for
@@ -133,8 +135,8 @@ compilation. The product tree excludes their runtime assets.</p>
 </table>
 <h2 id="contracts">CONTRACTS</h2>
 <ul>
-<li>A release build requires a clean Git checkout and both supported Revit years.
-The checkout stays at the same commit until validation completes.</li>
+<li>The release build record requires both supported Revit years and a clean
+Git checkout at the same commit before and after validation.</li>
 <li>Package restore fails on high and critical advisories. <code>BuildAll</code> also fails
 if advisory data is unavailable during production restore. MSBuild promotes
 those warnings so product and test restores with the same resolved inputs
@@ -142,15 +144,10 @@ reuse the same NuGet assets.</li>
 <li><code>DistributionContract.ProductFiles</code> defines the exact file set for each
 year. When adding a tool, include its <code>Tools/&lt;name&gt;.dll</code> path in this list.
 <code>StageProductOutputTask</code> rejects a mismatch.</li>
-<li><code>Directory.Packages.props</code> pins Protocol and DevMode.Testing to <code>0.23.2</code>.
-The scenario and Windows acceptance builds check the vendored and restored
-DevMode.Testing packages against the SHA-256 in that file.
+<li><code>Directory.Packages.props</code> pins DevMode.Testing. The scenario build
+checks the vendored and restored packages against the SHA-256 in that file.
 <code>testing/Daemon/Directory.Build.props</code> pins the Revit test adapter to the
-same release and records its SHA-256.</li>
-<li>Update the <code>dbtools-daemon.Protocol</code> version in <code>Directory.Packages.props</code>,
-the lock in <code>build/Distribution/protocol-package-lock.json</code> and the
-matching <code>vendor/DaemonProtocol/dbtools-daemon.Protocol.&lt;version&gt;.nupkg</code>
-together. The build checks the package version and SHA-256 against the pin.</li>
+adapter release and records its SHA-256.</li>
 <li>In the runtime inputs, <code>dbtools.dll</code> retains its mapped CodeView path,
 GUID and stamp to pair with <code>dbtools.pdb</code>. The Core merge writes
 <code>dbtools.Core.pdb</code> and records that file name in its CodeView entry.
@@ -177,29 +174,29 @@ for the setup file name and the Windows installed-apps display version.</p>
 content-version calculation uses the inputs that reach each image.</p>
 <h2 id="flow">FLOW</h2>
 <ol>
-<li>The release graph records HEAD from a clean checkout. <code>RestoreProduct</code>
-restores the production graph for each year.</li>
+<li>The two-year build captures HEAD when the checkout is clean.</li>
+<li><code>RestoreProduct</code> restores the production graph for each year.</li>
 <li><code>ProductOutput.proj</code> compiles each year and checks the product file set.
-It copies files with changed contents to the stage in one step, then
-validates versioned resource URIs.</li>
-<li><code>ValidateStagedProduct</code> checks content versions, assembly metadata and
-<a href="../reference/manifest-yml.html">tool manifests</a> in each staged year. A single-year <code>BuildAll</code> runs the
-same checks in <code>ValidateStagedYears</code>. <code>ValidateStagedProduct</code> also
-authenticates the Protocol package and runs Dev Mode
-preflight against the staged App assembly.</li>
-<li>The release build binds the compiled scenarios to the staged product in
-<code>acceptance/dev-mode-scenario.json</code>. It writes <code>build.json</code> after the
-checks complete.</li>
+Roslyn compiles each <code>manifest.yml</code> into tool assembly attributes and
+writes the assembly catalog to App. The build copies changed files to the stage.</li>
+<li><code>ValidateStagedProduct</code> checks versioned resource URIs, content versions, assembly metadata and
+<a href="../reference/manifest-yml.html">tool manifests</a> in each staged year. It
+checks manifest coverage against the checkout and validates the resources
+and type metadata in the staged image bytes. The reload contract check
+scans each year's staged assemblies. A single-year <code>BuildAll</code> runs
+<code>ValidateStagedYears</code> and <code>CheckReloadContract</code>.</li>
+<li>The release build writes <code>build.json</code> after validation. The
+<code>productSha256</code> field uses <code>DistributionContract.FingerprintAlgorithm</code>,
+which covers the relative path, byte length and SHA-256 of each staged file.</li>
 <li><code>BuildBundle</code> and <code>PackageSandboxValidationInput</code> read the same stage.
 The bundle requires the stage hash and requested version to match
 <code>build.json</code>. Sandbox packaging checks the stage hash when the record exists.</li>
 </ol>
-<h3 id="dev-mode-preflight">Dev Mode preflight</h3>
-<p><code>DevModePreflightWorker</code> calls <code>DevModeStableGraphPreflight.Run</code> for each
-year's App assembly. The pinned <code>dbtools-daemon.Protocol</code> package supplies
-policy <code>devmode-stable-graph/v4</code> under schema 2 and contract
-<code>devmode-preflight/v2</code>. Each year has a three-minute runner limit.
-Validation requires zero failures and zero warnings for both years.</p>
+<h3 id="reload-contract">Reload contract</h3>
+<p><code>ReloadContractScanner</code> checks each staged year against the
+<a href="reloadable-addin-contract.html">reloadable add-in contract</a>. The console
+lists the stable assemblies and the number of findings per year.
+<code>BuildAll</code> requires zero findings for every selected year.</p>
 <h2 id="data">DATA</h2>
 <table>
 <thead>
@@ -272,10 +269,16 @@ Validation requires zero failures and zero warnings for both years.</p>
 <td>Replaced at the next successful package.</td>
 </tr>
 <tr>
-<td><code>acceptance/</code>, <code>build.json</code></td>
+<td><code>build.json</code></td>
 <td><code>BuildAll</code></td>
-<td>Dev Mode job, coordinator and release procedure</td>
-<td>Read after the release build succeeds.</td>
+<td>Bundle and release procedure</td>
+<td>Written after a successful two-year build from a clean checkout.</td>
+</tr>
+<tr>
+<td><code>dev-mode-scenario.tar.gz</code></td>
+<td><code>BuildDevModeScenario</code></td>
+<td>Dev Mode fleet job</td>
+<td>Replaced at the next successful package.</td>
 </tr>
 <tr>
 <td><code>bundle/</code>, <code>release-assets/</code></td>
@@ -306,19 +309,23 @@ and window-open checks. Use the <a href="../projects/sandbox.html#window-capture
 for UI review images.
 It compiles against <code>dbtools-daemon.DevMode.Testing.Scenario</code> from the
 <code>dbtools-daemon.DevMode.Testing</code> package. The daemon supplies bridge
-assembly version <code>2.0.0.0</code> at runtime. The scenario requires daemon
-<code>0.22.14</code> or later for <code>DevModeControlNotFoundException</code>.
-<code>DevModeScenarioManifestWriter</code> publishes its payload under
-<code>.artifacts/acceptance/dev-mode-scenario/&lt;year&gt;/</code>. The adjacent
-<code>dev-mode-scenario.json</code> binds it to the product, the shared host model and
-the preflight result for each year. The writer reads <code>bridge_contract_version</code>
-from the scenario's bridge assembly reference and writes <code>2</code>. See
-<a href="test-pipeline.html">Test Pipeline</a> for test execution.</p>
-<p>Archive <code>build.json</code>, <code>dist/Release</code> and <code>acceptance</code> from <code>.artifacts/</code> after
-<code>BuildAll</code> succeeds. Submit the archive with the two year directories from a
-checkout with Git LFS content.</p>
-<pre><code class="lang-bash">dbtools-daemon-cli devmode-submit \
-  --archive path/to/published-distribution.tar.gz \
+assembly version <code>2.0.0.0</code> at runtime.</p>
+<p><code>BuildDevModeScenario</code> writes <code>.artifacts/dev-mode-scenario.tar.gz</code>. Its
+root <code>dev-mode-scenario.json</code> uses schema 2. For each selected year it
+binds the add-in entry DLL, scenario DLL, payload files and host model by
+SHA-256. <code>DevModeScenarioManifestWriter</code> reads the bridge contract version
+from the scenario's assembly reference and the data directory variable from
+the staged add-in. The manifest includes the source commit when the build
+starts and finishes at the same clean Git commit.</p>
+<p>The archive uses a fixed entry timestamp and ordinal path order within each
+year's distribution and scenario payload. Identical inputs produce identical
+archive bytes. The daemon checks archive paths, entry count and sizes before
+upload.</p>
+<p>Use a daemon release that supports manifest schema 2. Pass each selected
+year's model directory from a checkout with Git LFS content.</p>
+<pre><code class="lang-bash">dotnet build build/Build.proj -t:BuildDevModeScenario
+dbtools-daemon-cli devmode-submit \
+  --archive .artifacts/dev-mode-scenario.tar.gz \
   --model 2026=testing/RevitTestModels/2026 \
   --model 2027=testing/RevitTestModels/2027
 </code></pre>
@@ -388,10 +395,11 @@ generations 1 and 3 leave GM open for retirement.</p>
 and the UI text the Dev Mode scenario checks. The <code>Sgt</code> and <code>ErftNew</code>
 entries identify command proxies. <code>DevModeScenarioTests.Routes</code> excludes
 their interactive picks, which wait for Revit user input.
-A release build includes the contract in <code>.artifacts/acceptance/</code>.</p>
+The scenario assembly embeds the contract.</p>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
-<p><code>ValidateStagedProduct</code> reports the preflight summary for each year.</p>
-<pre><code class="lang-text">Revit &lt;year&gt; Dev Mode preflight: &lt;n&gt; failures, &lt;m&gt; warnings; outcome=&lt;outcome&gt;
+<p><code>BuildAll</code> and <code>CheckReloadContract</code> report the reload contract summary
+for each selected year.</p>
+<pre><code class="lang-text">Revit &lt;year&gt; reload contract: stable [&lt;assemblies&gt;], &lt;n&gt; findings
 </code></pre>
 <table>
 <thead>
@@ -402,16 +410,12 @@ A release build includes the contract in <code>.artifacts/acceptance/</code>.</p
 </thead>
 <tbody>
 <tr>
-<td><code>A release build requires a clean tracked and untracked source tree.</code></td>
-<td>Run from a clean Git checkout.</td>
-</tr>
-<tr>
 <td><code>&lt;context&gt;: expected exact years [&lt;expected&gt;], actual [&lt;actual&gt;].</code></td>
 <td>For the complete distribution, use both supported years.</td>
 </tr>
 <tr>
-<td><code>Revit &lt;year&gt; Dev Mode preflight rejects &lt;code&gt; warning in &lt;assembly&gt; &lt;type&gt; &lt;member&gt;: &lt;message&gt;</code></td>
-<td>Fix the code named in the warning.</td>
+<td><code>The staged product breaks the reloadable add-in contract:</code></td>
+<td>Fix each reported rule violation.</td>
 </tr>
 <tr>
 <td><code>Resolved product files disagree with the distribution contract. Missing: &lt;missing&gt;; unexpected: &lt;unexpected&gt;</code></td>
@@ -445,7 +449,7 @@ has its own MSBuild events.</p>
 </tr>
 <tr>
 <td><code>DevModeScenarioManifestWriterTests</code></td>
-<td>The manifest binds the scenario and each year's inputs by hash.</td>
+<td>The manifest binds the scenario and each year's inputs by hash. Identical inputs produce identical archive bytes.</td>
 </tr>
 <tr>
 <td><code>ResourceAssemblyVersionContractTests.AppAndCorePdbCodeViewPathsMatchDistributionAndKeepSourceDocuments</code></td>
