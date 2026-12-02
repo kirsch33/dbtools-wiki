@@ -538,8 +538,8 @@ Blank, disabled, separator, and Deep Scan template states use DynamicResource br
 <td><code>GmSessionJourneys.ApplyAndKeep_ReportsTheReplacementAndRefreshesFamilies</code> and <code>CommitReviewApplyTransactionGroupTests.ApplyAsync_TypeReplacement_ReplacesTheInstancesInsideOneAssimilatedGroupCall</code></td>
 </tr>
 <tr>
-<td><strong>Roll back</strong> restores the model without keeping an Undo entry.</td>
-<td><code>CommitReviewApplyTransactionGroupTests.RollbackAsync_RestoresTheOriginalTypesWithoutKeepingAnUndoEntry</code></td>
+<td><strong>Roll back</strong> and closing after loss of document authority restore the original types.</td>
+<td><code>CommitReviewApplyTransactionGroupTests.Rollback_restores_the_original_types_on_request_or_when_document_authority_is_lost</code></td>
 </tr>
 <tr>
 <td>Cancel during Apply rolls back that attempt.</td>
@@ -967,6 +967,7 @@ Commit Review receives closing state and MappingSessionContext with IWorkspaceSt
 Planning/DocumentEdit owns mutable batch assembly. Report/OperationRows/OperationRowProjector produces
 family, pending, result, and error rows. Workflow owns apply/finalization.
 <code>Revit/CommitReviewSessionFactory</code> supplies the bound child scope and native document operations.
+<code>CommitReviewSessionFactoryTests</code> checks that rollback uses the owning callback after the active document changes.
 <code>Composition/CommitReviewSessionComposition</code> admits the modal callback, builds the review view model and
 wires verification, active-view refresh and session cleanup.
 CommitReviewRowServices is feature-owned and constructed by App's row composition.</p>
@@ -1344,7 +1345,12 @@ With cancellation alone, the first cancellation in that order keeps its token.
 The expansion builds a missing usage index first, then runs its reads through <code>IRevitCallBatch</code>; the first failure propagates.
 Review Plan reports family-read progress and supports cancellation.
 GM caches each read by <code>Family.UniqueId</code> and <code>VersionGuid</code>.
-A recorded family edit invalidates the read. <code>FamilyLoadedIntoDocument</code> evicts it.
+A recorded family edit invalidates the read. Successful loads reported by
+<code>FamilyLoadedSubscription</code> also evict it. <code>GmDocumentWorksharingMonitor</code> uses
+<code>DocumentChangeStamp.SubscribeWorksharing</code> to invalidate the launch document's
+cached state after a successful reload or synchronization. It compares Revit
+documents with <code>Document.Equals</code>, so invalidation continues when tracking
+restarts. It disposes the subscription when the session stops.
 The Views panel owns the views list.
 The views list is read for the selected row while the views panel shows and the workspace is ready, once per family until the next family scan or post-commit refresh. When the workspace becomes ready after startup or an operation, the selected row's list is read.
 A views-list double-click is one Revit call.

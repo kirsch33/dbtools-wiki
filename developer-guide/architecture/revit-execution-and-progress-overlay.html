@@ -162,8 +162,10 @@ results. Await the returned task outside the callback. Retain plain data
 between callbacks and resolve API objects inside the gate.</p>
 <p>The staged build permits <code>RevitCallGateApiContext.Enter</code> only from native
 callback owners and the checked inline gate. Only <code>Enter</code> creates <code>Scope</code>.
-Register native callback owners in the <code>s_entryOwners</code> allowlist in
-<code>build/Distribution/Reload/RevitExecutionRules.cs</code>.
+The entry points are listed in <code>RevitExecutionRules</code>.
+Use <code>RevitIdlingSubscription</code> for synchronous tool work during <code>Idling</code>.
+Register and dispose it from a Revit API context. Core opens the API scope
+for the duration of the callback.
 The staged build rejects native <code>ExternalEvent</code> references from the
 API-context type.</p>
 <p>Batch related reads for one user action in a single <code>RunAsync</code> call.
@@ -178,7 +180,11 @@ The staged build rejects native group creation outside
 <code>RevitTransactionGroups.Begin</code>. Finalize an owned group in the callback that
 opened it. Use
 <code>TransactionGroupFinalization.Commit</code> to assimilate one Undo entry or
-<code>Rollback</code> to discard the group's writes.</p>
+<code>Rollback</code> to discard the group's writes.
+<code>TransactionGroupService</code> accepts a cleanup route for rollback when a
+document-scoped gate can no longer admit ordinary work. Rollback through
+that route requires an active Revit API context. <code>TransactionGroupServiceTests</code>
+checks that a refused cleanup leaves the group open for rollback on its owner.</p>
 <p>Queued work uses <code>IAtomicTransactionGroup.RunAsync</code> to begin, write and
 finalize in one callback. Finish the work within that callback. A false
 <code>keep</code> result, exception or cancellation rolls the group back before the
