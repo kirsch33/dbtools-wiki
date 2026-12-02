@@ -98,17 +98,58 @@ layout    build/Distribution/DistributionContract.cs
 merges    build/Merging/AssemblyMerges.props
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>The add-in entry uses the load context supplied by its host. App resolves
-tool assemblies against the year directory of the entry assembly.</p>
+<p>The add-in entry uses the load context supplied by its host. App discovers
+shipped tools beside the entry and drop-in tools in the user profile.</p>
 <h2 id="structure">STRUCTURE</h2>
 <h3 id="installed-layout">Installed layout</h3>
-<p><code>DistributionContract.ProductFiles</code> lists one year's payload. The year
-root contains <code>dbtools.addin</code>, <code>dbtools.dll</code>, <code>dbtools.Core.dll</code> and
-<code>dbtools.Presentation.dll</code>. Each tool assembly is under <code>Tools/</code>.
-See <a href="../../user-guide/installation.html">Installation</a> for installation paths.</p>
-<p>Core defines the generated tool manifest attribute types. App carries the
-tool assembly catalog. Each tool image carries its manifest attributes and
-binds them to Core in the owning load context.</p>
+<p>The year root contains <code>dbtools.addin</code>, <code>dbtools.dll</code>, <code>dbtools.Core.dll</code>
+and <code>dbtools.Presentation.dll</code>. A tool DLL sits at
+<code>Tools/&lt;assembly&gt;/&lt;assembly&gt;.dll</code>. The build derives shipped assembly
+names from projects with <code>DBT_IsToolAssembly</code>.</p>
+<p>Startup scans the shipped tree first and the user profile's
+<code>Tools/&lt;year&gt;/</code> second. A missing or unreadable shipped directory fails
+startup. A missing drop-in directory supplies no tools. Each scan sorts
+tool paths ordinally.
+Among DLLs built for the current year, the first one to declare a tool ID
+claims it. ID comparisons ignore case. Core reports later copies with both
+DLL paths. Sandbox scans the candidate's shipped tree.</p>
+<p>The loader reads the tool ID and build year from <code>ToolManifestAttribute</code>
+before loading the DLL. It compares the year with the build year of
+<code>dbtools.Core</code>. On a mismatch, it skips the DLL and reports both years.
+The check applies to shipped and drop-in DLLs with any reference set.</p>
+<p>The loader loads only <code>&lt;folder&gt;/&lt;folder&gt;.dll</code> from each tool folder into
+the host's load context. A <a href="../../user-guide/installation.html#adding-a-tool">drop-in tool</a>
+uses one assembly that references only dbtools, Revit and .NET assemblies.
+App registers shipped tools first. The registrar validates registered
+settings section names, pack keys, warning IDs and service descriptors.
+The DI provider checks staged descriptors with accepted keyed descriptors of
+the same service types. A key comparison failure skips the staged tool.
+Tools register individual services for collection dependencies. App rejects
+direct <code>IEnumerable&lt;T&gt;</code> and open <code>IEnumerable&lt;&gt;</code> registrations.
+App reserves the <strong>dbtools Settings</strong> panel for shipped tools.
+For services that App resolves
+individually, the registrar checks the type and key against the host,
+shipped tools and earlier drop-ins. An open generic conflicts with its
+closed forms at the same key. A conflict skips the drop-in and logs the
+registration. Drop-ins can add unkeyed <code>IAlertBodyTemplateProvider</code>,
+<code>IViewActivationTask</code> and <code>StartupContribution</code> services. App resolves alert
+template providers during registration and skips a tool if its provider fails
+to construct. <code>ViewActivationTaskRegistry</code> resolves shipped and drop-in tasks
+when the shared hook attaches. A faulty task drops its tool's task group.
+App reports the fault and keeps the tool's commands available.
+See <a href="../developing/hooks.html#the-iviewactivationtask-system">Hooks</a> for the task rules.</p>
+<p>After an alert template provider fails to construct, App rebuilds from the host
+registrations and the remaining tools. Each pass repeats their <code>Register*</code>
+calls and can construct their alert providers again. Keep registration methods
+and provider constructors free of effects outside registration.</p>
+<p>Drop-in alert providers receive body types that shipped providers leave unclaimed.
+The alert view's theme resources and shipped templates take precedence over
+drop-in dictionaries. A drop-in supplies its own templates and named resources.
+An alert logs a provider's ownership or template lookup failure with its tool
+and applies the other providers. The startup banner reports registration and
+startup failures.
+Settings packs and sections
+follow the <a href="../developing/settings-packs.html#registration">settings registration checks</a>.</p>
 <h3 id="merged-libraries">Merged libraries</h3>
 <p>Core owns CommunityToolkit.Mvvm and CSharpFunctionalExtensions. Presentation owns the HelixToolkit, SharpDX,
 Serilog and Microsoft.Extensions merge inputs. SGT owns LibTessDotNet.
@@ -140,7 +181,7 @@ See the <a href="https://learn.microsoft.com/en-us/dotnet/core/dependency-loadin
 <ol>
 <li><code>ToolAssemblyResolver.LoadAssembly</code> accepts a simple assembly name.
 It returns the root assembly when the names match. Otherwise it requires
-<code>Tools/&lt;name&gt;.dll</code> beside the root and checks the file's simple name.</li>
+<code>Tools/&lt;name&gt;/&lt;name&gt;.dll</code> beside the root and checks the file's simple name.</li>
 <li>Within the root load context, reuse requires an identical full identity
 and file path. A conflict fails with the expected and actual identity or
 location. The resolver searches only the declared file.</li>
@@ -179,7 +220,12 @@ generations. See <a href="test-pipeline.html">Test Pipeline</a> and
 <a href="sandbox-validator.html">Sandbox Validator</a>.</p>
 <h2 id="tests">TESTS</h2>
 <p><code>ToolAssemblyResolverTests</code> covers the declared path, identity and context
-requirements. <code>AddinIdleTests</code> checks the idle condition. <code>MergeReferenceGuardTests</code>
+requirements. <code>ToolDiscoveryTests</code> registers a drop-in command and checks
+that a matching shipped DLL claims its ID. <code>ToolModuleCatalogTests</code> checks
+that a DLL for a different year stays unloaded and leaves its ID available.
+<code>AppToolModuleRegistrarTests</code> covers registration conflicts, descriptor validation,
+provider rebuilds, view task validation and alert resource lookup.
+<code>AddinIdleTests</code> checks the idle condition. <code>MergeReferenceGuardTests</code>
 checks reference rejection.</p>
 <p><code>DevModeLifetimeAnalyzerTests</code> checks Revit events, dispatcher calls and the
 window-show ban. <code>DevModeResolverSafetyTests</code> exercises the Sandbox candidate

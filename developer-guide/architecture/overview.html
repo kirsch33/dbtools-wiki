@@ -100,9 +100,8 @@ placement docs/CANON.md          (where each kind of code belongs)
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
 <p>Revit loads <code>dbtools.dll</code> through <code>dbtools.addin</code>. Its App code builds the
-services and the ribbon, and loads the tools from <code>Tools/</code>.
-Tools from the <code>Experimental</code> folder appear on the <strong>dbtools Testing</strong>
-panel.</p>
+services and the ribbon. It discovers shipped and drop-in tools at
+startup. The manifest names each tool's panel.</p>
 <p>The daemon (dbtools-daemon) starts Revit for hosted tests. In Dev Mode, it
 reloads each new build into a running Revit.</p>
 <h2 id="structure">STRUCTURE</h2>
@@ -111,7 +110,7 @@ reloads each new build into a running Revit.</p>
     App --&gt; Core[dbtools.Core.dll]
     App --&gt; Presentation[dbtools.Presentation.dll]
     Core --&gt; Presentation
-    App --&gt;|Tools/ path| Tools[Tools/dbtools.Tool.dll]
+    App --&gt;|Discovers| Tools[Tools/Example.Tool/Example.Tool.dll]
     Tools --&gt; Core
     Tools --&gt; Presentation
 </code></pre>
@@ -127,7 +126,7 @@ reloads each new build into a running Revit.</p>
 <tr>
 <td><code>src/dbtools.App</code></td>
 <td><code>dbtools.dll</code></td>
-<td>Startup, shutdown, services and ribbon. App carries the compiled tool assembly catalog. <code>RibbonNativeAccess</code> reads the native ribbon objects.</td>
+<td>Startup, shutdown, services and ribbon. <code>RibbonNativeAccess</code> reads the native ribbon objects.</td>
 </tr>
 <tr>
 <td><code>src/dbtools.Core</code></td>
@@ -141,7 +140,7 @@ reloads each new build into a running Revit.</p>
 </tr>
 <tr>
 <td><code>src/Tools/&lt;Category&gt;/&lt;Tool&gt;</code></td>
-<td><code>Tools/dbtools.&lt;Tool&gt;.dll</code></td>
+<td><code>Tools/dbtools.&lt;Tool&gt;/dbtools.&lt;Tool&gt;.dll</code></td>
 <td>One assembly for each tool, with its compiled manifest attributes.</td>
 </tr>
 <tr>
@@ -180,9 +179,9 @@ checks its output against <code>DistributionContract.ProductFiles</code>.</li>
 <li><strong>Tool assemblies.</strong> Tool projects set <code>DBT_IsToolAssembly=true</code>. The
 build stages them in <code>Tools/</code> with a content-derived version, which
 <code>ContentVersionTests</code> checks.</li>
-<li><strong>One tool folder.</strong> <code>ToolAssemblyResolver.LoadAssembly</code> loads only
-<code>&lt;folder of dbtools.dll&gt;/Tools/&lt;name&gt;.dll</code>, into the load context of
-<code>dbtools.dll</code>. <code>ToolAssemblyResolverTests</code> checks this.</li>
+<li><strong>One tool folder.</strong> Discovery loads a single DLL per tool from the
+<a href="assembly-loading.html#installed-layout">shipped or year-specific drop-in tree</a>
+into the load context of <code>dbtools.dll</code>.</li>
 <li><strong>No load context of its own.</strong> dbtools creates no
 <code>AssemblyLoadContext</code>. Installed, it runs in the default context of
 Revit. The daemon uses <code>ProductLoadContext</code> for hosted tests and
@@ -238,10 +237,9 @@ failure logs the tool and the stage and skips the contribution's remaining
 phases. The deferred startup banner lists the affected tools.</p>
 <h3 id="tool-registration">Tool registration</h3>
 <ol>
-<li><code>ToolModuleCatalog.Discover</code> opens the assemblies declared in App's
-catalog through <code>ToolAssemblyResolver</code>. It reads each tool's manifest
-attributes and creates the <code>ToolModule</code> through its public parameterless
-constructor when the manifest declares <code>moduleType</code>.
+<li><code>ToolModuleCatalog.Discover</code> opens the tool DLLs through
+<code>ToolAssemblyResolver</code>. It creates each declared <code>ToolModule</code>
+through its public parameterless constructor.
 It sorts the modules by <code>order</code>, then by type name.</li>
 <li><code>AppToolModuleRegistrar</code> stages the settings, services, packs, hooks and
 ribbon tools of each module. It checks pack keys and warning IDs before

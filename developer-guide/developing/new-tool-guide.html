@@ -102,67 +102,58 @@ src/Tools/&lt;Category&gt;/&lt;Tool&gt;/App/Composition/
 for the assembly boundaries.</p>
 <h2 id="steps">STEPS</h2>
 <ol>
-<li>Create the project below <code>src/Tools/&lt;Category&gt;/&lt;Tool&gt;/</code> with namespace
-<code>dbtools.&lt;Tool&gt;</code>. Set <code>DBT_IsToolAssembly</code> and use
-<code>DBT_RevitTargetFramework</code> and <code>DBT_DesktopRevitHostIdentity</code>. Keep
-tool capabilities in <code>Features/</code> and manifest entry points in <code>App/Composition/</code>.
-Exclude test sources from the production assembly with
-<code>&lt;Compile Remove=&quot;Tests\**\*.cs&quot; /&gt;</code>.</li>
-<li>Reference Core and use the repository's Revit reference packages.
-Use public Core and Presentation APIs from the tool assembly.
-For a tool with raw views, enable WPF, reference Presentation and set
-<code>&lt;EnableDefaultPageItems&gt;false&lt;/EnableDefaultPageItems&gt;</code>. Embed the
-views with explicit logical names. See <a href="../architecture/theme-system.html">Theme System</a>.
-Embed one <code>&lt;iconBaseKey&gt;_icon.png</code> per icon key with an <code>.Icons.</code>
-segment in its resource name. <code>RibbonIconLoader</code> scales it to 16 and 32 pixels.</li>
-<li>Add <code>manifest.yml</code> with the simple assembly name and the relevant module
-and command types. Follow the <a href="../reference/manifest-yml.html">manifest reference</a>
-for required fields, run profiles and groups. Match each <code>iconBaseKey</code>
-to an embedded icon.
-The tool build compiles its manifest. Add the tool assembly to
-<code>DistributionContract.ProductFiles</code>.
-Add one <code>build/Distribution/tool-contracts.json</code> entry per <code>commandType</code>.
-Key it by the command class name without the <code>Command</code> suffix and use
-the exact fully qualified type as <code>command_type</code>. Set <code>interaction</code> to
-<code>window</code>, <code>pick</code>, <code>logic</code> or <code>selection</code>. Supply <code>title</code> as the expected
-window title or <code>null</code> when the route has no title. List the
-repository-relative paths that define the expected text in <code>source_files</code>.
-Add a <code>RunWindowAsync</code> case in <code>DevModeScenarioTests.Windows.cs</code> for a
-window route. Update the expected totals in
-<code>Verified_proxies_match_the_tool_contract</code> when the route counts change.</li>
-<li>Implement each ribbon command as a <code>ToolCommand</code> with
-<code>[Transaction(TransactionMode.Manual)]</code>. Select its run profile in the
-manifest and resolve services from the command context. Put document
-access inside the gate and model writes in a transaction. See
-<code>ICommandContext</code> for error and warning banners.</li>
-<li>Add a <code>ToolModule</code> when the tool contributes settings, services, packs or
-hooks. Use <a href="settings-packs.html">Settings Packs</a> and <a href="hooks.html">Hooks</a>
-for those registrations.</li>
-<li>For a window, open a registered <a href="modularity.html#tool-window-sessions">tool-window session</a>.
-Register its preview under <a href="sandbox-integration.html#register-a-window">Sandbox Integration</a>.</li>
-<li>Place tests in the tool's <code>Tests/</code> directory. Use
-<code>dbtools.&lt;Tool&gt;.Pure.Tests.csproj</code> for Windows Pure and
-<code>dbtools.&lt;Tool&gt;.Local.Tests.csproj</code> for Revit-hosted tests. Add the matching
-<code>&lt;Tool&gt;.Pure.Entry.csproj</code> or <code>&lt;Tool&gt;.Hosted.Entry.csproj</code> under
-<code>testing/Daemon/Pure/</code> or <code>testing/Daemon/Hosted/</code>. Import <code>../Entry.targets</code>
-in each Entry.</li>
+<li>Create <code>src/Tools/&lt;Category&gt;/&lt;Tool&gt;/dbtools.&lt;Tool&gt;.csproj</code>. Set
+<code>DBT_IsToolAssembly</code> to <code>true</code>. Set <code>TargetFramework</code> to
+<code>$(DBT_RevitTargetFramework)</code> and <code>DBT_RevitHostIdentity</code> to
+<code>$(DBT_DesktopRevitHostIdentity)</code>.
+Reference Core and use the repository's Revit reference packages. Use
+public Core and Presentation APIs only. Keep tool capabilities in
+<code>Features/</code> and manifest entry points in <code>App/Composition/</code>. For a tool
+with raw views, enable WPF, reference Presentation and set
+<code>&lt;EnableDefaultPageItems&gt;false&lt;/EnableDefaultPageItems&gt;</code>. Embed the views
+with explicit logical names. See <a href="../architecture/theme-system.html">Theme System</a>.</li>
+<li>Add <a href="../reference/manifest-yml.html">manifest.yml</a> beside the project.
+Name the assembly, panel and commands. Embed one
+<code>&lt;iconBaseKey&gt;_icon.png</code> per icon key with an <code>.Icons.</code> segment in
+its logical resource name.</li>
+<li>Add the command code in the tool folder. Use <code>ToolCommand</code> and
+<code>[Transaction(TransactionMode.Manual)]</code>. Set <code>runProfile</code> to
+<code>InlineUi</code> for work in the active Revit callback and <code>QueuedModeless</code>
+for work from a modeless window. Resolve services from <code>ICommandContext</code>.</li>
+<li>Access the document inside the run scope's <code>IRevitCallGate</code>. Use
+<code>ITransactionRunner</code> for model writes. See
+<a href="../architecture/revit-execution-and-progress-overlay.html">Revit Execution and Progress Overlay</a>
+for the gate and transaction rules.</li>
+<li>Add a <code>ToolModule</code> when
+the tool contributes <a href="settings-packs.html">settings packs</a> or
+<a href="hooks.html">hooks</a>. For a window, open a registered
+<a href="modularity.html#tool-window-sessions">tool-window session</a> and
+<a href="sandbox-integration.html#register-a-window">register its preview</a>.</li>
+<li>Place tests under the tool's <code>Tests/</code> directory. Exclude its sources
+from the product assembly with <code>&lt;Compile Remove=&quot;Tests\**\*.cs&quot; /&gt;</code>.
+Use <code>dbtools.&lt;Tool&gt;.Pure.Tests.csproj</code> for Windows Pure tests and
+<code>dbtools.&lt;Tool&gt;.Local.Tests.csproj</code> for behavior that requires the Revit API.</li>
+<li>Add the matching <code>&lt;Tool&gt;.Pure.Entry.csproj</code> under <code>testing/Daemon/Pure/</code>
+or <code>&lt;Tool&gt;.Hosted.Entry.csproj</code> under <code>testing/Daemon/Hosted/</code>. Import
+<code>../Entry.targets</code> in each Entry project. For fixtures that require separate
+Revit turns, use the
+<a href="testing-tools.html#daemon-adapter-entry-projects">HostedTurns entry</a>.</li>
 </ol>
+<p>The build stages every tool project selected by <code>DBT_IsToolAssembly</code>.
+Add a <code>dev-mode.json</code> entry for each shipped ribbon command. See
+<a href="../architecture/build-pipeline.html#tool-contract">Dev Mode tool interactions</a>.</p>
+<h2 id="drop-in-builds">DROP-IN BUILDS</h2>
+<p>In a project outside the repository, reference the same <code>dbtools.Analyzers</code>
+assembly as a Roslyn analyzer. Include <code>manifest.yml</code> in <code>AdditionalFiles</code>
+and <code>RevitYear</code> in <code>CompilerVisibleProperty</code>. Set <code>RevitYear</code> to the year of
+the dbtools and Revit references used for the build. The generator records
+that year in the DLL's <code>ToolManifestAttribute</code>. Install the DLL in the
+profile for that year. See <a href="../../user-guide/installation.html#adding-a-tool">Adding a tool</a>.</p>
 <h2 id="check">CHECK</h2>
 <pre><code class="lang-bash">dotnet build build/Build.proj -p:RevitYear=2026
-dotnet test testing/dbtools.Build.Tests/dbtools.Build.Tests.csproj --filter &quot;FullyQualifiedName~ToolContractsTests&quot;
-dotnet build build/Build.proj -t:BuildDevModeScenario -p:RevitYear=2026
 </code></pre>
-<p>The single-year <code>BuildAll</code> stages the year and runs
-<code>PortableToolManifestValidator</code> on the tool assemblies. It checks source
-coverage, the staged type and XAML resources, and <code>TransactionMode.Manual</code>
-on each command. The build also checks the <a href="../architecture/reloadable-addin-contract.html">reloadable add-in contract</a>.
-<code>ToolContractsTests</code> checks command coverage and contract keys.</p>
-<p>For a window route, check that its contract key matches a <code>RunWindowAsync</code>
-case. <code>BuildDevModeScenario</code> packages the scenario for the selected year.
-The hosted
-<a href="../architecture/build-pipeline.html#dev-mode-scenario">Dev Mode scenario</a>
-exercises the <code>Route_&lt;name&gt;</code> case.</p>
-<p>Compile and run the affected fixtures using <a href="testing-tools.html">Testing Tools</a>.</p>
+<p>The build checks the staged DLL's manifest and its resources.
+Compile and run the affected fixtures using <a href="testing-tools.html">Testing Tools</a>.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="modularity.html">Modularity</a>, <a href="../documentation.html">Documentation</a>,
 <a href="../architecture/build-pipeline.html#dev-mode-scenario">Dev Mode scenario</a></p>

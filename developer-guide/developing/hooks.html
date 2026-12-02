@@ -104,8 +104,19 @@ through their modules.</p>
 <h2 id="structure">STRUCTURE</h2>
 <h3 id="the-iviewactivationtask-system">The IViewActivationTask system</h3>
 <p>Register an <code>IViewActivationTask</code> in the module's service collection.
-<code>ViewActivationTaskRegistry</code> checks task IDs and warning references.
+<code>ViewActivationTaskRegistry</code> resolves and checks each tool's task group
+when the shared hook attaches. A task requires a nonblank, unique ID.
+Shipped tasks take precedence over drop-in tasks with the same ID in any
+registration order.
+Among drop-ins, the earlier accepted group takes precedence.
+Each failure warning belongs to a settings pack registered by that tool.</p>
+<p>A factory failure, null task or invalid task or warning ID drops the whole group.
+App reports the startup failure and keeps the tool's commands available.
+Host tasks share one group and can use any registered warning ID.
+The registry logs and drops the host task group on the same failures.
 <code>ViewActivationTaskRunner</code> evaluates admission and executes admitted work.</p>
+<p>Wrap a task in <code>PanelScopedViewActivationTask</code> to honor the tool's
+manifest panel. The wrapper reads the saved panel value before admission.</p>
 <h3 id="contextual-ribbon-injectors">Contextual ribbon injectors</h3>
 <p><code>ContextualRibbonInjector</code> owns selection tracking, injected controls and
 the edit external event. A derived injector supplies tab matching,
@@ -135,20 +146,31 @@ hook. <code>HookLifecycleCoordinator</code> rolls back attachment on failure.</l
 <li><code>ViewActivationHook</code> runs no task when <code>ToolHeldDocuments</code> holds the
 activated document, and logs one Debug line for the activation.</li>
 <li><code>ViewActivationHook</code> records an admission failure for the document
-session and activates <code>WarningIdsToSetOnFailure</code>. It runs admitted work
+session and activates the current <code>WarningIdsToSetOnFailure</code>. It runs admitted work
 in the safe-execution boundary. An execution failure sets the
 document-session failure gate without activating those warning IDs.</li>
 <li>Clearing a warning that a task declares releases the task's failure
 gate. An active warning still blocks admission.</li>
+<li>The registry reads and checks each task's current warning IDs when it
+handles an admission failure or a warning clear. A failing getter,
+null collection or invalid warning ID skips that task for the operation.
+The registry logs the failure and continues processing other tasks.</li>
 </ol>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
 <p>When a task is skipped, check its registration, saved preference, warnings,
-admission result and the Debug line for a held document. The runtime error banner starts with
-<code>Auto-update failed; disabled for this document session.</code></p>
+admission result and the Debug line for a held document. The log names the
+tool when its task group fails or its warning IDs cannot be read.
+The runtime error banner starts with
+<code>Auto-update failed; disabled for this document session.</code>
+The hook reads the task's display name once for admission, execution and
+diagnostics. It uses the task ID or type name if the display name is unavailable.
+A failing name getter also produces a warning in the log.</p>
 <h2 id="tests">TESTS</h2>
 <p><code>ViewActivationAdmissionSettingsTests</code> covers admission settings.
-<code>ViewActivationHookTests</code> covers per-document failure state and the skip
-for a held document.
+<code>ViewActivationTaskRegistryTests</code> covers shipped task precedence, invalid
+host groups and warning clears.
+<code>ViewActivationHookTests</code> covers display name failures, per-document failure
+state and the skip for a held document.
 <code>NativeHookHostLifecycleTests</code> checks attachment and teardown inside Revit.
 <code>ContextualRibbonInjectorTests</code> covers the native ribbon integration.</p>
 <h2 id="see-also">SEE ALSO</h2>

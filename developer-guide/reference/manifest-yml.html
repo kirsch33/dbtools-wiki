@@ -95,35 +95,33 @@
 <pre><code class="lang-text">src/Tools/&lt;Category&gt;/&lt;Tool&gt;/manifest.yml
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>Each tool assembly has one manifest. The compiler runs <code>ToolManifestGenerator</code>
-and writes it as assembly attributes. App compiles a catalog of the declared tool
-assemblies. Core loads those assemblies and reads their attributes to
-register modules, ribbon commands and settings. Sandbox reads the same
-attributes for its window catalog.</p>
-<p>At Revit startup, <code>AppToolModuleRegistrar</code> skips a tool whose manifest,
-assembly or module fails to load or register. A failed startup contribution
-skips its remaining phases. Each failure logs an Error with the tool ID or
-manifest path, the stage and the cause. A deferred startup banner names the
-affected tools and gives the log folder. <code>SandboxCatalog.Discover</code> requires
-discovery to succeed for every tool.</p>
+<p>Each tool DLL carries one manifest. <code>ToolManifestGenerator</code> writes it as
+assembly attributes and records the <code>RevitYear</code> MSBuild property in
+<code>ToolManifestAttribute</code>. Startup reads the ID and year from PE metadata
+before loading the DLL. App registers modules, ribbon commands and
+settings from the manifest. See the
+<a href="../architecture/assembly-loading.html">Assembly Loading Contract</a>.</p>
+<p>A tool that fails discovery or registration is skipped. The log names
+the tool or DLL path, stage and cause. The deferred startup banner names
+the log folder. Sandbox validates every shipped DLL in its candidate.</p>
 <p>Use one YAML mapping with indented mappings and sequences. Indent sequence
 entries below their key. Use <code>[]</code> and <code>{}</code> for empty collections.
 Strings may be plain, single-quoted or double-quoted. Double quotes support
 <code>\n</code>, <code>\r</code>, <code>\t</code>, <code>\&quot;</code>, <code>\\</code> and <code>\/</code>.
 The generator reports invalid fields with their file, line and key.
 The tool compilation reads its own manifest. It checks declared types and
-XAML resource names against its assembly and references. The App compilation
-checks assembly names, manifest IDs, module type names and warning targets
-across the tools.
+XAML resource names against its assembly and references.
 Use the exact enum member names listed in <a href="#options">OPTIONS</a>.
 IDE design-time compilations defer type resolution to the regular build
 because they exclude some Revit code.</p>
 <p>Staged-product validation reads the metadata and resources from the assembly
-images. It matches each <code>src/**/manifest.yml</code> by path and content hash,
-checks that the App catalog matches the staged tools, and requires at least
-one module, one ribbon command, one Sandbox XAML resource and one design-time
-view model across the set. It checks the shipped command interfaces,
-transaction attributes, icon resources and XAML roots.</p>
+images. The manifest year must match the staged Revit year. A mismatch reports
+the DLL path and both years. The validator matches each manifest under
+<code>src/Tools/</code> by path and content hash. It checks unique tool IDs, module types
+and command names across the shipped set. Each warning target must name a
+shipped command.
+The validator also checks command interfaces, transaction attributes,
+icon resources and Sandbox XAML roots.</p>
 <h2 id="options">OPTIONS</h2>
 <h3 id="manifest">Manifest</h3>
 <table>
@@ -144,7 +142,7 @@ transaction attributes, icon resources and XAML roots.</p>
 </tr>
 <tr>
 <td><code>order</code></td>
-<td>Required integer module order.</td>
+<td>Required integer module registration order within the shipped or drop-in set.</td>
 </tr>
 <tr>
 <td><code>moduleType</code></td>
@@ -152,7 +150,7 @@ transaction attributes, icon resources and XAML roots.</p>
 </tr>
 <tr>
 <td><code>panel</code></td>
-<td>Required for ribbon commands and settings-pack registration. Use <code>Settings</code>, <code>Common</code>, <code>Structural</code>, <code>Testing</code> or <code>Services</code>.</td>
+<td>Required for ribbon commands and settings packs. Use the exact, nonblank panel title.</td>
 </tr>
 <tr>
 <td><code>tool</code></td>
@@ -167,6 +165,11 @@ transaction attributes, icon resources and XAML roots.</p>
 <p>A moduleless manifest requires a <code>panel</code> and at least one ribbon command.
 A manifest with <code>moduleType</code> must declare a ribbon command, settings or a
 pack, or the module must register a hook.</p>
+<p><code>ToolRegistry.PanelNames</code> lists product and shipped panels in ordinal name
+order, with <strong>dbtools Services</strong> after the other shipped panels. It then
+lists panels used only by drop-ins in case-insensitive name order and
+places <strong>dbtools Settings</strong> last. The ribbon and Settings use this order.
+App reserves <strong>dbtools Settings</strong> for shipped tools.</p>
 <h3 id="ribbon-commands">Ribbon commands</h3>
 <p>Each <code>tool.ribbonTools</code> entry supplies the following fields.</p>
 <table>

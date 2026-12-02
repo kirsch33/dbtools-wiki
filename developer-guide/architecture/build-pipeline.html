@@ -121,7 +121,7 @@ compilation. The product tree excludes their runtime assets.</p>
 </tr>
 <tr>
 <td><code>build/MSBuild/ProductOutput.proj</code></td>
-<td>Stages <code>dbtools.dll</code> (App), <code>dbtools.Core.dll</code>, <code>dbtools.Presentation.dll</code> and <code>dbtools.addin</code> at the year root. It stages the tool assemblies under <code>Tools/</code>.</td>
+<td>Stages <code>dbtools.dll</code> (App), <code>dbtools.Core.dll</code>, <code>dbtools.Presentation.dll</code> and <code>dbtools.addin</code> at the year root. It stages each tool under <code>Tools/&lt;assembly&gt;/&lt;assembly&gt;.dll</code>.</td>
 </tr>
 <tr>
 <td><code>build/Merging/AssemblyMerges.props</code></td>
@@ -141,9 +141,10 @@ Git checkout at the same commit before and after validation.</li>
 if advisory data is unavailable during production restore. MSBuild promotes
 those warnings so product and test restores with the same resolved inputs
 reuse the same NuGet assets.</li>
-<li><code>DistributionContract.ProductFiles</code> defines the exact file set for each
-year. When adding a tool, include its <code>Tools/&lt;name&gt;.dll</code> path in this list.
-<code>StageProductOutputTask</code> rejects a mismatch.</li>
+<li><code>DBT_CollectToolAssemblyOwners</code> selects projects with
+<code>DBT_IsToolAssembly</code>. <code>StageProductOutputTask</code> requires those DLLs and
+the host files in each year's stage. The Sandbox archive records the
+selected assembly names for Windows acceptance.</li>
 <li><code>Directory.Packages.props</code> pins DevMode.Testing.
 <code>testing/Daemon/Directory.Build.props</code> pins the Revit test adapter.
 <code>ValidateDaemonPackagePin</code> checks the vendored and restored archives
@@ -176,8 +177,9 @@ Settings reads <code>ApplicationPackage/@AppVersion</code> from the installed bu
 <li>The two-year build captures HEAD when the checkout is clean.</li>
 <li><code>RestoreProduct</code> restores the production graph for each year.</li>
 <li><code>ProductOutput.proj</code> compiles each year and checks the product file set.
-Roslyn compiles each <code>manifest.yml</code> into tool assembly attributes and
-writes the assembly catalog to App. The build copies changed files to the stage.</li>
+Roslyn compiles each <code>manifest.yml</code> and the <code>RevitYear</code> property into
+the owning DLL's manifest attributes. The build copies changed files
+to the stage.</li>
 <li><code>ValidateStagedProduct</code> checks versioned resource URIs, content versions, assembly metadata and
 <a href="../reference/manifest-yml.html">tool manifests</a> in each staged year. It
 checks manifest coverage against the checkout and validates the resources
@@ -390,11 +392,18 @@ A failed workspace selection records the window and control state in a text
 attachment and closes GM through its normal drain. Successful runs in
 generations 1 and 3 leave GM open for retirement.</p>
 <h3 id="tool-contract">Tool contract</h3>
-<p><code>build/Distribution/tool-contracts.json</code> lists the ribbon command types
-and the UI text the Dev Mode scenario checks. The <code>Sgt</code> and <code>ErftNew</code>
-entries identify command proxies. <code>DevModeScenarioTests.Routes</code> excludes
-their interactive picks, which wait for Revit user input.
-The scenario assembly embeds the contract.</p>
+<p><code>WriteDevModeToolRoutesTask</code> reads the staged manifests and embeds their
+ribbon commands in the scenario assembly. The proxy check compares the
+complete set of verified command types with that inventory.</p>
+<p>Put a <code>dev-mode.json</code> beside the manifest of each shipped tool with
+ribbon commands. Key each interaction by the command class name without
+<code>Command</code>. A missing entry fails the scenario build with the tool and command names.
+Use <code>window</code>, <code>pick</code>, <code>logic</code> or <code>selection</code> for <code>interaction</code>. For
+<code>window</code>, set <code>window</code> to the manifest window ID. The display name supplies
+the expected caption.
+Use <code>title</code> when the runtime caption differs. <code>source_files</code> lists
+repository-relative paths that define the expected text.</p>
+<p>Commands that require a Revit pick participate in the proxy check.</p>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
 <p><code>BuildAll</code> and <code>CheckReloadContract</code> report the reload contract summary
 for each selected year.</p>
