@@ -170,8 +170,11 @@ String parameters. It converts Force values to kips and compares spec
 names independent of version. <code>LoadParser</code> reads load text as a nonnegative
 number with an optional unit. The <a href="../../../user-guide/tools/joist-girder-weight.html#loads">user guide</a>
 lists the units. Blank Force and text inputs are unpopulated.
-Only populated inputs count toward ambiguity. A populated total takes
-precedence over the dead and live sum. Otherwise, both groups need an
+Within each group, the largest and smallest populated loads must differ
+by at most 0.000001 kip. The evaluator takes the first populated input
+when the values agree and reports each populated name and value in
+kips when they conflict. A populated total takes precedence over the
+dead and live sum. Otherwise, both groups need an
 input and at least one group needs a value. A group with only blank inputs
 contributes zero. An instance input takes precedence over a same-named
 type input, including when the instance input is blank.
@@ -198,18 +201,19 @@ and disabled tool.</li>
 <ol>
 <li><code>WeightUpdateWorkflow.Execute</code> compiles the settings patterns before it
 requests the document and calls <code>JoistGirderWeightUpdater.UpdateAll</code>.</li>
-<li><code>UpdateAll</code> collects the <code>OST_StructuralFraming</code> instances whose family
-name matches. It uses the type name only when the family name is empty.</li>
+<li><code>UpdateAll</code> scans the document's <code>OST_StructuralFraming</code> instances with
+<code>JoistGirderClassifier.IsConfiguredJoistGirder</code>. It uses the type name
+only when the family name is empty.</li>
 <li><code>TryBuildUpdate</code> checks <code>Wt</code>, number of joists, load, length and depth,
 in that order. The first failure is the skip reason. <code>FormatElementIssue</code>
 includes the girder's family, type and ID in each issue.</li>
 <li>One transaction writes the changed <code>Wt</code> values. <code>Updated</code> counts the
 candidates that share each successful changed write. A rejected write
 fails the transaction.</li>
-<li>The workflow sends the summary to <code>IBannerNotifier</code>. Auto-update runs
-<code>UpdateAll</code> through <code>InlineRevitCallGate</code> and records the stamp and issues.
-<code>AutoUpdateTask.ShouldRunInternalAsync</code> checks no view type, so any
-activated view runs it.</li>
+<li>The workflow sends the summary to <code>IBannerNotifier</code>. Auto-update uses
+the same classifier and updater with an inline run scope. Any view type
+can trigger admission. The task checks the stamp and saved patterns
+before scanning the document and records the stamp and issues afterward.</li>
 <li><code>AutoUpdateTask.BuildSkipWarning</code> compares the issues with
 <code>IssueKeys</code> recorded for the <code>Document</code> object by
 <code>JoistGirderWeightUpdateSummary.NewIssues</code>. A <code>JoistGirderSkip</code> key is

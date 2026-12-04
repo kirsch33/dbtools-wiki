@@ -119,11 +119,14 @@ structural category and ERFT schema before reading entities. A valid entity must
 <p><code>ErftWindowInteractionBehavior</code> handles Escape and clicks outside grid rows.
 The view scope detaches its input handlers on close. Retirement also releases
 the modal interaction subscriptions and the 3D preview presenter.
-Model readers live in <code>Features/Operations/</code>. <code>PreviewSceneBuilder</code> prepares
-the preview scene: it caps each member type once through the Core profile cap
-and lists a type it cannot cap in <code>PreviewScene.CapFailures</code>, which the window
-names in its partial-preview note. <code>PreviewProjector</code> converts the scene for
-the shared presenter.</p>
+Model readers live in <code>Features/Operations/</code>. <code>PreviewSceneBuilder</code> caps each
+member type once through the Core profile cap. It draws a box along the
+adjusted axis when the profile is missing or cannot be capped. The preview
+notice names the types whose outlines are unavailable.
+<code>PreviewSectionReader</code> measures the original member solids in family coordinates
+and reads the section directions from the instance transform.
+<code>PreviewSceneBuilder</code> rotates both section directions onto the adjusted axis.
+<code>PreviewProjector</code> converts the scene for the shared presenter.</p>
 <h2 id="contracts">CONTRACTS</h2>
 <ul>
 <li><code>AddErft</code> scopes <code>AdjustmentPlanStore</code> per run (<code>ServiceCollectionExtensionsTests</code>).</li>
@@ -131,8 +134,8 @@ the shared presenter.</p>
 one connects to a model column. It collects columns with bounding boxes
 near the beam ends in plan. <code>SourceSelectionValidator</code> checks the exact
 connection in three dimensions on copies of the beams.
-<code>PlanPreparationBuilder.CompletePreparation</code> builds the graph from selected
-members.</li>
+<code>PlanPreparationBuilder.CompletePreparation</code> detects the joints for a new plan
+and restores the saved joints for Edit.</li>
 <li><code>ColumnReader</code> and <code>BeamReader</code> require writable offsets with storage type
 <code>Double</code> for selected and restored members. <code>PlanPreparationBuilder</code> returns
 the member and the reason as a selection diagnostic if an offset is invalid.
@@ -232,12 +235,17 @@ as a <code>RepickPick</code> function, so the hosted journey supplies the picked
 target.
 <code>ErftWindowInteractionBehavior</code> forwards the selected items of both grids to
 <code>IErftWindowInteractionSurface.SetSelectedRows</code>.</p>
-<p><code>MemberProfileExtractor</code> passes <code>ERFT Extract Member Profile</code>,
-<code>ERFT Extract Member Profile Bake</code> and <code>ERFT Extract Member Profile Cleanup</code>
-to separate transactions per member type inside the session group.
-<code>TransactionFailurePreprocessor.EnsureCommitted</code> includes Revit's blocking
-failure descriptions if a probe commit fails. <code>PlanPreparationBuilderTests</code>
-checks the refusal and temporary instance cleanup.</p>
+<p><code>MemberProfileExtractor</code> uses the longest selected span for each framing
+type and the tallest selected height for each column type. It creates,
+regenerates and deletes the probe in separate transactions inside the session
+group. A placement exception leaves the profile unavailable and logs the type
+and exception at Error. The log also includes a disposal failure after a
+settled placement refusal. A probe commit that rolls back logs a Warning
+when Revit records a blocking description, including any error reading the
+failing element IDs. A rollback with no failure-data read error also logs a
+Warning. Preparation continues with the other types after these refusals.
+A failure to clean up the temporary instance fails the run.
+<code>PlanPreparationBuilderTests</code> checks both outcomes.</p>
 <p><code>AdjustmentWriter.ApplyAsync</code> passes <code>ERFT Apply Adjustments</code> to the
 transaction runner. <code>ApplyColumnAdjustment</code> writes <code>FAMILY_TOP_LEVEL_OFFSET_PARAM</code>
 (<code>FramingAdjustmentEndToEndTests</code>). <code>ApplyBeamAdjustment</code> writes
@@ -255,6 +263,16 @@ in <code>ErftWindowViewModel._customToleranceText</code> and
 <p><code>SystemPlanRepository.Save</code> sets <code>SystemIdString</code> and <code>DataJson</code> on the
 <code>DataStorage</code> entity. <code>Save</code> and <code>Load</code> reject duplicate system records
 with <code>SystemRepository/DuplicateSystemRecords</code>.</p>
+<p><code>StoredPlan.JointDecisions</code> holds the direct support of each supported beam
+end, the followed ends, and the free splice groups.
+<code>StoredPlanMapper.RestoreFramingGraph</code> restores them for the members present
+in the model. <code>FramingGraphBuilder</code> checks saved supports and splices against
+the current geometry with the 1/2 in. connection tolerance. It logs the
+affected element IDs at Information and reruns joint detection for a detached
+end. A free end can join a retained splice if it matches every end in the
+group. The builder rebuilds the support-first processing order.
+<code>StoredPlanMapper.Deserialize</code> rejects a plan with missing or invalid saved
+joints.</p>
 <p><code>AdjustmentWriter.TagElement</code> sets <code>Tag</code>, <code>SystemId</code>, <code>MemberRole</code>,
 <code>OriginalOffset</code> and <code>Timestamp</code>. <code>StoredPlanMapperTests</code> checks the JSON
 shape and inclusion of every plan row.</p>
@@ -295,9 +313,12 @@ and <code>ShowApplySuccess</code>. See <code>SourceSelectionPicker.ShowConcreteF
 for the concrete-filter message. <code>SelectionDiagnostic.Describe</code> formats
 selection messages.</p>
 <p><code>FramingAdjustmentWorkflow</code> sends terminal preparation and stored-plan
-refusals to the command boundary. Each refusal produces one warning with
-the underlying reason. <code>OffsetParameter</code> includes the element display name
-in offset refusals.
+refusals to the command boundary. The command boundary logs one warning per
+refusal with the underlying reason. The workflow logs the structured
+stored-plan load details at Information. <code>OffsetParameter</code> includes the element
+display name in offset refusals.
+<code>FailureDetails</code> gives the command banner Revit's blocking failure descriptions
+when a transaction fails. The log records the transaction exception.
 <code>FramingAdjustmentFailure.Tag</code> formats codes as <code>[SpecFail/&lt;code&gt;]</code>.</p>
 <h2 id="tests">TESTS</h2>
 <pre><code class="lang-bash">dotnet test testing/Daemon/Pure/ERFT.Pure.Entry.csproj
