@@ -146,15 +146,14 @@ dotnet build build/Build.proj -t:ValidateComponentResourceUris
 dotnet build build/Build.proj -p:RevitYear=2026
 </code></pre>
 <p>The URI target checks component resource construction. The single-year
-<code>BuildAll</code> stages the product and resolves the declared manifest types. See
-<a href="../reference/build.html">Build commands</a> for the rest of the targets.</p>
+<code>BuildAll</code> stages the product, validates manifest types and checks the
+declared host files and tools. See the <a href="../architecture/reloadable-addin-contract.html#flow">reload contract</a>
+and <a href="../reference/build.html">build commands</a>.</p>
 <h2 id="daemon-adapter-entry-projects">DAEMON ADAPTER ENTRY PROJECTS</h2>
 <p>Set the default relay in the daemon settings.</p>
 <pre><code class="lang-text">dbtools-daemon-cli settings --action set --relay &lt;URL&gt;
 </code></pre>
-<p>For one runsettings file, set <code>&lt;RelayUrl&gt;</code> in <code>&lt;dbtools-daemon&gt;</code>.
-<code>DBTOOLS_DAEMON_RELAY_URL</code> overrides both sources. The adapter uses the
-daemon's stored credentials.</p>
+<p>The adapter uses the daemon's stored credentials.</p>
 <table>
 <thead>
 <tr>
@@ -169,11 +168,11 @@ daemon's stored credentials.</p>
 </tr>
 <tr>
 <td><code>testing/Daemon/Hosted/&lt;Tool&gt;.Hosted.Entry.csproj</code></td>
-<td>Hosted NUnit fixtures. Defaults to 2026 and 2027. Set <code>DBTOOLS_DAEMON_REVIT_YEARS</code> to select one year.</td>
+<td>Hosted NUnit fixtures for 2026 and 2027.</td>
 </tr>
 <tr>
 <td><code>testing/Daemon/Hosted/&lt;Tool&gt;.HostedTurns.Hosted.Entry.csproj</code></td>
-<td>Fixtures that need separate native Revit turns. App, Core, ERFT, FoundationTags, GM and SGT have an Entry.</td>
+<td>Fixtures that need separate native Revit turns. App, Core, ElevationTags, ERFT, FoundationTags, GM and SGT have an Entry.</td>
 </tr>
 <tr>
 <td><code>testing/Daemon/Pure/RecordSet.Cad.Pure.Entry.csproj</code></td>
@@ -182,15 +181,55 @@ daemon's stored credentials.</p>
 </tbody>
 </table>
 <h3 id="selection-and-results">Selection and results</h3>
-<p>Use <code>--list-tests</code> to list fixtures without submitting a job. Add a
-<code>--filter</code> for <code>FullyQualifiedName</code> or <code>TestCategory</code>. An Entry build
-writes the runsettings path and does not submit tests.</p>
+<p>An Entry build writes <code>.artifacts/daemon/&lt;Configuration&gt;/&lt;Entry&gt;/dbtools-daemon.runsettings</code>.
+Plain <code>dotnet test</code> reads that file. To use a custom file, copy it to the
+same directory, edit the copy and pass <code>--settings &lt;file&gt;</code>. Keep the
+generated input paths and the <code>&lt;Credentials source=&quot;daemon&quot; /&gt;</code> element.</p>
+<p>Set these elements in <code>&lt;dbtools-daemon&gt;</code>. To override a value for one run,
+pass <code>-- dbtools-daemon.&lt;Name&gt;=&lt;value&gt;</code> after the <code>dotnet test</code> options.
+Quote an argument that contains spaces or shell characters. Use the settings
+file to clear a value or set a value that contains a semicolon.</p>
+<table>
+<thead>
+<tr>
+<th>Element</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>RelayUrl</code></td>
+<td>Relay URL. Defaults to the current user's daemon settings.</td>
+</tr>
+<tr>
+<td><code>Years</code></td>
+<td>Comma-separated Revit years. Hosted defaults to <code>2026,2027</code>. Pure uses no Revit year.</td>
+</tr>
+<tr>
+<td><code>Label</code></td>
+<td>Run label. Defaults to <code>dbtools-daemon VSTest</code>.</td>
+</tr>
+<tr>
+<td><code>Timeout</code></td>
+<td>Execution timeout in <code>HH:MM:SS</code>. Defaults to <code>00:30:00</code> per job.</td>
+</tr>
+<tr>
+<td><code>MachineId</code></td>
+<td>Exact machine ID. Omit it for Auto routing.</td>
+</tr>
+</tbody>
+</table>
+<p>Use <code>--list-tests</code> to list fixtures without submitting a job. Use <code>--filter</code>
+with a <code>FullyQualifiedName</code> or <code>TestCategory</code> expression to select tests.
+In a settings file, put the filter in <code>&lt;TestCaseFilter&gt;</code> inside <code>&lt;RunConfiguration&gt;</code>.</p>
 <pre><code class="lang-bash">dotnet test testing/Daemon/Pure/Core.Pure.Entry.csproj --filter &quot;FullyQualifiedName~CallGateDelegateValidatorTests&quot;
-DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/Core.HostedTurns.Hosted.Entry.csproj
+dotnet test testing/Daemon/Hosted/Core.Hosted.Entry.csproj \
+  --filter &quot;FullyQualifiedName~DocumentSessionKeyTests&quot; \
+  -- dbtools-daemon.Years=2026 dbtools-daemon.RelayUrl=https://relay.example.com \
+  &quot;dbtools-daemon.Label=Core document sessions&quot; dbtools-daemon.Timeout=00:45:00
 </code></pre>
 <p>VSTest reports the outcome. Use <code>--logger trx</code> and <code>--results-directory</code>
-to keep a TRX report. Set <code>DBTOOLS_DAEMON_LABEL</code> to find the associated
-jobs by label.</p>
+to keep a TRX report. Use <code>Label</code> to find the associated jobs.</p>
 <h3 id="distribution-acceptance">Distribution acceptance</h3>
 <p>Build the validation archive.</p>
 <pre><code class="lang-bash">dotnet build build/Build.proj -t:PackageSandboxValidationInput
@@ -216,7 +255,7 @@ both Release years and their reference inventories. For the
 <code>testing/TestSupport/</code> for external doubles, isolated settings, model
 leases and dispatcher helpers.</p>
 <h3 id="model-paths">Model paths</h3>
-<p><code>TestPathResolver</code> reads <code>DBTOOLS_DAEMON_REVIT_MODELS_DIR</code>. Resolve
+<p><code>TestPathResolver</code> reads the NUnit test parameter <code>RevitModelsDirectory</code>. Resolve
 <code>&lt;year&gt;/dbtools_test_model.rvt</code> with <code>ResolveTestProjectPath</code>. When a fixture
 needs a writable copy, <code>CopyTestProject</code> copies the project and
 <code>_LinkedModels/sgt_test_linked_model.rvt</code> together. Keep the relative
@@ -257,11 +296,18 @@ update result and reads the new Revit selection.</p>
 App runtime or hooks. This links the profile setup and <code>RevitHost</code> into
 the project. The test profile seeds <code>AutoUpdateEnabled=false</code> for Elevation
 Tags, Foundation Tags and Joist Girder Weight.</p>
+<p><code>ProfileIsolationTestAssemblySetup</code> removes the run's temporary profile
+during teardown when the files are available for deletion. It removes the
+shared <code>dbtools.Tests</code> parent when empty.</p>
 <p><code>RevitHost.RunAsync</code> supplies an API scope only for the body's synchronous
 prefix. Use the call gate for Revit work after an incomplete await.
 <code>AppHostedComposition.EnsureRuntime</code> starts the owned runtime for the
 profile and <code>ShutdownRuntime</code> releases it. For a fixture-specific
 provider, <code>BuildServiceProvider</code> borrows that runtime's call-gate task.
+<code>RevitHost.WithSettings&lt;TSettings&gt;</code> finds the typed section in the active tool
+providers. Exactly one tool must register that section type. The helper uses
+the per-year <code>ISettingsProvider</code> to set the value for the fixture body and
+restore the original value during cleanup.
 App stages <code>dbtools.App.StartupProbe</code> in a tool folder for startup tests.
 See <a href="../projects/app.html#hosted-composition">Hosted composition</a> for
 logging ownership, provider configuration and startup-probe staging.</p>
@@ -367,9 +413,10 @@ the staged project and classifies real Revit categories. That fixture uses
 <h2 id="aps-design-automation-engine-tests">APS DESIGN AUTOMATION ENGINE TESTS</h2>
 <p>The engine Entry selects <code>dbtools.DesignAutomation.Engine.DA.Tests</code>
 and Revit 2027. Mark engine fixtures with <code>[RevitDA]</code>.
-Set <code>DBTOOLS_DAEMON_APS_DEPLOYMENT</code> and
-<code>DBTOOLS_DAEMON_PROJECT_ID</code> for the relay project that owns the deployment.</p>
-<pre><code class="lang-bash">dotnet test testing/Daemon/DesignAutomation/Engine.DesignAutomation.Entry.csproj
+Set <code>ApsDeployment</code> and <code>ProjectId</code> in <code>&lt;dbtools-daemon&gt;</code> for the relay
+project that owns the deployment.</p>
+<pre><code class="lang-bash">dotnet test testing/Daemon/DesignAutomation/Engine.DesignAutomation.Entry.csproj \
+  -- &quot;dbtools-daemon.ApsDeployment=&lt;deployment&gt;&quot; &quot;dbtools-daemon.ProjectId=&lt;project-guid&gt;&quot;
 </code></pre>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="../architecture/test-pipeline.html">Test Pipeline</a>,

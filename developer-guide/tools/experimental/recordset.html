@@ -97,13 +97,14 @@ assembly  dbtools.RecordSet
 entry     RecordSetToolModule
 command   RecordSetCommand                         (run profile InlineUi)
 views     App/Views/RecordSetWindow.xaml, Features/ManageItems/Views/ManageItemsWindow.xaml
-controls  src/dbtools.Presentation/Tools/RecordSet/
+views     App/Views/RecordSetStepHeader.xaml, App/Views/RecordSetStatusFooter.xaml
 policy    Policies/recordset_policy.json           (dbtools.ToolConfigs.RecordSet.recordset_policy.json)
 script    Features/Operations/Cad/CoreConsole/Scripts/rs_xrefs.lsp   (dbtools.ToolCad.RecordSet.rs_xrefs.lsp)
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
 <p><code>RecordSetCommand</code> opens the modal <strong>Record Set</strong> window from
-<code>RecordSetWindowComposer</code>. The window builds an <code>ExecutionPlan</code>, an ordered list
+<code>RecordSetWindowComposer</code> in the command run scope. The window builds an
+<code>ExecutionPlan</code>, an ordered list
 of <code>PlanItem</code> records, and shows it as a tree. Planning reads files, Revit
 <code>TransmissionData</code> and Core Console listings, and writes nothing to the
 target. <code>ExecutionPlanExecutor</code> runs the plan and is the only writer there. The
@@ -124,7 +125,11 @@ target. <code>ExecutionPlanExecutor</code> runs the plan and is the only writer 
 </tr>
 <tr>
 <td><code>App/ViewModels/</code></td>
-<td>The view model, in partial files. <code>RecordSetPreviewSyncCoordinator</code> runs the preview 350 ms after the last change.</td>
+<td>The view model projects the current workflow step. <code>RecordSetPreviewSyncCoordinator</code> runs the preview 350 ms after the last change.</td>
+</tr>
+<tr>
+<td><code>App/Views/</code></td>
+<td>The raw header and footer inherit the main view model. The window scope supplies the footer's <code>BytesToHuman</code> converter.</td>
 </tr>
 <tr>
 <td><code>Features/Domain/</code></td>
@@ -148,10 +153,12 @@ target. <code>ExecutionPlanExecutor</code> runs the plan and is the only writer 
 </tr>
 <tr>
 <td><code>Features/Metadata/</code>, <code>Features/ManageItems/</code></td>
-<td>The name catalogs. The view model applies the <code>CatalogEdit</code> lists of <code>MetadataCatalogWorkflow</code>.</td>
+<td>The name catalogs. The view model applies the <code>CatalogEdit</code> lists of <code>MetadataCatalogWorkflow</code>. The Manage Items session owns its view scope.</td>
 </tr>
 </tbody>
 </table>
+<p><code>RecordSetWindowSession</code> and <code>ManageItemsWindowSession</code> read their scope ID
+from the compiled tool manifest.</p>
 <h2 id="contracts">CONTRACTS</h2>
 <ol>
 <li><strong>Common links.</strong> <code>PlanningService.BuildContext</code> counts links by
@@ -343,7 +350,7 @@ standard error and standard output, each cut to its last 2,000 characters.</p>
 <h2 id="tests">TESTS</h2>
 <p><code>dev-mode.json</code> declares the tool's <a href="../../architecture/build-pipeline.html#tool-contract">Dev Mode interactions</a>.</p>
 <pre><code class="lang-bash">dotnet test testing/Daemon/Pure/RecordSet.Pure.Entry.csproj
-DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/RecordSet.Hosted.Entry.csproj
+dotnet test testing/Daemon/Hosted/RecordSet.Hosted.Entry.csproj -- dbtools-daemon.Years=2026
 dotnet test testing/Daemon/Pure/RecordSet.Cad.Pure.Entry.csproj --filter &quot;FullyQualifiedName~CadLiveTests&quot;
 </code></pre>
 <p>Pure tests cover planning, policy, filesystem containment, command scope
@@ -353,6 +360,8 @@ adapter fixtures. <code>ExecutionPlanExecutorTests</code> check the lock, sentin
 manifests in a temporary directory. The filesystem fault cases supply their
 errors through <code>IFileSystemOperations</code>. The cancellation case checks the
 <code>cancelled</code> status in the manifest passed to the failed write.
+<code>RecordSetBytesToHumanReadableConverterTests</code> checks byte units and invariant
+number formatting.
 <code>RevitOperationsTests</code> checks that external-reference reads with a canceled
 token stop before the Revit call.
 The shell composition, CAD selection
@@ -364,16 +373,14 @@ skips it. It runs <code>rs_xrefs.lsp</code> in a real Core Console on generated
 drawings, and it is ignored unless <code>ACCORECONSOLE</code> names an existing file.
 On a worker without the Core Console every test is ignored, so the run fails
 with &quot;no selected test ran&quot;.
-Local tests resolve the modal composer with the manifest's App command profile and check
-the Revit owner. <code>TransmissionDataAdapterTests</code> checks the read and write
+<code>TransmissionDataAdapterTests</code> checks the read and write
 contracts on copies of <code>dbtools_test_model.rvt</code> and its linked model. Revit
 opens the transmitted copy and loads the linked model from the mapped path. The
 fixture exports a DWG from a drafting view and links it into that view. It checks the
 closed host's <code>CADLink</code> entry and absolute path, then checks that Record Set
 returns the drawing's path as <code>LinkType.Dwg</code>. See
 <a href="../../developing/testing-tools.html#model-paths">Model paths</a>.</p>
-<p>Sandbox opens the preview states and the Manage Items dialog. The host
-right-click case checks single selection and logical focus in the grid.
+<p>Sandbox opens the preview states and the Manage Items dialog.
 <code>dbtools.RecordSet.link-right-click</code> checks that a click on a CAD link selects
 the matching node in the tree and the model. <code>dbtools.RecordSet.link-reselection</code>
 checks that selecting a CAD link node in the model restores the tree's selection.</p>

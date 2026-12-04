@@ -98,10 +98,10 @@ entry     ElevationTagsToolModule
 commands  ElevationTagsCommand, ElevationTagsSymbolTextCommand
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p><code>ElevationTagsCommand</code> calls <code>AlignElevationTagsWorkflow.Execute</code>.
-Manual alignment and <code>AlignOnViewActivatedTask</code> share
-<code>ElevationTagAlignmentService</code>. <code>ElevationTagsSymbolTextCommand</code> calls
-<code>SymbolTextWorkflow</code>. See <a href="../../../user-guide/tools/elevation-tags.html">Elevation Tags</a>.</p>
+<p>Each command resolves its workflow from the tool's inline run scope.
+<code>ElevationTagAlignmentService</code> uses that run's transaction runner for manual
+alignment. <code>AlignOnViewActivatedTask</code> opens its own inline run for automatic
+alignment. See <a href="../../../user-guide/tools/elevation-tags.html">Elevation Tags</a>.</p>
 <h2 id="structure">STRUCTURE</h2>
 <table>
 <thead>
@@ -113,7 +113,7 @@ Manual alignment and <code>AlignOnViewActivatedTask</code> share
 <tbody>
 <tr>
 <td><code>App/Composition/</code></td>
-<td><code>ElevationTagsToolModule</code> registers the settings pack.</td>
+<td><code>ElevationTagsToolModule</code> registers the settings pack and the contextual ribbon hook.</td>
 </tr>
 <tr>
 <td><code>Domain/</code></td>
@@ -129,7 +129,7 @@ Manual alignment and <code>AlignOnViewActivatedTask</code> share
 </tr>
 <tr>
 <td><code>Settings/</code></td>
-<td><code>SettingsPackContext</code> provides patterns, offsets, and preview state to <code>ElevationTagsSettingsPackView.xaml</code>.</td>
+<td><code>SettingsPackContext</code> provides patterns, offsets, and preview state. <code>Settings/Views/</code> owns the raw view and <code>PreviewViewportBehavior</code>.</td>
 </tr>
 </tbody>
 </table>
@@ -152,8 +152,12 @@ Core's <code>RegexPatternListContextTests</code> checks the configured row limit
 same side of the leader.</li>
 <li><code>ElevationTagsSettingsPackView.xaml</code> binds the single caption below the
 preview to <code>PreviewContext.PreviewTextLocationName</code>. It shows the caption
-while a type matches the patterns. <code>RevitPreviewBrushes</code> supplies paper
-and ink for both themes.</li>
+while a type matches the patterns. The preview draws in the theme <code>Text</code>
+brush on the pack's fill, so it follows the light and dark themes.</li>
+<li><code>SettingsCatalog.OpenPack</code> opens <code>common.elevation_tags</code>.
+<code>SettingsPackContext</code> loads the embedded view from <code>dbtools.ElevationTags</code>.
+<code>PreviewViewportBehavior</code> reports available size and DPI while the view is
+loaded. The pack releases its view scope on disposal.</li>
 <li>See <code>ViewActivationTask.AdmitAsync</code> for settings and warning checks.
 <code>ViewActivationTaskTests</code> checks the settings snapshot and the <strong>Common</strong>
 panel gate in <code>PanelScopedViewActivationTask.AdmitAsync</code>.</li>
@@ -161,21 +165,30 @@ panel gate in <code>PanelScopedViewActivationTask.AdmitAsync</code>.</li>
 document gate.
 <code>SymbolTextEditorTests.Command_is_available_only_while_spot_elevations_are_selected</code>
 checks availability for spot, level, and empty selections in a project.</li>
-<li><code>SymbolTextVariantMarker.Read</code> owns marker validation.
-<code>SymbolTextEditorTests</code> checks source-family text validation, reuse,
-copied-marker rejection, and cleanup of departed variants.
+<li><code>SymbolTextPolicy.BaseName</code> removes a trailing <code> - &lt;current text&gt;</code> from
+an unmarked source name. <code>SymbolTextPolicyTests</code> checks suffix matching
+with trimmed text and case-insensitive comparison.</li>
+<li><code>SymbolTextVariantMarker.Read</code> validates markers and supplies the stored
+base name. <code>SymbolTextEditorTests</code> checks the names and markers of copies
+made from unmarked sources whose names end in the family text. It also
+checks source-family text validation, reuse, copied-marker rejection,
+and cleanup of departed variants.
 It checks rollback when deletion would remove dependent spots.</li>
 </ul>
 <h2 id="flow">FLOW</h2>
-<p><code>AlignElevationTagsWorkflow.Execute</code> owns the unsupported-view toast.
+<p><code>AlignElevationTagsWorkflow.Execute</code> publishes unsupported-view and result toasts
+through the tool's <code>NotificationBannerService</code>.
 <code>BuildSummary</code> owns the result messages. <code>SpotElevationTextAligner.Run</code>
 owns the alignment transaction and reuses inputs and fonts by type.
 It stores measurements by rendered text within each type.
 <code>Runner.Run</code> counts name and update failures and keeps the first three
 with their causes. <code>SpotElevationTextAlignerTests</code> checks the counts,
 the manual warning, and the transaction call for matching candidates.</p>
-<p><code>SymbolTextEditor.PrepareSources</code> checks the selected types and their
-symbol families before <code>SymbolTextWorkflow</code> opens the prompt.
+<p><code>SymbolTextEditor.FindSourceRefusal</code> filters the selected IDs to spot elevations
+owned by the active view. It checks each selected type for the contextual
+button and fills the source batches for <code>PrepareSources</code>. <code>PrepareSources</code>
+reads one text element per symbol family before <code>SymbolTextWorkflow</code> opens
+the prompt.
 <code>PlanAssignments</code> checks the generated names and reuse rules before writes.
 <code>Apply</code> puts family loading, spot type assignment and variant cleanup in
 one transaction group. It returns the applied spot count, retention
@@ -217,14 +230,16 @@ workshared elements another user owns.</li>
 <h2 id="tests">TESTS</h2>
 <p><code>dev-mode.json</code> declares the tool's <a href="../../architecture/build-pipeline.html#tool-contract">Dev Mode interactions</a>.</p>
 <pre><code class="lang-bash">dotnet test testing/Daemon/Pure/ElevationTags.Pure.Entry.csproj
-DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/ElevationTags.Hosted.Entry.csproj
+dotnet test testing/Daemon/Hosted/ElevationTags.Hosted.Entry.csproj -- dbtools-daemon.Years=2026
+dotnet test testing/Daemon/Hosted/ElevationTags.HostedTurns.Hosted.Entry.csproj -- dbtools-daemon.Years=2026
 </code></pre>
 <p>The Pure fixture in <code>Tests/Features/AlignElevationTagsWorkflowTests.cs</code>
 checks <code>BuildSummary</code>. <code>AlignOnViewActivatedTaskTests</code> resolves the task's registered dependencies
 and calls its constructor as <code>AddElevationTags</code> does, with a recording
 <code>IBannerNotifier</code>. It checks that
 <code>ReportResult</code> shows no banner without failures, and otherwise one Warning
-with the failed count while the log holds the samples. <code>SymbolTextPolicyTests</code> checks text and naming rules.
+with the failed count while the log holds the samples.
+<code>SymbolTextPolicyTests</code> checks source type eligibility, text and naming rules.
 <code>SettingsPackContextTests.Selecting_another_type_updates_the_preview_text_and_location</code>
 checks the caption value and sample text after type selection.
 <code>SettingsPackContextTests.PreviewHasOffsets_tracks_the_selected_types_offset</code>
@@ -239,7 +254,14 @@ It changes the active view with auto-update disabled and enabled, then reads
 the labelled spot elevation's text position and checks that the automatic run
 logged no <code>Auto Update Elevation Tags</code> banner. It and <code>SymbolTextEditorTests</code> use
 <code>dbtools_test_model.rvt</code> and an installed spot elevation symbol template.
+The alignment fixture disposes its isolated provider to release manual result banners.
 See <a href="../../developing/testing-tools.html#model-paths">Model paths</a>.</p>
+<p><code>SymbolTextContextualRibbonHostedTurnTests</code> selects spots in a disposable
+model, invokes <strong>Set Elevation Symbol Text</strong>, and checks assignment in a
+later Revit turn and button removal on tool retirement.
+Each Revit cleanup step has a separate 10-second deadline. The fixture
+detaches its hooks and reactivates the staged model before restoring the
+App hook.</p>
 <p><code>SpotElevationTypeProjectorTests.Settings_pack_projects_the_active_documents_spot_type_and_symbol</code>
 checks the spot type and symbol family data that the Settings pack reads from
 the active Revit document. It creates the pack runtime with

@@ -157,6 +157,15 @@ It refuses a command when its panel is disabled.</p>
 </tr>
 </tbody>
 </table>
+<p>A tool run uses the tool's stopping token for both profiles. In a run,
+resolve the unkeyed gate or transaction runner from the run scope. For
+work that can run after a command ends, inject <code>IRevitCallGate</code> with the
+<code>AppRunScopeProfile.QueuedModeless</code> service key. The tool gate combines the
+caller token and <code>ToolContext.Stopping</code> for each call. Per-item cancellation
+removes waiting work and completes its task as canceled.</p>
+<p><code>IRevitRunScope.RunCleanupAsync</code> releases native resources acquired by that
+run after ordinary work stops. It uses the run's checked Revit call gate.
+Await the cleanup before disposing the run scope.</p>
 <p>A dispatcher callback alone does not grant Revit API access. Progress
 paint frames also suppress the enclosing callback's API scope.
 <code>CallGateDelegateValidator</code> rejects asynchronous callbacks and awaitable
@@ -183,10 +192,10 @@ The staged build rejects native group creation outside
 opened it. Use
 <code>TransactionGroupFinalization.Commit</code> to assimilate one Undo entry or
 <code>Rollback</code> to discard the group's writes.
-<code>TransactionGroupService</code> accepts a cleanup route for rollback when a
-document-scoped gate can no longer admit ordinary work. Rollback through
-that route requires an active Revit API context. <code>TransactionGroupServiceTests</code>
-checks that a refused cleanup leaves the group open for rollback on its owner.</p>
+<code>ITransactionGroupService</code> from the run scope uses the cleanup route for
+rollback. Rollback requires an active Revit API context.
+<code>AppRunScopeTests</code> checks rollback after a tool stops.
+<code>TransactionGroupServiceTests</code> checks refusal outside the API context.</p>
 <p>Queued work uses <code>IAtomicTransactionGroup.RunAsync</code> to begin, write and
 finalize in one callback. Finish the work within that callback. A false
 <code>keep</code> result, exception or cancellation rolls the group back before the
@@ -200,7 +209,7 @@ display with <code>ProgressOverlayShowPolicy.Auto</code> or immediate display wi
 <code>Immediate</code>. Work and cleanup failures propagate to the caller.</p>
 <h2 id="flow">FLOW</h2>
 <ol>
-<li><code>ToolCommand</code> enters the API callback and delegates to <code>ISafeExecutor</code>.</li>
+<li><code>RibbonCommandDispatcher</code> enters the API callback and delegates to <code>ISafeExecutor</code>.</li>
 <li><code>CommandContextFactory</code> checks admission and creates the declared run
 scope. The command resolves its work from that scope.</li>
 <li>The workflow reads or writes through the gate. A modeless session keeps
@@ -213,6 +222,7 @@ For transaction failures, inspect the transaction name and captured failure
 messages in <a href="../troubleshooting.html#logs">Logs</a>.</p>
 <h2 id="tests">TESTS</h2>
 <p><code>CallGateDelegateValidatorTests</code> covers invalid callback shapes.
+<code>AppToolModuleContextTests</code> checks cancellation while another tool shares the queue.
 <code>RevitCallGateNativeBoundaryTests</code> covers actual Revit turns and group rollback.
 <code>ProgressOverlayCancellationTests</code> covers cancellation and cleanup.</p>
 <h2 id="see-also">SEE ALSO</h2>

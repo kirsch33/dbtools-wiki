@@ -100,7 +100,8 @@ commands  TdvImportCommand, TdvExportCommand
 <h2 id="description">DESCRIPTION</h2>
 <p><code>WindowSession</code> delegates library selection to <code>LibrarySelectionDialog</code>.
 It binds the Revit source and destination to a <code>TransferSession</code>.
-<code>TransferWindow</code> creates and opens the modal transfer window.</p>
+<code>TransferWindow</code> creates the modal in the command's tool context. Its
+progress and transfer sessions observe the command cancellation token.</p>
 <h2 id="structure">STRUCTURE</h2>
 <table>
 <thead>
@@ -194,7 +195,7 @@ rolled-back or unknown outcomes.</p>
 <h2 id="flow">FLOW</h2>
 <ol>
 <li><code>LibrarySelectionWorkflow</code> opens the picker even when no configured path
-is valid. <code>LibrarySelectionDialog</code> offers <strong>Browse for File</strong> in every case.
+is valid. <code>LibrarySelectionDialog</code> offers <strong>Browse for File…</strong> in every case.
 When valid and invalid paths both exist, it reports the unavailable count.
 The file picker uses the alert's owner.
 Canceling the file picker leaves the alert open. Before validating the
@@ -348,14 +349,16 @@ references.</p>
 <h2 id="tests">TESTS</h2>
 <p><code>dev-mode.json</code> declares the tool's <a href="../../architecture/build-pipeline.html#tool-contract">Dev Mode interactions</a>.</p>
 <pre><code class="lang-bash">dotnet test testing/Daemon/Pure/TDV.Pure.Entry.csproj
-DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/TDV.Hosted.Entry.csproj
+dotnet test testing/Daemon/Hosted/TDV.Hosted.Entry.csproj -- dbtools-daemon.Years=2026
 </code></pre>
 <p><code>TdvModelContext</code> leases <code>dbtools_test_model.rvt</code> as the source and a
 temporary copy as the destination. Use <code>BeginCase</code> for isolation and
 <code>CreateTemporaryWorksharedCentral</code> for worksharing cases.</p>
-<p><code>TransferWorkflowTests</code> resolves <code>WindowSession</code> in the manifest's <code>InlineUi</code>
-scope. A bounded dispatcher loop invokes <code>ApplySelectionCommand</code> at the
-modal boundary.
+<p>The hosted <code>TransferWorkflowTests</code> resolves both workflows from TDV's
+registered command scopes. <code>configureTool</code> supplies the library picker and
+transfer dialog responses. The fixture transfers a native drafting view,
+checks the document after reopen, and checks library release during retirement.
+The Pure fixture checks retirement during library open.
 <code>TransferCommitTests</code> saves and reopens a separate destination outside case
 isolation. <code>TransferExecutorTests</code> reads the assimilated transaction name
 when the isolation group rolls back.</p>
@@ -368,7 +371,10 @@ on the background destination.</p>
 clearing through the view model. Sandbox loads sample import and export window
 states, the drafting view preview and the library file picker. The import and
 library file picker cases supply sample inputs for XAML and binding checks.</p>
-<p><code>TdvWindow.xaml</code> uses <code>TdvPanZoomBehavior</code> for preview input.
+<p><code>TdvWindow.xaml</code> attaches <code>TdvPanZoomBehavior</code> to the preview viewport.
+<code>TdvPanZoomBehavior</code> reads the scope ID from the compiled tool manifest.
+Its view scope detaches the mouse handlers and releases capture when the
+viewport unloads.
 <code>PreviewZoomBehavior</code> resets the fit on image change and <strong>Zoom Extents</strong>.
 <code>PreviewExportOwnerTests</code> checks export, refusal to export a missing
 source view, and removal of the exported files.</p>

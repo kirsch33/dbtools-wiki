@@ -113,7 +113,11 @@ data model.</p>
 <tbody>
 <tr>
 <td>Window launch and composition</td>
-<td><code>GmModelessSessionFactory</code> and <code>GmSessionComposer</code></td>
+<td><code>GmCommand</code>, <code>GmModelessSessionFactory</code> and <code>GmSessionComposer</code></td>
+</tr>
+<tr>
+<td>Workspace views and parts</td>
+<td><code>GmWorkspaceViewScope</code> and <code>GmViewResources.xaml</code></td>
 </tr>
 <tr>
 <td>Document and family inventory</td>
@@ -137,19 +141,35 @@ data model.</p>
 <code>FixedParameterUseQuery</code> uses sample data from <code>App.DesignTime.SampleData</code>.</p>
 <h2 id="contracts">CONTRACTS</h2>
 <ol>
-<li>The modeless window owns an App run scope separate from the launch
-command. <code>GmSessionDocumentGate</code> binds its Revit work to the launch
-document.</li>
+<li>After <code>GmCommand</code> queues the launch, the ribbon dispatcher returns
+<code>Result.Succeeded</code>. The launch runs on a later Revit turn. GM opens the
+window if the original document is still valid and active. A document
+refusal shows a <strong>Global Mapper launch</strong> warning banner. Other launch
+errors show an error banner.</li>
+<li>The modeless window owns a run scope from the GM tool provider.
+<code>GmSessionDocumentGate</code> checks the launch document before ordinary Revit work.
+Family document close and Commit Review rollback use
+<code>IRevitRunScope.RunCleanupAsync</code> to release resources after the tool stops.
+<code>GmDocumentWorksharingMonitor</code> detaches when its scope ends or the tool stops.</li>
+<li><code>ToolWindowFactory</code> opens the workspace and dialogs from scoped logical
+resources. <code>GmViewScopes</code> reads the scope ID from the compiled tool manifest.
+<code>ToolViewExtension</code> loads the selected workspace view. <code>GmWorkspaceViewScope</code>
+supplies behavior keys and reads workspace commands and Usage state through
+<code>IGmWorkspaceViewModel</code>. The view releases its behavior attachments when it
+unloads or its scope ends.</li>
 <li><code>CommitReviewApplyWorkflow</code> runs a plan in an owned transaction group.
 A failed operation or failed verification rolls back the attempt.
-A successful apply stays open for the keep or rollback decision.</li>
+A successful apply stays open for the keep or rollback decision.
+On retirement, the owning Revit callback rolls back any open apply group.
+The post-review refresh skips a stopping tool or a session with closed
+operation admission.</li>
 <li>The startup usage index and write verification have different sampling
 scopes. See <a href="gm-production-contracts.html">GM Production Contracts</a>.</li>
 </ol>
 <h2 id="flow">FLOW</h2>
 <ol>
-<li><code>GmCommand</code> opens the modeless session. <code>GmModelessSessionFactory</code> adds
-its family-change monitor and registers the window.</li>
+<li><code>GmModelessSessionFactory</code> starts family-change monitoring and registers
+the window.</li>
 <li><code>InitializationWorkflow</code> loads the initial state. <code>BackgroundPrewarm</code>
 hydrates existing deep-scan evidence and prepares background indexes.</li>
 <li>The mapping workflow resolves the selected intents into a plan. The
@@ -157,9 +177,10 @@ apply workflow runs the plan, then <code>CommitReviewPlanVerifier</code> checks 
 result. <code>CommitReviewFinalizer</code> handles the finalization request.</li>
 </ol>
 <h2 id="data">DATA</h2>
-<p><code>UIStateCache</code> and <code>DeepScanCache</code> use <code>AppPaths.GetToolCacheDir(&quot;GM&quot;)</code>.
-<code>SavedMappingStore</code> uses <code>AppPaths.GetToolDataDir(&quot;GM&quot;)</code> and names each
-file <code>savedmappings_&lt;document-key-hash&gt;.json</code>.</p>
+<p><code>GmToolModule</code> supplies the GM cache and data directories through <code>GmStoragePaths</code>.
+<code>UIStateCache</code> and <code>DeepScanCache</code> use the cache directory.
+<code>SavedMappingStore</code> uses the data directory and names each file
+<code>savedmappings_&lt;document-key-hash&gt;.json</code>.</p>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
 <p>Apply diagnostics carry the operation and its failure. The apply workflow
 logs post-apply verification details and a separate warning when the project
@@ -173,18 +194,25 @@ dotnet test testing/Daemon/Hosted/GM.Hosted.Entry.csproj
 dotnet test testing/Daemon/Hosted/GM.HostedTurns.Hosted.Entry.csproj
 </code></pre>
 <p><code>CommitReviewApplyWorkflowTests</code> checks apply outcomes and rollback policy.
+<code>CommitReviewRefreshWorkflowTests</code> checks that a rolled-back apply skips
+the refresh while GM is stopping.
 <code>CommitReviewPlanBuilderTests</code> uses the scoped planner, project state, and Usage index from <code>AddGm</code>.
-<code>GmWindowHostedViewTests</code> visits all six raw workspace hosts with the production
-view model, checks their bindings, and checks that tab revisits reuse the views.
-<code>GmComboBoxDropDownCommandBehaviorTests</code> releases the editor during a dispatcher
-post and checks that the selection does not commit.
-Sandbox opens each GM workspace and its empty and populated states.
+<code>GmComboBoxDropDownCommandBehaviorTests</code> checks that detaching an editor while
+it queues a selection commit prevents the commit.
+Sandbox opens each GM workspace, Commit Review and Duplicate Type Mapping.
 Its material picker cases check keyboard picks and programmatic selection in a
 closed picker. The recycled editor case checks that a dropdown pick commits to
 the original row after the editor changes rows. The duplicate selection case
 checks that a Usage refresh selects the rebuilt candidate and preserves the
 source's manual keep target.</p>
-<p><code>GmModelessSessionTests</code> uses Revit to check document and session lifetime.
+<p><code>GmSessionDocumentGateTests</code> checks cleanup after the run stops accepting work.
+<code>GmModelessSessionTests</code> checks document and session lifetime in Revit. It
+retires an isolated GM context through <code>ToolRegistry.RetireAsync</code> and checks
+rollback of an open Commit Review apply group.
+<code>GmWindowXamlTests</code> checks startup against the read-only Revit model.
+<code>GmQueuedTurnScenarioTests</code> checks deferred launch, the refusal warning when
+another document becomes active, and later Revit calls.
+<code>GmDocumentWorksharingMonitorTests</code> checks invalidation and subscription release.
 <code>HostReplacementExecutorTests</code> resolves its writers and executor from the document-bound GM scope.
 <code>UsageIndexSourceTests</code> checks native indexing.</p>
 <p>Hosted Commit Review fixtures use <code>HiddenCommitReviewDialogHost</code> in place

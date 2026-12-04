@@ -96,10 +96,11 @@
 assembly  dbtools.FoundationTags
 entry     FoundationTagsToolModule
 commands  UpdateCombinedFoundationTagsCommand, MoveCombinedFoundationTagsCommand
-view      src/dbtools.Presentation/Tools/FoundationTags/FoundationTagsSettingsPackView.xaml
+view      src/Tools/Structural/FoundationTags/Settings/Views/FoundationTagsSettingsPackView.xaml
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>See <a href="../../../user-guide/tools/foundation-tags.html">Combined Foundation Tags</a> for command usage.</p>
+<p>The commands resolve their workflows and transaction runners from the tool's
+inline run scope. See <a href="../../../user-guide/tools/foundation-tags.html">Combined Foundation Tags</a>.</p>
 <h2 id="structure">STRUCTURE</h2>
 <table>
 <thead>
@@ -111,7 +112,7 @@ view      src/dbtools.Presentation/Tools/FoundationTags/FoundationTagsSettingsPa
 <tbody>
 <tr>
 <td><code>App/Composition/</code></td>
-<td><code>AddFoundationTags</code> registers workflows, <code>PrerequisiteRepairOffer</code>, and view-activation tasks.</td>
+<td><code>AddFoundationTags</code> registers workflows, <code>PrerequisiteRepairOffer</code>, <code>PrerequisiteRetryHook</code>, and view-activation tasks.</td>
 </tr>
 <tr>
 <td><code>Features/</code></td>
@@ -131,7 +132,7 @@ view      src/dbtools.Presentation/Tools/FoundationTags/FoundationTagsSettingsPa
 </tr>
 <tr>
 <td><code>Settings/</code></td>
-<td><code>SettingsPackContext.WarningFix.cs</code> owns both <strong>Install/Repair</strong> routes. The pack view calls <code>LoadRequiredParametersCommand</code> on <code>Loaded</code>.</td>
+<td><code>SettingsPackContext.WarningFix.cs</code> owns both <strong>Install/Repair</strong> routes. <code>LoadRequiredParametersBehavior</code> runs the status command when the raw view loads.</td>
 </tr>
 </tbody>
 </table>
@@ -146,7 +147,10 @@ It converts a repair <code>InvalidOperationException</code> to
 <strong>Repair</strong> clears the warning and asks for a rerun.
 <code>PrerequisiteRepairOfferTests</code> checks the repair decisions.
 <code>FoundationTagsFeatureOwnerTests</code> checks a dead binding key in Revit.</li>
-<li>The manifest warning points to <strong>Settings</strong> &gt; <strong>Combined Foundation Tags</strong> &gt; <strong>Install/Repair</strong>.
+<li><code>SettingsCatalog.OpenPack</code> opens <code>structural.foundation_tags</code>. Its view
+reports the active project's parameter status and releases its attachments
+when the pack closes.
+The manifest warning points to <strong>Settings</strong> &gt; <strong>Combined Foundation Tags</strong> &gt; <strong>Install/Repair</strong>.
 The pack button calls <code>InstallOrRepairRequiredParametersCommand</code>.
 The warning card calls <code>FixWarningAsync</code>. <code>FixLabel</code> supplies <strong>Install/Repair</strong>.
 Both paths use <code>RunInstallOrRepairRequiredParameters</code>.
@@ -163,9 +167,11 @@ both bindings of <code>Associated Pier Elevation</code>. When no pier is in rang
 <code>TryClearDouble</code> calls <code>SharedParameterValue.Clear</code> and checks <code>HasValue</code>.
 <code>UpdateRunState</code> captures up to three skipped elements with their reasons
 for the result. It logs up to ten failure details.</li>
-<li><code>RequireSourceUIDocument</code> limits result selection to the source document
-(<code>FoundationTagsFeatureOwnerTests</code>). <code>FoundationTagsCommandTests</code> checks
-manual <strong>Select Skipped</strong> and the automatic warning when every candidate is skipped.</li>
+<li><code>UpdateCombinedFoundationTagsWorkflow</code> publishes results through the tool's
+<code>NotificationBannerService</code>. Selection actions use the tool's queued gate.
+<code>RequireSourceUIDocument</code> limits result selection to the source document
+(<code>FoundationTagsFeatureOwnerTests</code>). <code>FoundationTagsCommandTests</code> checks the
+offered actions and the automatic warning when every candidate is skipped.</li>
 <li>Both runners identify the settings list when it contains no valid patterns.
 <code>FoundationTagsCommandTests</code> checks the resulting warnings in both commands.</li>
 </ol>
@@ -189,7 +195,9 @@ its document version changes. It reuses the warning decision when you return
 to an unchanged project and retries transient results on <code>Idling</code>.
 <code>PrerequisiteMonitorTask</code> and <code>PrerequisiteRetryCoordinator</code> share one
 <code>PrerequisiteMonitorState</code> from the service provider. The coordinator owns
-each <code>RevitIdlingSubscription</code> until the retry ends or the coordinator shuts down.
+each <code>RevitIdlingSubscription</code>. <code>PrerequisiteRetryHook</code> cancels pending retries
+on rollback and stops retries on shutdown. Both tasks read document versions
+through the injected <code>DocumentChangeStamp</code>.
 If a status read fails, the warning stays active and the next activation checks again.
 Auto-update admits floor and ceiling plans with
 <code>AutoUpdateEnabled</code> on and the warning inactive.
@@ -204,7 +212,11 @@ It logs dispatcher and native window exceptions from banner delivery.</li>
 <p><code>EnsureInstalledAndValid</code> asks before removing schedule fields or view filter
 rules. It reuses the plan if the document version still matches after the
 answer. It replans if the version changes or tracking is unavailable.
-When a required name has another GUID, the plan inspects every editable
+The project repair selects the sole definition with stored values for each
+required name. It keeps the binding categories and lists each definition that
+holds values if several do. <code>FoundationTagsFeatureOwnerTests</code> checks repair
+and refusal with same-name definitions.</p>
+<p>When a required name has another GUID, the plan inspects every editable
 loadable family. A duplicate can appear in annotation labels or inside a
 non-shared nested family. Revit exposes neither use on the project's types
 or placements. The plan checks both uses before <code>Repair</code> deletes a duplicate.
@@ -257,7 +269,8 @@ logs installer activity. <code>SettingsPackContext.LoadRequiredParameters</code>
 failures under <code>[FoundationTags/Settings]</code>.</p>
 <h2 id="tests">TESTS</h2>
 <pre><code class="lang-bash">dotnet test testing/Daemon/Pure/FoundationTags.Pure.Entry.csproj
-DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/FoundationTags.Hosted.Entry.csproj
+dotnet test testing/Daemon/Hosted/FoundationTags.Hosted.Entry.csproj -- dbtools-daemon.Years=2026
+dotnet test testing/Daemon/Hosted/FoundationTags.HostedTurns.Hosted.Entry.csproj -- dbtools-daemon.Years=2026
 </code></pre>
 <p><code>CombinedTagsTests</code> uses <code>dbtools_test_model.rvt</code>. <code>FoundationTagsGroupedLabelTests</code>
 loads the exported tag family inside a rollback-only group.
@@ -268,6 +281,8 @@ a required binding is deleted, and reuse on unchanged plan activation.
 <code>FoundationTagsCommandTests</code> checks that Update publishes and clears the warning
 when it restores a binding. A successful repair ends the command before the
 update workflow starts.
+<code>UpdateCombinedFoundationTagsHostedTurnTests</code> checks that <strong>Select Modified</strong>
+and <strong>Select Skipped</strong> select their respective piers in later Revit callbacks.
 <code>PrerequisiteRetryCoordinatorTests</code> resolves the monitor and coordinator from
 the tool registration. It checks retry expiry, admission and shutdown with
 substitutes for Revit reads, <code>Idling</code> and the clock.

@@ -100,7 +100,7 @@ view      src/Tools/Structural/JoistGirderWeight/Settings/Views/JoistGirderWeigh
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
 <p>The ribbon command and the auto-update task both call
-<code>JoistGirderWeightUpdater.UpdateAll</code>. It estimates <code>Wt</code> for each girder that
+<code>JoistGirderWeightUpdater.UpdateAll</code> in tool-owned inline runs. It estimates <code>Wt</code> for each girder that
 matches the family pattern and writes it. The four patterns are .NET regular
 expressions from the settings. The
 <a href="../../../user-guide/tools/joist-girder-weight.html">user page</a> describes the
@@ -158,8 +158,10 @@ that the error leaves <code>Wt</code> unchanged.</li>
 the rest of the document session, keyed by <code>DocumentSessionKey</code>. Core's
 <code>ViewActivationHookTests</code> check the mechanism.
 <code>AutoUpdateTask</code> admits the first run for a document, then compares its
-Core <code>DocumentChangeStamp</code> and the saved classifier patterns with the last
-successful run. It takes the stamp after any weight writes commit.</li>
+injected <code>DocumentChangeStamp</code> and the saved classifier patterns with the last
+successful run. It takes the stamp after any weight writes commit.
+The cache uses the stamp's document ID and releases entries for closed projects.
+<code>AutoUpdateTaskTests</code> checks admission after another project closes.</li>
 <li><strong>Load groups.</strong> The same patterns find and classify the loads.
 <code>ClassifyLoadGroup</code> tries Dead, then Live, then Total, and throws if none
 matches. <code>DefaultPatternsTests</code> checks the family and load classifications.
@@ -279,15 +281,16 @@ auto-update.</p>
 <p><code>dev-mode.json</code> declares the tool's <a href="../../architecture/build-pipeline.html#tool-contract">Dev Mode interactions</a>.</p>
 <pre><code class="lang-bash">dotnet test testing/Daemon/Pure/JoistGirderWeight.Pure.Entry.csproj
 dotnet test testing/Daemon/Pure/Presentation.Pure.Entry.csproj --filter &quot;FullyQualifiedName~JoistGirderWeightSettingsViewTests&quot;
-DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/JoistGirderWeight.Hosted.Entry.csproj
+dotnet test testing/Daemon/Hosted/JoistGirderWeight.Hosted.Entry.csproj -- dbtools-daemon.Years=2026
 </code></pre>
 <p>Pure tests load the production manifest for the settings and warning tests.
 <code>WeightUpdateConfigurationTests</code> checks that an invalid pattern reports a
 warning before the workflow asks for the document. The test loads the
 pattern from a temporary file and checks that the file stays unchanged.
-The settings view factory
-test runs in Presentation Pure. Local tests resolve the command workflow
-and the registered <code>IViewActivationTask</code> from App registrations. The auto-update tests admit
+Settings opens <code>structural.joist_girder_weight</code> through <code>SettingsCatalog.OpenPack</code>.
+Local tests resolve the command workflow and the view-activation task from
+the tool context. They read the tool's document stamp and use a notifier in its
+provider to record banner results. The auto-update tests admit
 and execute the task with <code>dbtools_test_model.rvt</code> active. The tests use
 <code>Vulcraft Joist Girder</code> instances to check missing loads, blank Force
 parameters, the configured <code>Wt</code> write, and the document stamp after commit.

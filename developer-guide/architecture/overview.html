@@ -208,9 +208,9 @@ value must be an absolute path to an existing directory that the process
 can write; its full path becomes that AppContext value. A value that
 fails these checks returns <code>Failed</code> before any runtime work, and
 <code>OnShutdown</code> then returns <code>Succeeded</code> at once. The failure names the
-variable, the value and the reason. It goes to <code>Trace</code> and to the startup
-failure dialog, which <code>DBT_TEST_RUN_ID</code> suppresses, and to no file. A set
-value never falls back to <code>%APPDATA%\dbtools</code>.</li>
+variable, the value and the reason. It goes to <code>Trace</code>. Interactive
+Revit also shows the startup failure dialog. A set value never falls
+back to <code>%APPDATA%\dbtools</code>.</li>
 <li><strong>Callback scope.</strong> <code>AppStartupBoundary.Start</code> enters
 <code>ToolWindowCallbackScope</code>, which suppresses <code>ExecutionContext</code> flow and
 sets contextual reflection to the <code>dbtools.dll</code> context. <code>Start</code> is not
@@ -241,31 +241,28 @@ phases. The deferred startup banner lists the affected tools.</p>
 <code>ToolAssemblyResolver</code>. It creates each declared <code>ToolModule</code>
 through its public parameterless constructor.
 It sorts the modules by <code>order</code>, then by type name.</li>
-<li><code>AppToolModuleRegistrar</code> stages the settings, services, packs, hooks and
-ribbon tools of each module. It checks pack keys and warning IDs before
-merging them. App skips tools that fail to load or register. A manifest
-without <code>moduleType</code> adds ribbon tools through <code>ToolModuleRibbonRegistrar</code>.
+<li><code>AppToolModuleRegistrar</code> builds a private provider for each tool.
+It validates contributions, checks global registration names and
+publishes accepted tools in shipped-first order. A manifest without
+<code>moduleType</code> registers its commands through <code>ToolModuleRibbonRegistrar</code>.
 See <a href="../reference/manifest-yml.html">manifest.yml</a>.</li>
-<li><code>ToolRegistry.MergeFrom</code> checks every internal name and lifecycle hook
-first, and changes nothing on a conflict.</li>
-<li>A ribbon button names its command by assembly path and class name.
-Without <code>availabilityType</code>, a command that implements
-<code>IExternalCommandAvailability</code> is its own availability class.
-<code>ToolCommand</code> does, and requires an active document by default.</li>
+<li>App reserves one native ribbon slot per command key. A button names the
+file-backed <code>dbtools.dll</code> and the same slot class for both native
+callbacks. A retired slot remains assigned to its key.</li>
 </ol>
 <h3 id="command-run">Command run</h3>
 <ol>
-<li><code>ToolCommand.Execute</code> enters <code>ToolWindowCallbackScope</code> and runs through
-<code>ISafeExecutor</code>.</li>
-<li><code>CommandContextFactory.CreateContext</code> calls <code>CommandPreflight.Validate</code>
-before it opens a run scope. Preflight refuses the command if its panel
-is off, availability refuses it, or an active warning disables it.</li>
-<li><code>IAppRunScopeFactory</code> opens a run scope with the command's profile.
-<code>InlineUi</code> runs on the Revit UI thread, and <code>QueuedModeless</code> queues work
-to it from a modeless window.</li>
-<li>The command returns <code>Succeeded</code>, or <code>Cancelled</code> after a refusal or a
-failure, so Revit shows no error dialog. See
-<a href="revit-execution-and-progress-overlay.html">Revit Execution</a>.</li>
+<li>The slot acquires a lease on the current context by tool ID and command
+ID. An unavailable route returns <code>Cancelled</code>.</li>
+<li><code>RibbonCommandDispatcher</code> enters the checked Revit callback scope and
+invokes the command through <code>ISafeExecutor</code>. <code>CommandPreflight</code> checks
+the panel flag, the command predicate and active settings warnings.</li>
+<li><code>IAppRunScopeFactory</code> opens the declared profile in the tool provider.
+<code>InlineUi</code> runs within the current Revit turn. <code>QueuedModeless</code> admits
+work through the tool's queued gate.</li>
+<li>App disposes the run scope when the command finishes. Revit receives
+<code>Succeeded</code> on success and <code>Cancelled</code> on refusal or failure.
+See <a href="revit-execution-and-progress-overlay.html">Revit Execution</a>.</li>
 </ol>
 <h2 id="data">DATA</h2>
 <table>
@@ -279,6 +276,10 @@ failure, so Revit shows no error dialog. See
 <tr>
 <td>App service provider</td>
 <td>Logging, settings, hooks, <code>ISafeExecutor</code>, the tool registry and the ribbon state</td>
+</tr>
+<tr>
+<td>Tool provider</td>
+<td>Command instances, private services, settings definitions and the stopping token</td>
 </tr>
 <tr>
 <td>Run scope</td>
@@ -299,15 +300,16 @@ failure, so Revit shows no error dialog. See
 before logging starts, such as a bad Revit year, and failures that the logger
 cannot record. The log names a failed startup phase. After a refused
 <code>DBT_USER_DATA_DIR</code>, records go to <code>Trace</code> only.
-<code>AppStartupFailurePresenter</code> shows a dialog unless <code>DBT_TEST_RUN_ID</code> is set.</p>
+<code>AppStartupFailurePresenter</code> suppresses dialogs in a Revit process with
+<code>DBTOOLS_DAEMON_REVIT_ROLE</code> set.</p>
 <h2 id="tests">TESTS</h2>
 <pre><code class="lang-bash">dotnet test testing/Daemon/Pure/App.Pure.Entry.csproj
-DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/App.Hosted.Entry.csproj
-DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/App.HostedTurns.Hosted.Entry.csproj
+dotnet test testing/Daemon/Hosted/App.Hosted.Entry.csproj -- dbtools-daemon.Years=2026
+dotnet test testing/Daemon/Hosted/App.HostedTurns.Hosted.Entry.csproj -- dbtools-daemon.Years=2026
 dotnet test src/dbtools.Core/Tests/dbtools.Core.Portable.Pure.Tests.csproj
 dotnet test testing/Daemon/Pure/Core.Pure.Entry.csproj
-DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/Core.Hosted.Entry.csproj
-DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/Core.HostedTurns.Hosted.Entry.csproj
+dotnet test testing/Daemon/Hosted/Core.Hosted.Entry.csproj -- dbtools-daemon.Years=2026
+dotnet test testing/Daemon/Hosted/Core.HostedTurns.Hosted.Entry.csproj -- dbtools-daemon.Years=2026
 </code></pre>
 <table>
 <thead>

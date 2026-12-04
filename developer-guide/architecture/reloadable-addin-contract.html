@@ -90,25 +90,18 @@
 <h1 id="reloadable-add-in-contract">Reloadable Add-In Contract</h1>
 
 <h2 id="name">NAME</h2>
-<p>reloadable add-in contract - rules that let Revit unload one product generation</p>
+<p>reloadable add-in contract - assembly and lifetime rules for tool unload</p>
 <h2 id="synopsis">SYNOPSIS</h2>
 <pre><code class="lang-text">check     dotnet build build/Build.proj -t:CheckReloadContract
 scan      build/Distribution/Reload/ReloadContractScanner.cs  ReloadContractScanner.Scan
-source    build/Analyzers/Product/DevModeRetentionAnalyzer.cs  DBTDEV004 DBTDEV005 DBTDEV006
+source    build/Analyzers/Product/DevModeRetentionAnalyzer.cs  DBTDEV004 DBTDEV005 DBTDEV006 DBTDEV007
           build/Analyzers/Product/DevModeLifetimeAnalyzer.cs   DBTDEV002 DBTDEV003
-policy    Dev Mode add-in contract, devmode-stable-graph/v4
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>A harness can reload the product inside one Revit process. It loads the
-stable assemblies once into a noncollectible load context, and each
-generation of the other assemblies into a collectible
-<code>AssemblyLoadContext</code>. The runtime frees a generation only when nothing
-outside it still references one of its objects, types or assemblies.
-Revit, WPF and the .NET runtime keep some references for the life of the
-process. Each rule below forbids one way to create such a reference.</p>
-<p>The collectible-tier codes follow the Dev Mode add-in contract, policy
-identity <code>devmode-stable-graph/v4</code>. The scan also checks the declared stable
-tier and the Revit call boundaries.</p>
+<p>The staged product declares a stable dbtools host and a reloadable assembly
+for each tool. A collectible tool can unload once the host, Revit, WPF and
+the runtime release its objects, types and assembly. The scanner checks
+metadata and IL for references that can prevent unload.</p>
 <h2 id="structure">STRUCTURE</h2>
 <h3 id="tiers">Tiers</h3>
 <table>
@@ -121,30 +114,28 @@ tier and the Revit call boundaries.</p>
 </thead>
 <tbody>
 <tr>
-<td>Host</td>
-<td>The .NET and Windows Desktop framework, RevitAPI, RevitAPIUI, AdWindows, UIFramework</td>
-<td>The Revit process</td>
+<td>Revit and framework</td>
+<td>RevitAPI, RevitAPIUI, AdWindows, UIFramework, .NET and Windows Desktop</td>
+<td>Supplied by the Revit process.</td>
 </tr>
 <tr>
-<td>Stable</td>
-<td><code>dbtools.Presentation</code> and the inputs merged into it</td>
-<td>Loaded once per Revit process</td>
+<td>dbtools host</td>
+<td><code>dbtools.dll</code> owns App entry and dispatch. <code>dbtools.Core.dll</code> owns shared contracts and the native queue. <code>dbtools.Presentation.dll</code> owns compiled WPF resources and registrations.</td>
+<td>One Revit session. Replacing a host assembly requires a restart.</td>
 </tr>
 <tr>
-<td>Reloadable</td>
-<td><code>dbtools.dll</code>, <code>dbtools.Core.dll</code>, <code>Tools/&lt;assembly&gt;/&lt;assembly&gt;.dll</code>, the inputs merged into them, and every managed image that one embeds</td>
-<td>One generation</td>
+<td>Tools</td>
+<td>Shipped and drop-in tool assemblies, including Settings and tools without ribbon commands. The stage places each shipped assembly at <code>Tools/&lt;assembly&gt;/&lt;assembly&gt;.dll</code>.</td>
+<td>One tool load.</td>
 </tr>
 </tbody>
 </table>
-<p>An assembly is stable when it owns WPF state for the life of the process:
-a type derived from <code>System.Windows.DependencyObject</code>, compiled WPF
-resources or BAML, or a call to a WPF registration API. Every top-level
-assembly that a stable assembly references, except host assemblies, is
-stable too. <code>StableAssemblyNames.All</code> declares the stable product
-assembly. <code>DBT_DevModeStableAssemblies</code> gives the same name to the source
-rules. <code>DBT_DevModeStableMergeInputs</code> supplies the compile-time names of
-the inputs this tier owns at runtime.</p>
+<p><code>DistributionContract.HostAssemblies</code> declares the host files at the product
+root. A merged library follows its owner. <code>DBT_DevModeStableAssemblies</code> and
+<code>DBT_DevModeStableMergeInputs</code> provide the stable names to the tool analyzer.</p>
+<p><code>StableAssemblyNames.All</code> limits raw XAML references to Presentation and
+framework assemblies. <code>SourceVersionEvidence</code> records App and Core per
+Revit year and checks that Presentation is byte-identical across years.</p>
 <h3 id="rules">Rules</h3>
 <table>
 <thead>
@@ -152,206 +143,162 @@ the inputs this tier owns at runtime.</p>
 <th>Code</th>
 <th>Rule</th>
 <th>Reason</th>
-<th>Check</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>CollectibleDependencyObjectType</code></td>
-<td>Reloadable code defines no <code>DependencyObject</code> type.</td>
-<td>WPF records each one in its process-wide <code>DependencyObjectType</code> registry.</td>
-<td>Scan</td>
-</tr>
-<tr>
-<td><code>CollectibleConstructedDependencyObjectType</code></td>
-<td>No constructed dependency-object type in a type specification or signature has a reloadable type argument.</td>
-<td>WPF records the constructed type in the same registry.</td>
-<td>Scan</td>
-</tr>
-<tr>
-<td><code>CollectibleCompiledWpfResources</code></td>
-<td>Reloadable assemblies contain no <code>*.g.resources</code> and no BAML.</td>
-<td>WPF resolves compiled XAML by assembly name and keeps the assembly.</td>
-<td>Scan</td>
-</tr>
-<tr>
-<td><code>CollectibleWpfRegistration</code></td>
-<td>Reloadable code calls no <code>DependencyProperty.Register*</code>, <code>OverrideMetadata</code>, <code>AddOwner</code>, <code>EventManager.Register*</code> or <code>CommandManager.RegisterClass*</code>.</td>
-<td>WPF never removes a registration.</td>
-<td>Scan</td>
-</tr>
-<tr>
-<td><code>CollectiblePackUri</code></td>
-<td>No string or text resource contains a pack URI with a reloadable assembly name or an unnamed <code>;component/</code> suffix.</td>
-<td>WPF caches the resolved assembly for the process.</td>
-<td>Scan</td>
-</tr>
-<tr>
-<td><code>CollectibleStableInheritance</code></td>
-<td>No reloadable class inherits a stable class.</td>
-<td>The base type joins the generation to the process-lifetime type graph.</td>
-<td>Scan</td>
-</tr>
-<tr>
-<td><code>CollectibleStableDuplicate</code></td>
-<td>No nested or embedded copy of a stable assembly.</td>
-<td>A second copy creates a second identity of the stable types.</td>
-<td>Scan</td>
-</tr>
-<tr>
-<td><code>CollectibleThreadStatic</code></td>
-<td>Reloadable code declares no <code>[ThreadStatic]</code> field.</td>
-<td>Thread-static storage lives in host threads (<a href="https://github.com/dotnet/runtime/issues/134928">dotnet/runtime#134928</a>).</td>
-<td>Scan</td>
-</tr>
-<tr>
-<td><code>CollectibleAssemblyLoadContextType</code></td>
-<td>Reloadable code defines no concrete <code>AssemblyLoadContext</code> subclass.</td>
-<td>An unloading context lives until its loader allocator dies.</td>
-<td>Scan</td>
-</tr>
-<tr>
-<td><code>CollectibleAsyncLocal</code></td>
-<td>Reloadable code creates no <code>AsyncLocal&lt;T&gt;</code> with a handler, and no <code>AsyncLocal&lt;T&gt;</code> or <code>ThreadLocal&lt;T&gt;</code> whose <code>T</code> can hold a reloadable object.</td>
-<td>A captured <code>ExecutionContext</code> and host thread slots keep the values.</td>
-<td>Scan</td>
-</tr>
-<tr>
-<td><code>CollectibleReflectionJson</code></td>
-<td>Reloadable code calls only <code>JsonSerializer</code> overloads that take a <code>JsonTypeInfo</code> or <code>JsonSerializerContext</code>. A <code>JsonConverter&lt;T&gt;</code> override may pass on its own options.</td>
-<td>Reflection metadata caches outlive the generation.</td>
-<td>Scan</td>
-</tr>
-<tr>
-<td><code>CollectibleHostEventSubscription</code></td>
-<td>A subscription to a static event, a Revit event, an event reached from an external static member, or a lifecycle event on a foreign window has a matching removal.</td>
-<td>The host keeps the handler and its target.</td>
-<td>Scan and <code>DBTDEV004</code></td>
-</tr>
-<tr>
-<td><code>CollectibleStableTierStore</code></td>
-<td>Each reloadable value in a stable field or property is cleared. Each reloadable handler on a stable event is removed.</td>
-<td>The stable tier keeps what it holds for the Revit session.</td>
-<td>Scan and <code>DBTDEV005</code> for events</td>
-</tr>
-<tr>
-<td><code>CollectibleRevitCallback</code></td>
-<td>No reloadable class goes to a callback parameter of a Revit <code>*Options</code> member.</td>
-<td>Revit keeps native copies of the options and the callback until it pumps.</td>
-<td>Scan and <code>DBTDEV006</code></td>
-</tr>
-<tr>
-<td><code>StableGraphRejected</code></td>
-<td>The stable graph excludes the entry. Each top-level identity is defined once.</td>
-<td>The entry loads into each generation.</td>
-<td>Scan</td>
+<td><code>DeclaredStableGraph</code></td>
+<td>Stage each declared host file at the root with its matching assembly name. Stage each tool DLL under its own assembly name.</td>
+<td>The layout establishes which assemblies the host and tools own.</td>
 </tr>
 <tr>
 <td><code>MissingDependency</code></td>
-<td>Each non-host dependency of a stable assembly is a top-level file.</td>
-<td>The stable graph loads from the product root.</td>
-<td>Scan</td>
+<td>Resolve each host reference from the declared host files or the Revit process.</td>
+<td>The host graph loads from the product root and the runtime.</td>
 </tr>
 <tr>
 <td><code>DependencyIdentityMismatch</code></td>
-<td>Each top-level dependency satisfies the reference: same name, culture and public key token, and an equal or later version.</td>
-<td>Another identity binds to some other copy.</td>
-<td>Scan</td>
+<td>Match a host dependency's name, culture and public key token. Supply the requested version or later.</td>
+<td>The wrong identity can bind to another copy or fail to bind.</td>
 </tr>
 <tr>
-<td><code>DeclaredStableGraph</code></td>
-<td>The stable assemblies of the staged product are the declared stable assemblies.</td>
-<td>The source rules classify stable code from the declared set.</td>
-<td>Scan</td>
+<td><code>HostToolReference</code></td>
+<td>Keep static host references within the host graph and runtime.</td>
+<td>A static host reference binds to a tool assembly for the host's lifetime.</td>
+</tr>
+<tr>
+<td><code>CollectibleStableDuplicate</code></td>
+<td>Keep one copy of each dbtools host assembly at the root. Nested and embedded copies are rejected by assembly name.</td>
+<td>Each host type must have one identity.</td>
+</tr>
+<tr>
+<td><code>CollectibleNativeCommand</code></td>
+<td>Declare <code>IExternalCommand</code> and <code>IExternalCommandAvailability</code> in the host. The scanner checks declarations in tool metadata.</td>
+<td>Revit keeps native entry types for the life of the ribbon item.</td>
+</tr>
+<tr>
+<td><code>CollectibleDependencyObjectType</code></td>
+<td>Define dependency-object types outside the tool tier.</td>
+<td>WPF keeps them in a process-wide registry.</td>
+</tr>
+<tr>
+<td><code>CollectibleConstructedDependencyObjectType</code></td>
+<td>Construct dependency-object types with framework or stable type arguments.</td>
+<td>WPF keeps the constructed type in the same registry.</td>
+</tr>
+<tr>
+<td><code>CollectibleCompiledWpfResources</code></td>
+<td>Embed tool XAML as raw resources.</td>
+<td>WPF caches the assembly that owns compiled XAML.</td>
+</tr>
+<tr>
+<td><code>CollectibleWpfRegistration</code></td>
+<td>Register dependency properties, routed events, class handlers and class commands in the stable tier.</td>
+<td>WPF retains the registrations.</td>
+</tr>
+<tr>
+<td><code>CollectiblePackUri</code></td>
+<td>Name a stable or framework assembly in pack URIs with <code>;component/</code>. Read tool resources from manifest streams.</td>
+<td>WPF caches the resolved resource assembly.</td>
+</tr>
+<tr>
+<td><code>CollectibleStableInheritance</code></td>
+<td>Compose Presentation classes. Tool classes can derive from managed Core bases.</td>
+<td>Presentation owns the process-lifetime WPF type graph.</td>
+</tr>
+<tr>
+<td><code>CollectibleThreadStatic</code></td>
+<td>Use instance-owned state in tool code.</td>
+<td>Thread-static storage lives in host threads.</td>
+</tr>
+<tr>
+<td><code>CollectibleAssemblyLoadContextType</code></td>
+<td>Define concrete <code>AssemblyLoadContext</code> subclasses in the stable tier.</td>
+<td>The context type can keep the tool assembly reachable.</td>
+</tr>
+<tr>
+<td><code>CollectibleAsyncLocal</code></td>
+<td>Omit <code>AsyncLocal&lt;T&gt;</code> change handlers. Use type arguments that cannot hold a tool value in an async or thread local.</td>
+<td>Thread slots and captured execution contexts can hold values.</td>
+</tr>
+<tr>
+<td><code>CollectibleReflectionJson</code></td>
+<td>Use source-generated JSON metadata. The staged scanner accepts a <code>JsonConverter&lt;T&gt;</code> override that forwards its own options.</td>
+<td>Reflection metadata caches can outlive the tool.</td>
+</tr>
+<tr>
+<td><code>CollectibleHostEventSubscription</code></td>
+<td>Pair each host event subscription with a reachable removal.</td>
+<td>The event owner keeps the handler and its target.</td>
+</tr>
+<tr>
+<td><code>CollectibleStableTierStore</code></td>
+<td>Clear tool values stored in stable fields and properties. Remove tool handlers from stable events.</td>
+<td>The stable tier keeps its values for the Revit session.</td>
+</tr>
+<tr>
+<td><code>CollectibleRevitCallback</code></td>
+<td>Pass stable relays to callback parameters on Revit <code>*Options</code> members.</td>
+<td>Revit retains native copies of the options and their callbacks.</td>
 </tr>
 <tr>
 <td><code>NativeTransactionGroup</code></td>
-<td>Only <code>RevitTransactionGroups.Begin</code> constructs a native <code>TransactionGroup</code> or references it by type token or full name.</td>
-<td>The factory ends the queued turn before later calls can write inside a leaked group.</td>
-<td>Scan</td>
+<td>Construct or look up the native <code>TransactionGroup</code> type only in <code>RevitTransactionGroups.Begin</code>.</td>
+<td>The factory owns the transaction group boundary.</td>
 </tr>
 <tr>
 <td><code>NativeApiContextProbe</code></td>
-<td><code>RevitCallGateApiContext</code> methods have no native <code>ExternalEvent</code> references.</td>
-<td>A refused <code>ExternalEvent</code> probe delays modeless work before it reaches the Revit queue.</td>
-<td>Scan</td>
+<td>Read the explicit callback scope inside <code>RevitCallGateApiContext</code>.</td>
+<td>A native <code>ExternalEvent</code> probe can delay queued work.</td>
 </tr>
 <tr>
 <td><code>NativeApiContextScope</code></td>
-<td><code>dbtools.Core</code> defines <code>RevitCallGateApiContext</code>, its <code>Enter(UIApplication)</code> method and its nested <code>Scope</code> type. Only callback owners and the checked inline gate call <code>Enter</code>. Only <code>Enter</code> creates <code>Scope</code>.</td>
-<td>A scope created elsewhere lets work bypass the Revit call gate.</td>
-<td>Scan</td>
+<td>Define <code>RevitCallGateApiContext.Enter(UIApplication)</code> and <code>Scope</code> in Core. Create <code>Scope</code> in <code>Enter</code>. Call <code>Enter</code> from checked callback owners and the inline gate.</td>
+<td>The scope admits Revit API work only at the callback boundary.</td>
 </tr>
 </tbody>
 </table>
-<p><code>DBTDEV002</code> routes Revit application events through Core's hooks.
-<code>DBTDEV003</code> routes dispatcher operations through Core's registry. The
-<code>RS0030</code> entries in <code>BannedSymbols.DevMode.txt</code> forbid <code>Window.Show</code> and
-<code>Window.ShowDialog</code>. See <a href="assembly-loading.html#dev-mode-lifetime">Assembly Loading</a>.</p>
 <h2 id="contracts">CONTRACTS</h2>
 <ol>
-<li>The scan reads metadata and IL, including merged code and embedded
-managed images. Roslyn checks generated source. References resolve
-within the embedding scope, then through staged images, then through
-the framework and Revit API references. Top-level staged DLLs take
-precedence over nested files. A missing host reference image fails
-the base walk. If a present image has no definition or forwarder for
-a type, the base walk ends. WPF state in the entry emits its WPF rule.</li>
-<li>A removal must match the event and any known handler method and
-target. A statically rooted instance event also requires the same
-receiver. A field whose non-null stores all construct a window
-supplies an owned window. Window lifecycle cleanup can retrieve
-the window and handler from a constructor or a dictionary keyed by
-the window.
-Use a callable cleanup path outside the handler.</li>
-<li>A store of <code>null</code> or a <code>Delegate.Remove</code> result outside a constructor
-clears the same stable member. The scanner matches clears in any
-reloadable assembly or in the stable assembly that declares the member.
-The clear's owner type arguments match the store's structure, including
-nested arguments and element suffixes. A bare generic parameter in the
-clear matches any type at its position. Repeated uses of one parameter
-must match the same type.
-A store into a receiver constructed by the same code is exempt.</li>
-<li>Suppress a <code>DBTDEV</code> rule with <code>SuppressMessage</code> on one member. Give
-the rule ID and a nonblank justification.</li>
+<li>Staged tool checks include merged code and embedded managed images.
+References resolve through the embedding scope, staged files and
+framework or Revit references. Root DLLs precede nested files.</li>
+<li>A removal matches its event, receiver and handler. Use a callable
+cleanup path outside the handler. A matching <code>Dispose</code> can clear a
+field-like event on a sealed receiver. An inherited event follows the
+lifetime of its receiver, including objects stored in the host.
+An interface setter follows its implementation. A stable field or property
+clears outside its constructor. The clear matches the member and the shape
+of its generic type arguments.</li>
+<li>Roslyn checks tool subscriptions, stable events and Revit callbacks
+with <code>DBTDEV004</code>, <code>DBTDEV005</code> and <code>DBTDEV006</code>. App, Core and tools use
+Core's Revit event and dispatcher owners and its tool-window registry.
+See <a href="assembly-loading.html#dev-mode-lifetime">Dev Mode lifetime</a>.</li>
+<li><code>DBTDEV007</code> checks shipped tools, App, Core, Presentation and the Dev Mode
+scenario at compile time. Pass source-generated <code>JsonTypeInfo</code> or
+<code>JsonSerializerContext</code> to <code>JsonSerializer</code>, or use <code>JsonDocument</code> for
+untyped data. The scenario reads its embedded routes with <code>ToolRouteJsonContext</code>.</li>
+<li><code>RibbonCommandDispatcher.Execute</code> opens the checked API context for native
+ribbon commands. The scanner checks the owning assembly, type, method and
+parameter signature.</li>
 </ol>
 <h2 id="flow">FLOW</h2>
 <ol>
-<li><code>CheckReloadContract</code> runs <code>BuildAppPerYear</code>, then
-<code>BuildPipeline.CheckReloadContract</code>.</li>
-<li>For each year, <code>ScanReloadContract</code> builds a <code>ReloadHost</code> from the
-year's reference inventory and Revit references, and calls
-<code>ReloadContractScanner.Scan</code> on the staged year directory.</li>
-<li>The step prints the stable assemblies and the finding count per year,
-and fails with every finding.</li>
+<li><code>CheckReloadContract</code> stages the selected years and checks their file sets.
+<code>BuildAll</code> checks the same reload contract during staged validation.</li>
+<li>The scanner takes the host files from <code>DistributionContract</code> and resolves
+their references against those files and the year's compiler reference
+inventory. It applies the tool rules to the remaining managed code.</li>
+<li>The build prints the stable files and finding count for each year.
+Any finding fails the target.</li>
 </ol>
-<p>A harness uses the contract in the same way: it loads the stable
-assemblies listed by the scan once, and loads each generation of the
-other files into a collectible context.</p>
 <h2 id="tests">TESTS</h2>
-<p><code>ReloadContractScannerTests</code> compiles and stages a small product with
-Release optimization. It checks the rule code for each violation and an
-empty result for the clean layout. <code>DevModeRetentionAnalyzerTests</code> seeds
-each source rule next to the form that the rule accepts, and checks that
-the analyzer stable tier matches <code>StableAssemblyNames</code>.
-<code>DevModeLifetimeAnalyzerTests</code> checks which Revit and dispatcher calls the
-analyzer accepts.</p>
-<h2 id="limits">LIMITS</h2>
-<ul>
-<li>The scan follows stack values through branch predecessors and
-reaching local stores. An incomplete walk yields an unknown value.
-It also treats containers with open element types as unknown when
-their contents are opaque. A stable member that can hold a reloadable
-object treats an unknown store as reloadable.</li>
-<li>Keep event subscriptions and their removals in the same image. The
-matching checks use local method and field definitions to establish
-handler identity and cleanup reachability. Each removal covers one
-subscription when the check sees both additions in the same flow.</li>
-<li>A receiver walk that reaches its depth limit requires a matching
-removal. The scan cannot rule out a host root on that path.</li>
-<li>The checks are static. The retirement proof of a harness shows whether
-a generation unloads.</li>
-</ul>
+<p><code>ReloadContractScannerTests</code> checks exact staging, host references and tool
+rules with compiled images. <code>DevModeRetentionAnalyzerTests</code> checks tool
+retention, reflection-based JSON calls and the evaluated stable merge inputs.
+<code>DevModeLifetimeAnalyzerTests</code>
+checks Revit events, dispatcher calls and the window-show ban. For live
+startup and Sandbox acceptance, see <a href="../developing/testing-tools.html">Testing Tools</a>.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="assembly-loading.html">Assembly Loading</a>,
 <a href="build-pipeline.html">Build Pipeline</a>,

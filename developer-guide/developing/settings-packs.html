@@ -113,31 +113,54 @@ Local test projects disable reflection-based JSON serialization.
 and <code>double</code>. Other scalar types use their serializer metadata.</li>
 <li>In <code>RegisterSettingsPacks</code>, call <code>AddDbtSettingsPackDefinition</code> with the
 manifest, context factory and view factory. Set the view's <code>DataContext</code>
-to the supplied context. For a declared warning, implement
+to the supplied context. <code>SettingsPackView</code> loads an embedded view with
+a keyed behavior and owns its scope. For a declared warning, implement
 <code>ISettingsWarningContext</code> and return the owned <code>WarningId</code>. The validator
 skips warning evaluation for contexts that omit that interface.
 <code>JoistGirderWeightToolModule</code> shows this pattern.</li>
 </ol>
-<p>App requires an unkeyed <code>SettingsSection&lt;TOptions&gt;</code> registration for each pack factory.
-Registrations of the same unkeyed <code>SettingsSection&lt;TOptions&gt;</code> type must use the same instance.
+<p>Each pack factory resolves its unkeyed <code>SettingsSection&lt;TOptions&gt;</code> from the owning tool provider.
 App accepts pack factory registrations through <code>AddDbtSettingsPackDefinition</code>, which supplies metadata for validation.
 App validates the names of registered settings sections, pack keys and warning
 IDs. A collision skips the later module and names it in the startup banner.
 The settings catalog includes packs from shipped and drop-in tools that pass
 registration.</p>
 <h3 id="runtime-and-context-ownership">Runtime and context ownership</h3>
+<p><code>SettingsCatalog.Packs</code> returns <code>SettingsPackInfo</code> values with the tool ID,
+pack key, title and ribbon panel. <code>OpenPack(key, hostContext)</code> opens the
+registered pack and holds its tool lease until the runtime closes. An
+unavailable key raises <code>KeyNotFoundException</code>. <code>SettingsCatalog.Changed</code>
+reports <code>SettingsCatalogChangedEventArgs.ToolId</code> after App publishes or
+withdraws a tool's packs. Read <code>Packs</code> to refresh the list.
+Retirement withdraws that tool's warning state and closes its leased packs.</p>
+<p>Call <code>SettingsCatalog.AcquirePacks</code> with the runtimes used in a persistence
+operation. Admission releases any acquired leases if a pack rejects the
+operation. Hold the returned lease through the write and post-commit work.
+Validation can finish for a withdrawn pack. Its warnings stay withdrawn.
+Pack disposal waits for admitted work and releases the context on its owner
+dispatcher.</p>
 <p><code>SettingsPackRuntime</code> owns one context and its bound warnings. It copies
 persisted options before loading the editor. <code>CreateCurrentWrite</code> takes a
 snapshot of the draft. <code>CreateDefaultWrite</code> builds default options.
 The runtime disposes its context even when it creates no view.</p>
+<p>The Settings window embeds <code>App/Views/SettingsWindow.xaml</code> in <code>dbtools.Settings</code>.
+<code>SettingsWindowFactory</code> reads the scope ID from the compiled tool manifest.
+Its modal session owns the view scope used to load that resource.
+The editor opens each pack through the catalog. When a contributor retires,
+the editor removes its rows and releases their views, drafts and subscriptions.
+Other pack rows keep their drafts. Save, Reset and Recovery hold operation
+leases on the admitted packs through persistence and post-commit work.</p>
 <p>Settings builds its pack sections from the registered packs' panel
-names. Panels follow the order supplied by <code>ToolRegistry.PanelNames</code>.
-The same registry supplies the switches under <strong>General</strong> &gt; <strong>Panels</strong>.</p>
+names. <code>RibbonPanelCatalog.Names</code> supplies the published panel order and the
+switches under <strong>General</strong> &gt; <strong>Panels</strong>.</p>
 <h3 id="sandbox-editor">Sandbox editor</h3>
 <p><code>SettingsWindowSandbox</code> creates a temporary directory for each editor sample.
 It seeds the populated cases and passes the directory and <code>settings.json</code> path
 to <code>SandboxWindowContext.CreateWindowServices</code> before registering the packs.
-The product settings provider reads and writes that file. The session deletes
+The editor opens the registered packs through the catalog, including Foundation
+Tags. The sample expands each pack's panel and lets the dispatcher process
+the view's <code>Loaded</code> event before checking that the view loaded. The
+product settings provider reads and writes the sample file. The session deletes
 the directory when it retires. See <a href="sandbox-integration.html#steps">Sandbox Integration</a>.</p>
 <h2 id="contracts">CONTRACTS</h2>
 <ol>
@@ -147,9 +170,11 @@ value fails the read.</li>
 <li><code>CommitAsync</code> serializes one batch of section writes. It locks the file
 across processes, rereads it and atomically replaces the written
 sections, preserving unrelated values.</li>
-<li><code>RecoverAsync</code> preserves the original per-year file as raw bytes before
-it publishes defaults. It leaves application defaults outside the
-operation. A completed preservation copy remains if publication fails.</li>
+<li>App supplies <code>ISettingsRecovery</code> to the shipped tool that owns the
+<code>dbtools.Settings</code> ribbon command on the reserved Settings panel.
+<code>SettingsPersistenceWorkflow</code> uses it to preserve the original per-year
+file as raw bytes before publishing defaults. A completed preservation
+copy remains if publication fails. Recovery and commits share the per-year writer.</li>
 <li>For a programmatic write, use <code>SettingsSection&lt;TOptions&gt;.CreateWrite</code>
 with the desired options and pass the write to <code>CommitAsync</code>. Read
 settings again when work requires the saved result.</li>
@@ -169,6 +194,8 @@ settings. Reset commits defaults before it loads them into the editor.</li>
 <p><code>SettingsPackServiceCollectionExtensionsTests</code> covers definitions.
 <code>SettingsPackRuntimeTests</code> covers context ownership and snapshots.
 <code>SettingsPersistenceWorkflowTests</code> covers writes and post-commit behavior.
+<code>SettingsPackRetirementTests</code> checks release and persistence when a contributor
+retires before or during a save.
 <code>SettingsTestComposition</code> uses <code>AddDbtSettingsServices</code> to share one
 catalog, warning service and publisher. The window view-model fixtures
 create their editor through the tool's registered <code>SettingsEditorFactory</code>.

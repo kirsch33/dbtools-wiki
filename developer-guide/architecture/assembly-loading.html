@@ -118,8 +118,12 @@ before loading the DLL. It compares the year with the build year of
 <code>dbtools.Core</code>. On a mismatch, it skips the DLL and reports both years.
 The check applies to shipped and drop-in DLLs with any reference set.</p>
 <p>The loader loads only <code>&lt;folder&gt;/&lt;folder&gt;.dll</code> from each tool folder into
-the host's load context. A <a href="../../user-guide/installation.html#adding-a-tool">drop-in tool</a>
-uses one assembly that references only dbtools, Revit and .NET assemblies.
+the host's load context. It loads shipped DLLs by path and profile DLLs
+from memory. On Windows, loading leaves the profile DLL unlocked.
+Restart Revit to load changed drop-in DLL bytes.
+The loader reads the drop-in's <code>&lt;folder&gt;/&lt;folder&gt;.pdb</code> into memory when present for source locations in session-log stack traces.
+A <a href="../../user-guide/installation.html#adding-a-tool">drop-in tool</a> uses one
+assembly that references only dbtools, Revit and .NET assemblies.
 App registers shipped tools first. The registrar validates registered
 settings section names, pack keys, warning IDs and service descriptors.
 The DI provider checks staged descriptors with accepted keyed descriptors of
@@ -151,8 +155,8 @@ startup failures.
 Settings packs and sections
 follow the <a href="../developing/settings-packs.html#registration">settings registration checks</a>.</p>
 <h3 id="merged-libraries">Merged libraries</h3>
-<p>Core owns CommunityToolkit.Mvvm and CSharpFunctionalExtensions. Presentation owns the HelixToolkit, SharpDX,
-Serilog and Microsoft.Extensions merge inputs. SGT owns LibTessDotNet.
+<p>Core owns CommunityToolkit.Mvvm, CSharpFunctionalExtensions and LibTessDotNet. Presentation owns the HelixToolkit, SharpDX,
+Serilog and Microsoft.Extensions merge inputs.
 <code>AssemblyMerges.props</code> lists the exact owners and which APIs remain public.
 <code>MergeReferenceGuard</code> checks the resulting reference identities.
 For a NuGet input, use its package ID as the <code>DBT_MergeAssembly</code>
@@ -160,14 +164,10 @@ For a NuGet input, use its package ID as the <code>DBT_MergeAssembly</code>
 <code>PackageReference</code> items.</p>
 <p>The merge serves two needs:</p>
 <ul>
-<li><strong>Dev Mode tiers.</strong> Dev Mode keeps <code>dbtools.Presentation</code> loaded across
-reloads and loads App, Core and the tool assemblies again in a collectible
-context for each generation. A merged library lives in the tier of its
-owner. Serilog and the Microsoft.Extensions libraries merge into
-Presentation. Keeping Serilog in the stable tier keeps its <code>[ThreadStatic]</code>
-fields out of collectible assemblies. In .NET 9 and .NET 10 builds that
-lack the runtime fix, reuse of a collectible thread-static slot after
-unload can corrupt memory. See the <a href="https://github.com/dotnet/runtime/pull/136481">.NET 10 CoreCLR backport</a>.</li>
+<li><strong>Reload contract.</strong> The stage declares App, Core and Presentation as
+host assemblies. Each merged library follows the lifetime of its owner.
+Serilog merges into Presentation, so its <code>[ThreadStatic]</code> fields live in
+the stable tier. See the <a href="reloadable-addin-contract.html#tiers">reload contract tiers</a>.</li>
 <li><strong>Shared load context.</strong> A host can load several add-ins into one load
 context. The context holds one version per simple assembly name. A
 reference can bind to a previously loaded assembly if its version meets
@@ -183,8 +183,11 @@ See the <a href="https://learn.microsoft.com/en-us/dotnet/core/dependency-loadin
 It returns the root assembly when the names match. Otherwise it requires
 <code>Tools/&lt;name&gt;/&lt;name&gt;.dll</code> beside the root and checks the file's simple name.</li>
 <li>Within the root load context, reuse requires an identical full identity
-and file path. A conflict fails with the expected and actual identity or
-location. The resolver searches only the declared file.</li>
+and source path. A drop-in also requires identical image contents.
+The resolver stores drop-in paths and hashes in framework types so the
+context's weak-table entry permits unload.
+Tool retirement releases the tool's services and routes. Loaded assemblies
+follow the host load context's lifetime.</li>
 <li><code>ToolWindowCallbackScope</code> sets contextual reflection to the owning
 assembly and suppresses <code>ExecutionContext</code> flow across callbacks.</li>
 <li>Distribution validation checks candidate bytes and assembly identities.
@@ -192,13 +195,13 @@ Resolution uses the file path and assembly identity. See
 <a href="build-pipeline.html">Build Pipeline</a> for source-derived versions and hashes.</li>
 </ol>
 <h3 id="dev-mode-lifetime">Dev Mode lifetime</h3>
-<p>Route Revit application subscriptions through Core's hooks (<code>DBTDEV002</code>).
-Use Core's dispatcher operation registry for queued dispatcher work
-(<code>DBTDEV003</code>). Show reloadable windows through Core's tool-window registry.
-The <code>RS0030</code> rule in <code>BannedSymbols.DevMode.txt</code> rejects direct
-<code>Window.Show</code> and <code>Window.ShowDialog</code> calls from reloadable product code.</p>
-<p><a href="reloadable-addin-contract.html">Reloadable Add-In Contract</a> lists every
-rule that lets a generation unload, with its check.</p>
+<p>In App, Core and tools, route Revit application subscriptions through Core's
+hooks (<code>DBTDEV002</code>) and queued dispatcher work through Core's dispatcher
+operation registry (<code>DBTDEV003</code>). Show tool windows through Core's registry.
+The <code>RS0030</code> rule in <code>BannedSymbols.DevMode.txt</code> rejects direct calls to
+<code>Window.Show</code> and <code>Window.ShowDialog</code> in these assemblies.</p>
+<p>The staged graph and tool retention rules are listed in the
+<a href="reloadable-addin-contract.html">Reloadable Add-In Contract</a>.</p>
 <p>Use a <code>SuppressMessage</code> on an individual member only when necessary.
 Give the rule ID and a nonblank justification.</p>
 <h2 id="flow">FLOW</h2>
@@ -212,8 +215,8 @@ validate <code>DBT_USER_DATA_DIR</code> and enter <code>AppStartupBoundary.Start
 </ol>
 <h3 id="hosted-tests-and-dev-mode">Hosted tests and Dev Mode</h3>
 <p>A separate load context lets the daemon start its copy while the installed
-entry stays idle. Dev Mode keeps Presentation loaded across product
-generations. See <a href="test-pipeline.html">Test Pipeline</a> and
+entry stays idle. The on-demand Dev Mode scenario reuses Presentation while
+loading product generations. See <a href="test-pipeline.html">Test Pipeline</a> and
 <a href="build-pipeline.html#dev-mode-scenario">Dev Mode scenario</a>.</p>
 <h3 id="sandbox">Sandbox</h3>
 <p>Sandbox validates the selected year before it starts WPF. See
@@ -221,8 +224,9 @@ generations. See <a href="test-pipeline.html">Test Pipeline</a> and
 <h2 id="tests">TESTS</h2>
 <p><code>ToolAssemblyResolverTests</code> covers the declared path, identity and context
 requirements. <code>ToolDiscoveryTests</code> registers a drop-in command and checks
-that a matching shipped DLL claims its ID. <code>ToolModuleCatalogTests</code> checks
-that a DLL for a different year stays unloaded and leaves its ID available.
+that a matching shipped DLL claims its ID. It deletes a loaded drop-in's
+source DLL. <code>ToolModuleCatalogTests</code> checks year rejection and reuse of
+unchanged drop-ins from their declared paths.
 <code>AppToolModuleRegistrarTests</code> covers registration conflicts, descriptor validation,
 provider rebuilds, view task validation and alert resource lookup.
 <code>AddinIdleTests</code> checks the idle condition. <code>MergeReferenceGuardTests</code>

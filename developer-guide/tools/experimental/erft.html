@@ -103,10 +103,13 @@ See <a href="../../../user-guide/tools/erft.html">Extreme Roof Framing Tool</a>.
 <p><code>manifest.yml</code> gives <code>ErftNewCommand</code> panel <code>Testing</code> and profile <code>InlineUi</code>.
 The <code>sandboxWindows</code> entry <code>dbtools.ERFT.Main</code> uses <code>ErftWindowDesignTimeViewModel</code>.
 <code>ErftWindowDesignTimeViewModelTests</code> checks that model's defaults.
-<code>WindowSession.EnsureSession</code> loads the embedded <code>App/Views/ErftWindow.xaml</code>
-and repeats the manifest dimensions.</p>
+<code>WindowSession.EnsureSession</code> opens the embedded <code>App/Views/ErftWindow.xaml</code>
+through a <code>ToolViewScope</code> and repeats the manifest dimensions.
+<code>ErftViewParts</code> reads the scope ID from the compiled tool manifest and
+registers the window interaction behavior.</p>
 <p>For <strong>Edit ERFT</strong>, see <code>ErftContextualRibbonInjector.BuildButton</code>.
-<code>ErftCompositionContractsTests</code> checks the hook registration.
+<code>ErftToolModule</code> registers the hook as an <code>IHookLifecycle</code> in ERFT's
+<code>ToolContext</code>. The callback opens an ERFT run on a later Revit turn.
 <code>FindTargetTabs</code> looks for <strong>Structural Columns</strong>, <strong>Structural Framing</strong> and
 <strong>Multi-Select</strong>, with <strong>Multi</strong> and <strong>Multi-Category</strong> as fallbacks.
 <code>ReadSelectedSystemIds</code> uses <code>CollectTaggedSelection</code> to filter IDs by
@@ -114,8 +117,13 @@ structural category and ERFT schema before reading entities. A valid entity must
 <code>Tag</code> equal to <code>ERFT</code> and a nonblank <code>SystemId</code>.
 <code>ContextualEditCommandType</code> names <code>ErftNewCommand</code>.</p>
 <p><code>ErftWindowInteractionBehavior</code> handles Escape and clicks outside grid rows.
+The view scope detaches its input handlers on close. Retirement also releases
+the modal interaction subscriptions and the 3D preview presenter.
 Model readers live in <code>Features/Operations/</code>. <code>PreviewSceneBuilder</code> prepares
-the preview scene, and <code>PreviewProjector</code> converts it for the shared presenter.</p>
+the preview scene: it caps each member type once through the Core profile cap
+and lists a type it cannot cap in <code>PreviewScene.CapFailures</code>, which the window
+names in its partial-preview note. <code>PreviewProjector</code> converts the scene for
+the shared presenter.</p>
 <h2 id="contracts">CONTRACTS</h2>
 <ul>
 <li><code>AddErft</code> scopes <code>AdjustmentPlanStore</code> per run (<code>ServiceCollectionExtensionsTests</code>).</li>
@@ -149,7 +157,12 @@ and normals with <code>GetTotalTransform</code> (<code>TargetGeometryBuilderTest
 <code>TargetSurfaceProjector</code> projects vertically to the eligible surface
 nearest the member end. At equal distances, it uses the lower elevation.
 It accepts the closest edge of a triangle when the plan miss is within
-<code>Application.VertexTolerance</code> (<code>TargetSurfaceProjectorTests</code>).</li>
+<code>Application.VertexTolerance</code>. <code>Project</code> takes an extension limit: a
+larger plan miss up to that limit takes the elevation of the nearest
+triangle's plane and reports the distance as <code>ExtensionFeet</code>.
+<code>AdjustmentEvaluator</code> passes <code>EdgeExtensionLimitFeet</code> (1 ft), or no limit
+for <code>AdjustmentResolutionKind.ExtendTarget</code>. <code>GetTargetElevation</code> uses no
+extension (<code>TargetSurfaceProjectorTests</code>).</li>
 <li><code>FramingGraphBuilder</code> groups remaining free ends by beam ID, with one end
 per beam and every pair within 1/2 in. in three dimensions.
 <code>AdjustmentEvaluator</code> picks a shared splice target from rounded projected
@@ -162,12 +175,38 @@ Nearest. A follower uses the support elevation at the followed end.
 <code>RoundingEvaluator</code> treats a change with magnitude 0.000001 ft or less as
 zero. It normalizes whole and half steps within that distance
 (<code>AdjustmentCalculationTests</code>).</li>
+<li>A beam whose only failures are failed supports keeps status <code>Error</code>
+and lists the root failures in <code>BeamAdjustment.WaitsOn</code>; its
+<code>ErrorMessage</code> is <code>Waits on &lt;member&gt;.</code>. A root failure is a member that
+fails on its own. A dependent inherits the roots of a waiting support,
+and both the support and its own roots when the support fails on its own
+and also waits. <code>AdjustmentPlan.WaitingCount</code> counts these rows.</li>
+<li><code>TargetSurfaceProjector.Project</code> finds the nearest plan distance over all
+triangles first. Triangles within the vertex tolerance of it, and within
+the extension limit, tie; the vertically nearest, then the lower, wins.
+It reports the chosen triangle's distance.</li>
+<li>A shared splice whose ends use different targets and reach different
+rounded elevations fails every end of the splice.</li>
+<li><code>AdjustmentResolution</code> on <code>ColumnAdjustment</code> and <code>BeamAdjustment</code> replaces the
+default projection. <code>ExtendsTarget</code> lifts the extension limit on the
+member's own target (<code>ExtendTarget</code> for the plan target, <code>OtherTarget</code>
+with the flag for a row target); <code>AdjustmentPlan.ExtendTargets</code> sets it.
+<code>OtherTarget</code> projects onto <code>AdjustmentResolution.Target</code>; a target with
+null <code>Geometry</code> fails the row. <code>KeepElevation</code> keeps the offsets and
+supports dependents at the current elevation. <code>Exclude</code> keeps the
+offsets, and a beam end that rests on the member projects as a free end.
+A free end that follows the end of a kept beam stays at that end's
+current elevation; one that follows an excluded beam projects. A new
+plan target clears <code>ExtendTarget</code>. <code>AdjustmentPlan.SetResolution</code> is the one entry
+point; the window commands and <code>TargetRepickWorkflow.ApplyTarget</code> call it
+(<code>AdjustmentEvaluatorResolutionTests</code>).</li>
 <li><code>ErftWindowViewModel.CanApply</code> checks <code>PendingCount &gt; 0</code>, zero row errors
 and valid tolerance. <code>ErftWindowViewModelTests</code> covers row errors and
 tolerance, including the 0.01 in custom minimum.</li>
 <li>During <strong>Apply</strong>, <code>WindowSession.Interaction</code> ignores apply and pick requests.
 <code>ErftWindowViewModel.CanClose</code> blocks closing. An expected Apply failure
-keeps the window open. <code>WindowSessionTests</code> checks these gates and the
+keeps the window open. The run cancellation token stops preparation, repeat picks
+and Apply when ERFT retires. <code>WindowSessionTests</code> checks the modal gates and the
 <code>ShowModal</code> overload that rethrows a thrown Apply exception.</li>
 <li><code>AdjustmentPlanExecutor</code> rejects row errors and skips writes when nothing
 is pending (<code>AdjustmentPlanExecutorTests</code>).</li>
@@ -180,10 +219,19 @@ for stored member resolution.</p>
 <p><code>FramingAdjustmentWorkflow.RunSession</code> starts the <code>Extreme Roof Framing Tool</code>
 transaction group before preparation. On success it assimilates the group
 into one Undo entry before showing the success alert. Canceling or failing
-the session rolls back the group.</p>
+the session rolls back the group. <code>ITransactionGroupService</code> uses
+<code>IRevitRunScope.RunCleanupAsync</code> for owned rollback during retirement.</p>
 <p><code>WindowSession</code> reuses the shell after <strong>Pick</strong> (<code>WindowSessionTests</code>).
 <code>TargetRepickWorkflow.Repick</code> preserves the plan if target resolution fails
-(<code>TargetRepickWorkflowTests</code>).</p>
+(<code>TargetRepickWorkflowTests</code>). The row command <strong>Pick Target</strong> sets
+<code>ErftWindowViewModel.RepickMemberIds</code>; <code>FramingAdjustmentWorkflow</code> passes
+<code>IWindowSession.RepickMemberIds</code> to <code>Repick</code>, which gives those members an
+<code>OtherTarget</code> resolution in place of replacing the plan target. The
+internal <code>RunNewModalFlow</code> and <code>RunEditModalFlow</code> overloads take the re-pick
+as a <code>RepickPick</code> function, so the hosted journey supplies the picked
+target.
+<code>ErftWindowInteractionBehavior</code> forwards the selected items of both grids to
+<code>IErftWindowInteractionSurface.SetSelectedRows</code>.</p>
 <p><code>MemberProfileExtractor</code> passes <code>ERFT Extract Member Profile</code>,
 <code>ERFT Extract Member Profile Bake</code> and <code>ERFT Extract Member Profile Cleanup</code>
 to separate transactions per member type inside the session group.
@@ -210,6 +258,18 @@ with <code>SystemRepository/DuplicateSystemRecords</code>.</p>
 <p><code>AdjustmentWriter.TagElement</code> sets <code>Tag</code>, <code>SystemId</code>, <code>MemberRole</code>,
 <code>OriginalOffset</code> and <code>Timestamp</code>. <code>StoredPlanMapperTests</code> checks the JSON
 shape and inclusion of every plan row.</p>
+<p><code>StoredColumnAdjustment.Resolution</code> and <code>StoredBeamAdjustment.Resolution</code>
+hold a <code>StoredAdjustmentResolution</code>, omitted when the member has none. An
+<code>otherTarget</code> entry stores the target IDs, not its geometry.
+<code>EditReconstructionBuilder.TryCreatePlan</code> calls
+<code>StoredPlanMapper.RestoreResolutions</code>, which reads each stored target once
+through <code>TargetGeometryResolver</code>. A target that cannot be read keeps its
+reference as a <code>PlanTarget</code> with null <code>Geometry</code> and the resolver's
+diagnostic text, and adds a <code>StoredMemberTargetUnavailable</code> diagnostic.
+<code>RestoreResolutions</code> and a successful <code>AdjustmentWriter.ApplyAsync</code> set
+<code>AdjustmentPlan.SavedResolutionSignature</code>. While
+<code>HasUnsavedResolutionChanges</code> is true, <code>ErftWindowViewModel.CanApply</code> and
+<code>AdjustmentPlanExecutor</code> accept a plan with no pending row and save it.</p>
 <p><code>StorageSchema.GetOrCreateElementSchema</code>, <code>SystemPlanRepository.ValidateSystemSchema</code>
 and <code>StorageSchema.IsElementSchemaCompatible</code> compare schema names and required
 simple <code>string</code> fields. <code>StorageSchemaFieldValidatorTests</code> checks field
@@ -225,9 +285,11 @@ checks the command proxy. <code>DevModeScenarioTests.Routes</code> excludes the 
 route. <code>TargetSelectionPicker</code> ties each prompt to its own Revit pick.
 <code>NotificationBannerHost</code> logs the prompt text when it closes.</p>
 <p><code>AdjustmentEvaluator</code> keeps the original offsets on error rows and records
-the reason in <code>ErrorMessage</code>. The <strong>Status</strong> cells show that reason as a
-tooltip. An underside miss can report the plan distance. A failed follower
-names the followed end and its support when available.</p>
+the reason in <code>ErrorMessage</code>. The <strong>Status</strong> cells show its first line under
+the status and the full reason as a tooltip. An underside miss reports the
+plan distance and the edge extension limit. <code>AdjustmentRowStatus</code> formats
+the status and the line under it. The evaluator logs a warning for each root
+failure and counts waiting rows in its summary line.</p>
 <p>For <strong>Apply</strong> alerts, see <code>WindowSession.ShowNoPlanToApply</code>, <code>ShowApplyFailure</code>
 and <code>ShowApplySuccess</code>. See <code>SourceSelectionPicker.ShowConcreteFilterToast</code>
 for the concrete-filter message. <code>SelectionDiagnostic.Describe</code> formats
@@ -239,9 +301,12 @@ in offset refusals.
 <code>FramingAdjustmentFailure.Tag</code> formats codes as <code>[SpecFail/&lt;code&gt;]</code>.</p>
 <h2 id="tests">TESTS</h2>
 <pre><code class="lang-bash">dotnet test testing/Daemon/Pure/ERFT.Pure.Entry.csproj
-DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/ERFT.Hosted.Entry.csproj
+dotnet test testing/Daemon/Hosted/ERFT.Hosted.Entry.csproj -- dbtools-daemon.Years=2026
+dotnet test testing/Daemon/Hosted/ERFT.HostedTurns.Hosted.Entry.csproj -- dbtools-daemon.Years=2026
 </code></pre>
-<p><code>ErftRevitTestBase</code> resolves <code>&lt;year&gt;/dbtools_test_model.rvt</code>.
+<p><code>ErftRevitTestBase</code> resolves <code>&lt;year&gt;/dbtools_test_model.rvt</code> and creates run
+scopes from ERFT's <code>ToolContext</code>. Isolated fixtures register replacements
+with <code>AppHostedComposition.BuildServiceProvider</code> through <code>configureTool</code>.
 <code>OffsetParameterTests</code> checks the missing, read-only and nonnumeric
 offset cases through the same classifier that preparation and Apply use.
 <code>TargetGeometryReaderTests</code> checks a footprint roof's base-level label,
@@ -256,13 +321,34 @@ or error. Apply reports the ID of a beam deleted after plan construction.
 After a failed Apply, the column offset and tag are unchanged and the
 attempted plan is absent. The fixture also checks removal of retired
 entities and empty <code>DataStorage</code> records in a rollback-only group.
-<code>ErftWindowSmokeTests</code> checks that the shell uses the Revit main window as
-its owner. The Sandbox case <code>dbtools.ERFT.escape-selection</code> checks that Escape
-clears the beam and column selections while the modal window remains open.
+<code>ErftContextualEditHostedTurnTests</code> checks that a tagged column or beam opens
+the stored plan in ERFT's <code>ToolContext</code> on a later native turn. It also checks
+that retirement removes the contextual button.
+The Sandbox case <code>dbtools.ERFT.escape-selection</code> checks the window owner and
+checks that Escape clears both selections while the window remains open.
 The Cancel button leaves Escape handling to the shell.
+The Sandbox case <code>dbtools.ERFT.error-row</code> scrolls the sample's Error beam 40505
+into view and checks that its Status cell shows the status and the cause.
+The Sandbox case <code>dbtools.ERFT.row-resolution</code> selects the failed edge column
+of <code>ErftWindowDesignTimeViewModel</code> in <code>ColumnsDataGrid</code>, runs the
+<strong>Keep Elevation</strong> button and checks the start and end changes of the beam
+that waited on it. The case <code>dbtools.ERFT.right-click-selection</code> checks
+that a right-click selects an unselected row alone and keeps a
+multi-selection that contains the clicked row; rows enable
+<code>SelectOnRightClickBehavior</code> only while unselected.
+<code>FramingAdjustmentEndToEndTests</code> picks a target for one column through the
+modal loop, applies, and checks the restored row target on Edit.
+The Sandbox case <code>dbtools.ERFT.apply-failure-owner</code> shows the Apply failure
+alert in its modal loop with the owner that <code>WindowSession</code> resolves for the
+shown window. It checks that the shown alert has a window handle and that its
+native owner (<code>GetWindow</code> with <code>GW_OWNER</code>) is the ERFT window, then closes the
+alert.
+The Sandbox case <code>dbtools.ERFT.preview-3d-scene</code> draws the sample roof framing
+with the first beam selected; <code>dbtools.ERFT.preview-3d-scene-light</code> draws it
+in the Light theme.
 <code>TargetSelectionPickerTests</code> checks the fallback to host selection after a
 canceled linked pick. <code>FramingAdjustmentWorkflowTests</code> checks the transaction
-rollback when both target picks are canceled.
+rollback when both target picks are canceled or the run stops at commit.
 See <a href="../../developing/testing-tools.html#model-paths">Model paths</a>.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="../../developing/hooks.html">Hooks</a>,

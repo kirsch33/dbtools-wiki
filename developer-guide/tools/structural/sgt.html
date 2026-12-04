@@ -98,14 +98,15 @@ entry     SgtToolModule
 command   SgtCommand                        (run profile InlineUi)
 hook      ContextualEditHook                (Edit SGT Wall on Modify | Structural Framing)
 window    App/Views/SgtWindow.xaml          (raw embedded XAML; sandbox window dbtools.SGT.Main)
-stable    src/dbtools.Presentation/Tools/SGT/, src/dbtools.Presentation/StructuralPreview/
+stable    src/dbtools.Presentation/StructuralPreview/
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p><code>SgtCommand</code> calls <code>NewSessionWorkflow</code>. The workflow passes a
+<p><code>SgtCommand</code> calls <code>NewSessionWorkflow</code>. The workflow resolves the wall picker,
+prompt and session builder from SGT's <code>ToolContext</code>. It passes a
 <code>WindowSessionLaunchRequest.New</code> with a wall target to <code>SgtWindowSession.RunModalFlowAsync</code>.
-<code>ContextualEditHook</code> passes an <code>Edit</code> request with a <code>SystemId</code> to
-<code>ContextualEditModalLaunch</code>. <code>SgtToolModule</code> binds that delegate to the
-same modal runner on the contextual button's Revit callback.
+<code>SgtToolModule</code> registers <code>ContextualEditHook</code> as an <code>IHookLifecycle</code>.
+The contextual button queues a Revit callback. The callback admits an SGT run
+and passes an <code>Edit</code> request with a <code>SystemId</code> to the same modal runner.
 <code>SgtWindowSession</code> starts one transaction group for the modal window.
 Wall analysis builds a <code>Plan</code>. The window edits it through <code>PlanStore</code>.
 Preview and placement read the same resolved member contracts.</p>
@@ -163,9 +164,16 @@ host.</p>
 <p><code>TemporaryTransactionRunner</code> sets <code>ClearAfterRollback</code> on each transaction
 it starts, before probe work runs. Revit clears posted failures silently
 during rollback.</p>
-<p>Presentation holds the stable WPF side: the grid and preview behaviors and
-drag input in <code>Tools/SGT/</code>, and the Helix viewport behind
-<code>IStructuralPreview3D</code>. SGT code has no Helix reference.</p>
+<p><code>SgtViewParts</code> reads the scope ID from the compiled tool manifest and
+registers the view parts and behaviors.
+<code>SgtWindowRawViewComposer</code> loads the five feature views from that scope.
+<code>ToolView.Behaviors</code> binds grid, flyout, input and preview handlers when their
+elements load, and releases the handlers when the elements unload or the
+scope retires. Change Review binds decisions through <code>ToolViewPart</code>.
+<code>SgtWindowDragInput</code> serves the window and preview.
+<code>SgtDataGridTextCommitBehavior</code> commits edits in the <strong>Girts</strong> and <strong>Openings</strong> grids.
+The SGT views use Presentation's shared theme dictionary and its Helix
+viewport behind <code>IStructuralPreview3D</code>.</p>
 <p><code>PreviewElevationRenderer</code> uses the theme's <code>StrokeField</code> for the wall outline
 and <code>SurfaceCard</code> for the fill. All preview dashes and gaps use units of
 stroke thickness. The display scale applies to the stroke thickness.</p>
@@ -187,7 +195,9 @@ assimilates the group only when all of these hold: the close requests a
 commit, startup succeeded, no failure is recorded, and
 <code>IsGroupHealthyAsync</code> is true. Every other end rolls back: Cancel, the
 window's close box, a failed command, a handled UI error, and retirement
-of the window by its shell. <code>WindowSessionLifecycleTests</code> checks this.</p>
+of the window by its shell. <code>ITransactionGroupService</code> runs owned rollback
+through <code>IRevitRunScope.RunCleanupAsync</code> after the tool stops admitting work.
+<code>WindowSessionLifecycleTests</code> checks the close outcomes.</p>
 </li>
 <li><p><strong>Plan admission.</strong> <code>PlanStore.Initialize</code> and <code>Update</code> change a
 detached copy and validate it with <code>PlanAdmissionValidator</code> before they
@@ -520,11 +530,12 @@ places members, tags them and calls
 <code>ISystemRepository.Save</code> in one transaction. A successful write closes
 the window with a commit; a failed or canceled write closes it with a
 rollback. A refused preflight keeps the window open.
-When <code>WpfDispatcher.IsPaintingProgress</code> is true,
+When <code>IWpfDispatcher.IsPaintingProgress</code> is true,
 <code>CommittedWrite</code> queues the transaction at <code>ContextIdle</code> so it runs
 after the paint frame. Dispatcher refusal or abort reports
 <code>TransactionNotCommitted</code> with the transaction name when the caller's token
-has not been canceled.
+has not been canceled. The tool's checked Revit gate rejects new writes
+once retirement begins.
 <code>WallSystemWriter</code> uses the same tag selection for retirement confirmation
 and the write. <code>RetireSystemAsync</code> compares the confirmed IDs with the current
 selection in the transaction. A changed selection returns <code>Retirement/TargetsChanged</code>.</li>
@@ -628,8 +639,8 @@ log file omits.</p>
 <p><code>dev-mode.json</code> declares the tool's <a href="../../architecture/build-pipeline.html#tool-contract">Dev Mode interactions</a>.</p>
 <pre><code class="lang-bash">dotnet test src/Tools/Structural/SGT/Tests/dbtools.SGT.Portable.Pure.Tests.csproj
 dotnet test testing/Daemon/Pure/SGT.Pure.Entry.csproj
-DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/SGT.Hosted.Entry.csproj
-DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/SGT.HostedTurns.Hosted.Entry.csproj
+dotnet test testing/Daemon/Hosted/SGT.Hosted.Entry.csproj -- dbtools-daemon.Years=2026
+dotnet test testing/Daemon/Hosted/SGT.HostedTurns.Hosted.Entry.csproj -- dbtools-daemon.Years=2026
 </code></pre>
 <table>
 <thead>
@@ -673,7 +684,10 @@ startup elevation-paint outcome. <code>PreviewPlacementParityTests</code> acknow
 the published elevation sequence during Edit startup. The fixture also checks
 that Edit analysis propagates cancellation after a successful analysis.</p>
 <p><code>ContextualEditHookHostedTurnTests</code> checks the button's initial state and waits for Revit's selection event.
-It runs <strong>Edit SGT Wall</strong> on <strong>Modify | Structural Framing</strong> and checks the system ID in the next Revit turn.
+It runs <strong>Edit SGT Wall</strong> on <strong>Modify | Structural Framing</strong> and checks the system ID and owning
+<code>ToolContext</code> in the next Revit turn. Retiring the context removes the edit button.
+<code>CommittedWriteTests</code> checks committed and rolled-back writes in an SGT run,
+and verifies that retiring the context cancels a subsequent write.
 Revit can update the ribbon after
 <code>SelectionChanged</code>. The fixture records tab identities at hook entry and at
 its next dispatcher callback. On failure it also records the SGT panel and
@@ -691,7 +705,8 @@ model, they fail.</p>
 transforms against the staged model. It checks the failure codes for a missing
 host wall, link instance or linked wall.
 <code>SystemRepositoryTests</code> loads a damaged storage row through the session's
-repository and checks that it returns the mapper failure without a warning.</p>
+repository and checks that it returns the mapper failure without a warning.
+Both fixtures capture records from the App runtime's <code>ILoggingSinkSource</code>.</p>
 <p><code>OpeningProfileLoopExtractor</code> reads Revit side-face edges in host coordinates.
 <code>OpeningProfileLoopResolver</code> identifies the perimeter and compares opening bounds
 in along-wall and elevation coordinates. <code>OpeningQueryTests</code> checks extraction
@@ -699,12 +714,18 @@ from a wall with two rectangular openings. It checks the bounds and the position
 of each loop on the transformed wall faces. It also checks the rejection detail
 when the query cannot read a discovered insert. The Portable tests check loop
 selection and deduplication.</p>
-<p><code>SgtWindowInteractionBehaviorTests</code> checks scrim, Bulk Edit and combo item
-dismissal with routed events and no visible window.
-Sandbox opens the girt and opening segment flyouts. Its interaction cases
+<p>Sandbox opens the girt and opening segment flyouts. Its interaction cases
 check girt selection and Flip, Bulk Edit and segment activation, resize
 after reload, and wheel routing between each grid and the surrounding pane.
-The 3D preview case checks the viewport host and its unavailable state.
+The <code>dbtools.SGT.preview-3d</code> case checks the viewport host and its unavailable
+state. The <code>dbtools.SGT.preview-3d-scene</code> case draws <code>PreviewSampleDataBuilder.CreateMockScene3D</code>
+with the first girt row selected; <code>dbtools.SGT.preview-3d-scene-light</code> draws it
+in the Light theme. The <code>dbtools.SGT.preview-3d-wall-layer</code> case clicks the
+exterior wall layer and checks that its text shows; <code>dbtools.SGT.preview-3d-hover</code>
+hovers the selected girt and checks its text. After the sample scene is
+presented, the <code>dbtools.SGT.preview-3d-scene-narrow</code> case narrows the 3D
+viewport host to 60 % of its width and waits for a presented frame of the new
+size whose 3D image shows a drawn scene.
 The <code>dbtools.SGT.ChangeReview.recycled-decisions</code> case checks that a temporary
 empty selection in a recycled editor preserves an opening's <strong>Ignore</strong> decision.
 It checks that selecting <strong>Keep</strong> in the editor writes the new decision.</p>

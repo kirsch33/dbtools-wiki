@@ -97,8 +97,8 @@ assembly  dbtools.dll
 entry     dbtools.App.Addin.AddinEntry
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>App starts and stops the product runtime. It discovers tool DLLs and
-composes the ribbon from their registrations. See
+<p>App starts and stops the product runtime. It discovers tool DLLs, builds
+one provider per tool and composes the ribbon from published registrations. See
 <a href="../architecture/assembly-loading.html">Assembly Loading Contract</a> for
 the installed layout and the idle copy.</p>
 <h2 id="structure">STRUCTURE</h2>
@@ -120,7 +120,7 @@ the installed layout and the idle copy.</p>
 </tr>
 <tr>
 <td><code>Composition/ToolModule/</code></td>
-<td><code>AppToolModuleRegistrar</code> validates and merges module registrations.</td>
+<td><code>AppToolModuleRegistrar</code> validates each tool provider and publishes its routes.</td>
 </tr>
 <tr>
 <td><code>Runtime/</code></td>
@@ -128,7 +128,7 @@ the installed layout and the idle copy.</p>
 </tr>
 <tr>
 <td><code>Ribbon/</code></td>
-<td>Plans, retained panel validation, native control creation and settings subscriptions.</td>
+<td>Native command slots, control plans, retained panel validation and settings subscriptions.</td>
 </tr>
 </tbody>
 </table>
@@ -137,10 +137,15 @@ the installed layout and the idle copy.</p>
 <li><code>AddinEntry</code> checks the idle condition before entering the non-inlined
 <code>AppStartupBoundary</code>. <code>AddinIdleTests</code> and <code>AddinUserDataTests</code> cover the
 entry conditions.</li>
-<li><code>AppToolModuleRegistrar</code> stages module contributions before it merges
-them into the application registry. <code>AppToolModuleRegistrarTests</code> covers
-registration conflicts and startup contribution failures.
-<code>DistributionCompositionTests</code> requires every shipped tool to register.</li>
+<li><code>AppToolModuleRegistrar</code> validates each tool before publication. Shipped
+tools register first. Each tool resolves its own services and keyed
+registrations. App reserves all of a tool's ribbon slots together after
+validation. <code>RibbonCommandSlots</code> orders tools by manifest <code>order</code> within
+each tier. Equal orders put modules first, by type name. It assigns each
+tool's slots by ribbon command ID. The 64-slot pool counts command keys
+for the Revit session.
+Renaming a command uses another slot. App skips a tool when the pool
+lacks room for its command keys.</li>
 <li><code>RibbonControlPlanBuilder</code> produces the plan shared by validation and
 creation. <code>RibbonComposition</code> rejects duplicate composition and disposes
 its own subscriptions. <code>RibbonControlPlanBuilderTests</code> covers order and
@@ -148,17 +153,34 @@ grouping.</li>
 <li><code>RibbonControlBuilder</code> validates retained controls before applying a
 plan. Append controls after the retained controls, or buttons after the
 retained items in a split button or pulldown. Preserve retained order,
-types, command bindings and stack membership and boundaries. A retained
-availability class can change to another class. Clearing it requires a
-restart. Restart Revit if the validator reports
+types, command bindings and stack membership and boundaries. A button
+uses one App slot class for both native callbacks. Re-admitting a
+command key uses its assigned slot. The plan stores decoded, frozen
+icon pairs. The ribbon state retains both Settings icon variants.
+Restart Revit if the validator reports
 <code>Restart Revit to load this ribbon definition.</code></li>
+<li><code>ToolRegistry.RetireAsync</code> withdraws the selected tool's routes and closes
+admission before canceling <code>ToolContext.Stopping</code>. The context withdraws
+contributions, closes its windows and notifications, and runs hook cleanup
+on a checked Revit turn. App logs a cleanup failure when it occurs.
+The retirement task faults after cleanup attempts settle and before
+it waits for admitted work. The failed context remains quiesced.
+Its ID stays reserved while retirement is incomplete. The registry releases
+the ID after cleanup, lease drain and provider disposal succeed.</li>
+<li>After App startup, <code>AppToolModuleRegistrar.PublishAsync</code> requires a
+retained native button and slot for each command key. It runs the tool's
+initial contribution, attaches its hooks on a Revit turn and registers
+its view-activation tasks. Task registration failure rejects the tool.
+App then runs the tool's deferred contributions and enables its retained
+routes. Successful publication clears earlier errors for that tool ID.</li>
 </ol>
 <h2 id="flow">FLOW</h2>
 <ol>
 <li><code>AppStartupLifecycle</code> reads the version through
 <code>AppStartupHost.ReadVersionNumber</code> and parses the Revit year.
 <code>AppRuntimeInitializer</code> uses that year to initialize logging and services
-and configures the static window runtime.</li>
+and configures the static window runtime. Tools resolve <code>RevitYearNumber</code> from
+their provider.</li>
 <li><code>AppStartupPreparationWorkflow</code> validates themes, prepares deferred
 startup, composes the ribbon, publishes initial effects and starts
 background startup.</li>
@@ -166,9 +188,14 @@ background startup.</li>
 of failed startup. <code>AppDeferredStartupWorkflow</code> applies the remaining
 effects when the main window becomes available.</li>
 <li><code>AppShutdownWorkflow</code> retires the created tool-window sessions first. It
-then cancels pending startup, releases handlers, detaches hooks and shuts
-down the Revit task. <code>AppRuntimeHostLifecycle.ShutdownHost</code> disposes the
-runtime before <code>WindowStaticRuntime.Reset</code> retires dispatcher work.</li>
+then cancels pending startup, releases handlers, detaches hooks and retires
+tool contexts before it releases the ribbon and shuts down the Revit task.
+Registry shutdown cancels pending host contribution withdrawal. The host
+releases ribbon and Settings subscriptions with their owners. Tool cleanup
+and admitted work can finish draining after the host services are disposed.
+Retirement faults that arrive after shutdown reach the fallback log.
+<code>AppRuntimeHostLifecycle.ShutdownHost</code> disposes the runtime before
+<code>WindowStaticRuntime.Reset</code> retires dispatcher work.</li>
 </ol>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
 <p><code>AppStartupPreparationReporter</code> records the failing phase. For failures
@@ -178,6 +205,9 @@ outside normal logging, see <a href="../troubleshooting.html#runtime">Startup an
 dotnet test testing/Daemon/Hosted/App.Hosted.Entry.csproj
 dotnet test testing/Daemon/Hosted/App.HostedTurns.Hosted.Entry.csproj
 </code></pre>
+<p><code>AppToolModuleContextTests</code> covers private service resolution, slot exhaustion
+and refusal through a retired slot. <code>DistributionCompositionTests</code> composes
+the shipped catalog.</p>
 <p><code>RibbonTestServices</code> uses the App settings and ribbon registrations.
 Each provider supplies a ribbon target, a tool registry and a temporary
 settings path. It registers one <code>RibbonComposition</code>.</p>
@@ -190,14 +220,38 @@ the lifecycle that hosted composition started.</p>
 <code>CreateLoggingRuntime</code> after the Revit year is initialized. Pass that
 runtime to <code>BuildServiceProvider</code> while the hosted App is running. The
 provider borrows the published Revit call-gate task. The optional
-<code>configure</code> callback runs after App registration. Both entry points fail
-when App skips a tool during registration. <code>EnsureRuntime</code> also checks the
+<code>configure</code> callback configures host services before tool composition.
+<code>configureTool</code> receives the tool ID and the tool's service collection
+after host services are imported. Replace or decorate registrations before
+App builds the tool provider. Await <code>ToolRegistry.RetireAsync</code> to observe
+the completion of a tool's cleanup.
+Both entry points fail when App skips a tool during registration. <code>EnsureRuntime</code> also checks the
 tool startup contributions. Dispose the provider and logging runtime in
 the fixture. See
 <a href="../developing/testing-tools.html#hosted-app-runtime">Hosted App runtime</a>.</p>
 <p><code>StageAppStartupProbe</code> in <code>AppStartupProbe.targets</code> places the
 <code>dbtools.App.StartupProbe</code> assembly in its own folder under the test
-output's <code>Tools/</code> root. App discovers the probe with the other tool DLLs.</p>
+output's <code>Tools/</code> root. <code>EmbedAppStartupProbeDropIn</code> includes the drop-in
+probe as a resource in the Hosted Turns test assembly because the daemon
+preloads managed inputs. <code>AppStartupHostedTurnTests</code> extracts the resource
+to the private profile's <code>Tools/&lt;year&gt;/</code> directory before starting App.
+It creates and activates a temporary 3D view in the staged project.
+It selects a structural framing element for the availability check.
+It reads the <code>RibbonPanel</code>, <code>PushButton</code> and underlying Autodesk.Windows
+item on Revit API turns. The fixture calls the availability and command
+classes named by the button. It checks that the retired route refuses
+execution, the shipped route still runs, and the retained drop-in button
+routes to the replacement. It reads project information to confirm each
+successful command.
+It checks that the replacement hook attaches and detaches on Revit API turns.
+Cleanup restores the previous view and selection and deletes the temporary view.
+On timeout, the fixture reports the step and task status. Startup timeouts
+include Idling and startup probe state. Ribbon timeouts include slot numbers,
+the published tool generation, and call-gate state.</p>
+<p>For tab selection and clicking, use an interactive Revit session with the
+add-in installed. Open a disposable model, select the <strong>dbtools</strong> tab, and
+click a tool whose prerequisites the model meets. Check the tool's
+documented result. See <a href="../../user-guide/getting-started.html#ribbon">Ribbon</a>.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="../architecture/overview.html">Architecture overview</a>,
 <a href="../developing/hooks.html">Hooks</a>,

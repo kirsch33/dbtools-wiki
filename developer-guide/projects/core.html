@@ -129,18 +129,37 @@ The portable target compiles the explicit source list in the project file.</p>
 <td><code>UI/</code>, <code>Progress/</code></td>
 <td>Registered window sessions, dispatcher operations and progress overlays.</td>
 </tr>
+<tr>
+<td><code>ProfileCap/</code></td>
+<td><code>ProfileCapTriangulator</code>, which fills member profile loops with the even-odd rule for the SGT and ERFT 3D previews. It owns the LibTessDotNet merge.</td>
+</tr>
 </tbody>
 </table>
 <h2 id="contracts">CONTRACTS</h2>
 <h3 id="toolcommand">ToolCommand</h3>
-<p><code>ToolCommand</code> resolves services on entry to <code>Execute</code>. <code>CommandPreflight</code>
-checks admission before <code>CommandContextFactory</code> opens a run scope.
-<code>ISafeExecutor</code> reports refusals and failures. Both map to <code>Result.Cancelled</code>
-at the Revit boundary. <code>CommandPreflightTests</code> exercises admission, and
-<code>SafeExecutorTests</code> exercises the execution outcomes.</p>
+<p><code>ToolContext.Id</code> identifies the tool. <code>ToolContext.Resolve&lt;T&gt;()</code> resolves
+from its private root provider and rejects run-scoped services.
+<code>ToolContext.Stopping</code> is canceled when App retires the context.
+<code>RevitYearNumber.Value</code> gives the host release year.</p>
+<p>A <code>ToolCommand</code> overrides <code>RunAsync</code> and can override
+<code>IsCommandAvailableCore</code> to check the current selection. A command requires
+an active document by default. An application-wide command overrides
+<code>RequiresActiveDocument</code>. App supplies the Revit entry class and checks
+admission before <code>CommandContextFactory</code> opens the run scope.
+<code>ICommandContext.Resolve&lt;T&gt;()</code> resolves from that scope. The context also
+exposes the owning <code>Tool</code> and the run's <code>CancellationToken</code>.
+<code>ISafeExecutor</code> reports refusals and failures. Revit receives
+<code>Result.Cancelled</code> in both cases.</p>
 <h3 id="dispatcher-operation-retirement">Dispatcher operation retirement</h3>
-<p><code>WpfDispatcher</code> registers queued callbacks with <code>DispatcherOperationRegistry</code>.
-Retirement drops pending callbacks and releases their references. A
+<p>A tool can resolve <code>IWpfDispatcher</code> from its provider. Its dispatcher
+posts link the caller token with the tool's stopping token.
+<code>IWpfDispatcher.Queue</code> returns a dispatcher operation. Tool retirement
+aborts its pending operations and lets callbacks that started finish.
+When <code>ToolContext.Stopping</code> is canceled, <code>IWpfDispatcher</code> refuses new work.
+Window retirement callbacks run on the owning dispatcher and release UI
+state directly there.
+<code>WpfDispatcher</code> registers queued callbacks with <code>DispatcherOperationRegistry</code>.
+App shutdown drops pending callbacks and releases their references. A
 <code>Post</code> rejected or dropped at retirement leaves its returned task pending.
 <code>Queue</code> and <code>Invoke</code> reject calls after retirement, and a waiting <code>Invoke</code>
 receives a retirement exception. <code>DispatcherOperationRegistryTests</code> and
@@ -148,18 +167,69 @@ receives a retirement exception. <code>DispatcherOperationRegistryTests</code> a
 <code>WpfDispatcher.IsAvailable</code> reports whether both the dispatcher and its
 operation registry accept work. <code>WpfDispatcher.IsPaintingProgress()</code> reports
 whether the current thread is inside a progress paint frame.</p>
+<h3 id="tool-windows-and-notifications">Tool windows and notifications</h3>
+<p>Resolve <code>ToolWindowFactory</code>, <code>IAlertService</code> and <code>NotificationBannerService</code>
+from the tool provider. <code>ToolWindowFactory</code> applies an explicit
+<code>ToolWindowOptions.OwnerWindow</code> before shell initialization. The standard
+initializer uses the process owner policy when no owner is supplied.
+<code>IWindowOwnerHandleProvider.TryGetExistingOwnerHandle</code> reads an existing HWND
+synchronously on the calling thread. It returns zero when no handle is available.
+Retirement closes registered child windows before their owners. It also closes
+alerts that use the tool's body templates, removes its banner rows and cancels
+queued deliveries and actions. Banner keys identify rows within the tool and
+owner window. <code>AlertServiceFactory</code> uses a lazy window registry and queries
+template providers when the alert needs them. Use the
+<code>NotificationBannerService</code> instance to show prompts and toasts. A tool window
+resolves <code>NotificationBannerNotifierFactory</code>
+(<code>NotificationBannerService.CreateNotifier</code>) for a notifier that shows banners
+over that window and keeps the calling tool's lifetime. SGT uses it for its
+window; Settings shows feedback over its own window while it is open and over
+Revit after it closes, and the Combined Foundation Tags pack shows its
+Install/Repair feedback over the window that hosts the pack. The banner strip
+is an overlay over the top of its owner's client area, the navigation pane
+included, in every window. <code>NotificationBannerPlacement</code> places it 16 DIP, the
+window gutter, below the top of the part of the owner's client area that lies
+in the monitor work area. The strip is centered in that part, at most 900 DIP
+wide and at least 16 DIP from its left and right edges. The position stays in
+screen pixels up to native placement, so an owner and a banner on monitors
+with different DPI scales stay aligned; only the banner width and the height
+cap are in DIP. On every reposition the anchor recomputes the height cap: the
+owner cap (<code>NotificationBannerOwnerBoundsReader</code>), and no taller than that
+visible part less 32 DIP, converted to the banner's own DPI scale. The whole
+strip, with its overflow row, stays under the cap. When rows do not fit, the
+scroll viewport is sized to a whole number of rows and the rest scroll; a
+scroll position can leave a row partly in view. A row's lifetime runs only
+while at least half of it is in the viewport. A row counts as seen while it is
+in view, and after it leaves the view when its content was in view for 1 s.
+When a window closes on its own, the rows nobody saw move to the next owner;
+the strip of the default owner has no next owner, so its rows close with it;
+seen rows and keyed rows close with the window, since only the window's own
+source can dismiss a keyed row. A keyed update with new content is unseen
+again. Dismissing a keyed banner whose cause is resolved closes it at once,
+even under the pointer, and the pointer entering the strip does not restore
+it. When the cap leaves no room for one row above the overflow row, the strip
+shows no content; when the visible part leaves no room inside the gutter, the
+banner is hidden.
+Notification banners show and receive mouse clicks without taking foreground
+activation. The progress overlay is a control inside its host window.
+<code>FilePicker</code> uses the WPF owner or the active native owner directly. For other
+native owners, it creates a hidden owner window.</p>
 <h3 id="document-change-stamps">Document change stamps</h3>
 <p><code>DocumentChangeStamp.SubscribeWorksharing</code> observes successful reloads and
 synchronizations after the stamp advances. It passes the affected <code>Document</code>
 to each synchronous observer. Core logs the failing method's declaring type
 and name and continues delivery.
-Dispose the subscription before retiring the observer. <code>DocumentChangeStampTests</code>
-checks the error log and delivery after a failure and after disposal.</p>
+Dispose the subscription to stop delivery before tool retirement. Retirement
+removes observers registered through the tool provider.
+<code>DocumentChangeStampTests</code> checks delivery after a failure and after retirement.</p>
 <h3 id="shared-parameter-migration">Shared parameter migration</h3>
 <p><code>SharedParameterMigration.Migrate</code> replaces a project parameter and carries
 its values into the replacement. <code>CarryToTarget</code> carries supported schedule
 fields and view filter rules. With <code>RemoveWithParameter</code>, Revit deletes them
-with the source. <code>CheckMigrate</code> rolls back its trial changes.</p>
+with the source. <code>CheckMigrate</code> rolls back its trial changes.
+<code>RemoveWithParameter</code> can use a bound target. It keeps the target definition
+and combines the binding categories. <code>Migrate</code> deletes specified empty
+duplicates in the same transaction as the source.</p>
 <p>Use <code>SharedParameterFamilyMigration</code> on the project before <code>Migrate</code> when
 its loaded families use the source GUID. It updates the family definitions
 in that project and rejects a family document as input.
@@ -180,6 +250,15 @@ for a caller.</p>
 <h2 id="data">DATA</h2>
 <p><code>AppPaths</code> resolves the per-year settings file, <code>Logs</code> and <code>Cache</code> below the
 user data directory. See <a href="../troubleshooting.html#logs">Logs</a> for diagnostic paths.</p>
+<h2 id="diagnostics">DIAGNOSTICS</h2>
+<p><code>BufferedLogSink</code> stores exception text and renders structured tool values
+before it records the event. It preserves scalar values used by the logger
+window to display execution phases, elapsed time and correlation IDs.</p>
+<p>The logger window's Source column uses <code>MarqueeText</code> (Presentation). Text that
+does not fit is shortened in the middle. While <code>IsActive</code> (row hover or
+selection) is true, the text runs as a looping ticker; <code>AnimationsEnabled</code>
+follows <code>SystemParameters.ClientAreaAnimationKey</code>. The ticker stops when its
+row leaves the viewport or unloads.</p>
 <h2 id="tests">TESTS</h2>
 <pre><code class="lang-bash">dotnet test src/dbtools.Core/Tests/dbtools.Core.Portable.Pure.Tests.csproj
 dotnet test testing/Daemon/Pure/Core.Pure.Entry.csproj

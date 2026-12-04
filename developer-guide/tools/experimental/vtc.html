@@ -140,10 +140,12 @@ snapshot data, remapping, apply behavior, and Revit API limits.</p>
 <h2 id="contracts">CONTRACTS</h2>
 <ol>
 <li><strong>Window resources.</strong> VTC embeds the raw views under
-<code>dbtools.ToolViews.VTC.*.xaml</code>. Workspace and Inspector use
-<code>VtcResourceTemplateSelector</code> from <code>VtcComparisonViewStyles.xaml</code>.
-Each selector resolves its keyed outcome template in <code>VtcWindow.xaml</code>.
-A standalone view uses the empty fallback.</li>
+<code>dbtools.ToolViews.VTC.*.xaml</code>. <code>ToolViewExtension</code> loads child views from
+the window's <code>ToolViewScope</code>. <code>VtcViewScope</code> reads the scope ID from the
+compiled tool manifest and registers the comparison selectors and behaviors.
+Selectors resolve their keyed outcome templates in
+<code>VtcWindow.xaml</code> and supply an empty fallback to standalone views.
+The behaviors remove tree indentation and conflict glyph bindings on detach.</li>
 <li><strong>Comparison state.</strong> <code>DiffTreeNode</code> holds comparison and selection state.
 <code>TemplateApplyOutcomeProjection</code> maps <code>TemplateApplyResult</code> to setting
 keys for row feedback and filtering. <code>TemplateRuntime</code> reuses snapshots
@@ -169,8 +171,9 @@ In a workshared target, it also checks worksets with explicit visibility.
 </ol>
 <h2 id="flow">FLOW</h2>
 <ol>
-<li><code>VtcCommand</code> resolves <code>VtcWindowLauncher</code> and <code>ITransactionRunner</code> from
-the command context and constructs <code>TemplateRuntime</code>.</li>
+<li><code>VtcCommand</code> resolves <code>VtcWindowLauncher</code> and <code>DocumentChangeStamp</code> from
+its tool context. It passes the run's transaction runner and cancellation
+token to <code>TemplateRuntime</code>.</li>
 <li><code>TemplateRuntime</code> constructs <code>TemplateExtractor</code>, <code>RevitLinkSettingsAdapter</code>,
 <code>TemplateDifferenceEvaluator</code>, <code>TemplateApplier</code>, and <code>TemplateMaterializer</code>.
 <code>GetTemplateOptions</code> lists templates in name order.</li>
@@ -227,18 +230,20 @@ names the affected template.</p>
 </tr>
 <tr>
 <td><code>dbtools.VTC.Local.Tests</code></td>
-<td><code>VtcWindowViewModelHostedTests</code> covers the Revit window owner, apply, merge, link copy, and library save and load. The <code>TemplateApplier</code> fixtures check native filter, parameter, and workset writes and rollback. The extraction and link fixtures check category visibility, parameter inclusion, and native link settings and remapping.</td>
+<td><code>VtcWindowViewModelHostedTests</code> covers native apply, merge, link copy, and library save and load. The <code>TemplateApplier</code> fixtures check native filter, parameter, and workset writes and rollback. The extraction and link fixtures check category visibility, parameter inclusion, and native link settings and remapping.</td>
 </tr>
 </tbody>
 </table>
+<p><code>VtcResourceTemplateSelectorTests</code> checks ancestor resource lookup and the
+fallback for a missing template.</p>
 <p>Hosted fixtures use the shared <code>dbtools_test_model.rvt</code> and its staged Revit
 link. <code>RevitTestBase</code> resolves the run scope for <code>VtcCommand</code> through
 <code>RevitHost</code> and rolls back test changes in the same callback.
 <code>VtcWindowViewModelHostedTests</code> resolves the composition factory from that
-scope and supplies a dialog double and a temporary library. Its ownership
-test shows the shell without activation and lets the first-paint callback
-start the comparison. The workset fixture enables worksharing on a
-disposable copy of the staged model.</p>
+scope and supplies a dialog double and a temporary library.
+<code>TemplateExtractorResolutionTests</code> checks native extraction and that
+<code>RetireAsync</code> stops another extraction in the admitted run. The workset
+fixture enables worksharing on a disposable copy of the staged model.</p>
 <p>The Sandbox preview navigation case checks that focus goes to the selected
 comparison row after the sidebar switches tabs. Sandbox also checks that
 Revit link rows and groups expose both link actions.

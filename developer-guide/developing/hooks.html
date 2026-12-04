@@ -105,10 +105,10 @@ through their modules.</p>
 <h3 id="the-iviewactivationtask-system">The IViewActivationTask system</h3>
 <p>Register an <code>IViewActivationTask</code> in the module's service collection.
 <code>ViewActivationTaskRegistry</code> resolves and checks each tool's task group
-when the shared hook attaches. A task requires a nonblank, unique ID.
-Shipped tasks take precedence over drop-in tasks with the same ID in any
-registration order.
-Among drop-ins, the earlier accepted group takes precedence.
+when the shared hook attaches or App publishes a tool after startup. A task
+requires a nonblank, unique ID.
+At startup, shipped tasks take precedence over drop-in tasks with the same
+ID. A task group published later cannot reuse an active task ID.
 Each failure warning belongs to a settings pack registered by that tool.</p>
 <p>A factory failure, null task or invalid task or warning ID drops the whole group.
 App reports the startup failure and keeps the tool's commands available.
@@ -119,30 +119,67 @@ The registry logs and drops the host task group on the same failures.
 manifest panel. The wrapper reads the saved panel value before admission.</p>
 <h3 id="contextual-ribbon-injectors">Contextual ribbon injectors</h3>
 <p><code>ContextualRibbonInjector</code> owns selection tracking, injected controls and
-the edit external event. A derived injector supplies tab matching,
-selection evaluation, the button and the edit flow. <code>CommandPreflight</code>
-applies the normal command policy to contextual edits.</p>
+the external event. A derived injector supplies tab matching, selection
+evaluation and the button. On refresh, <code>ContextualRibbonRuntime</code> checks the
+registered command's ribbon panel and active warnings through <code>CommandPreflight</code>.
+The command uses a lease and a run scope in its tool provider. The hook
+removes its controls when the tool retires.</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Selection</th>
+<th>Command</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Elevation Tags</td>
+<td>Spot elevations in the active view whose types have a writable <strong>Symbol</strong> set to a family</td>
+<td><strong>Set Elevation Symbol Text</strong> reads the current selection.</td>
+</tr>
+<tr>
+<td>SGT</td>
+<td>Tagged structural framing</td>
+<td><strong>Edit SGT Wall</strong> uses the selected system IDs.</td>
+</tr>
+<tr>
+<td>ERFT</td>
+<td>Tagged structural columns or framing</td>
+<td><strong>Edit ERFT</strong> uses the selected system IDs.</td>
+</tr>
+</tbody>
+</table>
 <h2 id="contracts">CONTRACTS</h2>
 <ol>
 <li><code>AdmitAsync</code> reads event arguments before its first await. Return a
 <code>ViewActivationAdmission</code> that captures this attempt's state, or null to skip.
 <code>ViewActivationTask&lt;TSettings&gt;</code> reads the saved settings once and skips
 when auto-update is off or a configured warning is active.</li>
-<li>Register an <code>IHookLifecycle</code> both as a concrete service and through
-<code>ToolRegistry.RegisterLifecycleHook&lt;T&gt;</code>. Implement
-<code>InitializeAsync</code>, <code>RollbackAsync</code> and synchronous <code>Shutdown</code>. The
-interface documents callback and cleanup requirements.</li>
+<li>Register each hook as an unkeyed <code>IHookLifecycle</code> singleton in
+<code>ToolModule.RegisterServices</code>.
+Implement <code>InitializeAsync</code>, <code>RollbackAsync</code> and synchronous <code>Shutdown</code>.
+The interface documents callback and cleanup requirements.</li>
 <li>Release subscriptions and queued UI work during shutdown. See
 <a href="../projects/core.html#dispatcher-operation-retirement">Dispatcher operation retirement</a>.</li>
 <li>A tool that opens a document for its own use calls
 <code>ToolHeldDocuments.Hold</code> with the document's <code>DocumentSessionKey</code> after the
 open and <code>Release</code> on every close path, including a failed or refused
-close. The App container registers one <code>ToolHeldDocuments</code> singleton.</li>
+close. App binds the service to the tool context. Use <code>ForTool</code> to bind
+the shared service in a separate composition. The host checks holds
+from all active tools.</li>
+<li>Resolve <code>DocumentChangeStamp</code> from the tool provider to observe worksharing.
+The subscription receives the shared document version. Tool retirement
+releases that tool's worksharing observers and document holds.</li>
 </ol>
 <h2 id="flow">FLOW</h2>
 <ol>
-<li><code>HookCatalog</code> resolves the shared view hook and each registered lifecycle
-hook. <code>HookLifecycleCoordinator</code> rolls back attachment on failure.</li>
+<li><code>HookCatalog</code> resolves the shared view hook and resolves each tool's
+lifecycle hooks from that tool's provider. <code>HookLifecycleCoordinator</code>
+rolls back attachment on failure. Retirement removes the tool's view
+tasks and detaches its lifecycle hooks on a checked Revit turn. If the
+tool stops during attachment, startup continues with the other hooks.
+A tool published after startup attaches to the existing <code>HookHost</code>.</li>
 <li><code>ViewActivationHook</code> runs no task when <code>ToolHeldDocuments</code> holds the
 activated document, and logs one Debug line for the activation.</li>
 <li><code>ViewActivationHook</code> records an admission failure for the document

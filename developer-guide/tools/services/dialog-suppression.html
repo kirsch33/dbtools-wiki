@@ -98,10 +98,11 @@ entry     DialogSuppressionToolModule
 hook      DialogSuppressionHook
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p><code>DialogSuppressionToolModule</code> registers a lifecycle hook and the
-<strong>Dialog Suppression</strong> settings pack. The pack is the user entry point for
-the service. <code>DialogSuppressionToolModuleTests</code> checks both registrations
-and resolves the hook, adapter and policy as singletons.</p>
+<p><code>DialogSuppressionToolModule</code> registers <code>IHookLifecycle</code> in the tool provider.
+<code>DialogSuppressionHook</code> attaches to Revit at initialization and detaches at
+rollback or shutdown. The adapter stops processing events when the tool's
+stopping token is canceled. Settings opens <code>services.dialog_suppression</code> through
+<code>SettingsCatalog.OpenPack</code>.</p>
 <h2 id="structure">STRUCTURE</h2>
 <table>
 <thead>
@@ -134,8 +135,7 @@ reflection. Its handler takes the event arguments as <code>object</code>. See th
 comment on <code>DialogBoxShowingEventAdapter.OnDialogBoxShowing</code> for the
 Revit event-argument type rationale.</p>
 <h2 id="contracts">CONTRACTS</h2>
-<p>The policy reads the enabled state of the manifest's <code>dbtools Services</code>
-panel before it evaluates dialog patterns.</p>
+<p>The policy reads the host's <code>SettingsFlags</code> through <code>ISettingsProvider</code>.</p>
 <ol>
 <li><code>DialogSuppressionPolicy.Apply</code> calls <code>SettingsFlags.IsPanelEnabled</code>
 with the manifest's panel for each event. An override requires the panel
@@ -175,7 +175,7 @@ once per pattern text. The event adapter logs handler failures under
 <code>DialogSuppression handler failed</code>.</p>
 <h2 id="tests">TESTS</h2>
 <pre><code class="lang-bash">dotnet test testing/Daemon/Pure/DialogSuppression.Pure.Entry.csproj
-DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/DialogSuppression.Hosted.Entry.csproj
+dotnet test testing/Daemon/Hosted/DialogSuppression.Hosted.Entry.csproj -- dbtools-daemon.Years=2026
 </code></pre>
 <p><code>DialogSuppressionSettingsTests</code> checks the round trip of <code>Enabled</code> and
 <code>SuppressedDialogPatterns</code>.
@@ -183,10 +183,10 @@ DBTOOLS_DAEMON_REVIT_YEARS=2026 dotnet test testing/Daemon/Hosted/DialogSuppress
 pattern list bindings.
 <code>DialogSuppressionHookErrorBoundaryTests</code> publishes an event through the
 registered <code>DialogBoxShowingEventAdapter</code>. It checks that the adapter logs
-an override failure and detaches from the event source. The hook and
+an override failure and ignores events during retirement and after detach. The hook and
 policy fixtures read a temporary file through <code>SettingsProvider</code>.
-<code>DialogSuppressionEventBindingTests</code> attaches, detaches, and reattaches the
-App-registered hook to Revit's <code>DialogBoxShowing</code> event. The modal probe
+<code>DialogSuppressionEventBindingTests</code> resolves the hook through <code>ToolRegistry</code>.
+It attaches, detaches, and reattaches the hook to Revit's <code>DialogBoxShowing</code> event. The modal probe
 aborts a hosted case when an unexpected modal opens. Pure tests supply the
 dialog arguments through a test event source.</p>
 <h2 id="see-also">SEE ALSO</h2>
