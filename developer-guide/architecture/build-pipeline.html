@@ -121,7 +121,7 @@ compilation. The product tree excludes their runtime assets.</p>
 </tr>
 <tr>
 <td><code>build/MSBuild/ProductOutput.proj</code></td>
-<td>Stages <code>dbtools.dll</code> (App), <code>dbtools.Core.dll</code>, <code>dbtools.Presentation.dll</code> and <code>dbtools.addin</code> at the year root. It stages each tool under <code>Tools/&lt;assembly&gt;/&lt;assembly&gt;.dll</code>.</td>
+<td>Stages <code>dbtools.dll</code> (App), <code>dbtools.Core.dll</code> and <code>dbtools.Presentation.dll</code> at the year root. It stages each tool under <code>tools/&lt;lowercase-assembly&gt;/&lt;assembly&gt;.dll</code>.</td>
 </tr>
 <tr>
 <td><code>build/Merging/AssemblyMerges.props</code></td>
@@ -145,6 +145,9 @@ reuse the same NuGet assets.</li>
 <code>DBT_IsToolAssembly</code>. <code>StageProductOutputTask</code> requires those DLLs and
 the host files in each year's stage. The Sandbox archive records the
 selected assembly names for Windows acceptance.</li>
+<li>Product and test staging share one directory scan. Staging removes
+obsolete tool directories and directories with incorrect casing before it
+copies tool files.</li>
 <li><code>Directory.Packages.props</code> pins DevMode.Testing.
 <code>testing/Daemon/Directory.Build.props</code> pins the Revit test adapter.
 <code>ValidateDaemonPackagePin</code> checks the vendored and restored archives
@@ -167,8 +170,8 @@ To trace a version change, compare the input lists
 under <code>.artifacts/obj/content-version/</code>.</p>
 <h3 id="product-version">Product version</h3>
 <p><code>Version.props</code> supplies the default. <code>-p:Version</code> overrides it at the build
-entrypoint. The bundle uses this version for its payload directory,
-<code>PackageContents.xml</code> and <code>installer-defines.json</code>. The installer uses the
+entrypoint. <code>BuildBundle</code> records this version in <code>PackageContents.xml</code>
+and <code>installer-defines.json</code>. The installer uses the
 product version for the setup file name and the Windows installed-apps display version.
 Settings reads <code>ApplicationPackage/@AppVersion</code> from the installed bundle manifest.</p>
 <p>The content-version calculation uses the inputs that reach each assembly image.</p>
@@ -188,10 +191,14 @@ scans each year's staged assemblies. A single-year <code>BuildAll</code> runs
 <code>ValidateStagedYears</code> and <code>CheckReloadContract</code>.</li>
 <li>The release build writes <code>build.json</code> after validation. The
 <code>productSha256</code> field uses <code>DistributionContract.FingerprintAlgorithm</code>,
-which covers the relative path, byte length and SHA-256 of each staged file.</li>
+which covers the relative path, byte length and SHA-256 of each staged DLL.</li>
 <li><code>BuildBundle</code> and <code>PackageSandboxValidationInput</code> read the same stage.
 The bundle requires the stage hash and requested version to match
-<code>build.json</code>. Sandbox packaging checks the stage hash when the record exists.</li>
+<code>build.json</code>. Sandbox packaging checks the stage hash when the record exists.
+<code>BuildBundle</code> copies the staged DLLs into <code>app/&lt;year&gt;/</code> and generates
+<code>PackageContents.xml</code> and the <code>.addin</code> files in <code>dbtools.bundle/</code>.</li>
+<li>Setup filters the app and registration files to the selected Revit years
+and writes each absolute <code>Assembly</code> path before activating both directories.</li>
 </ol>
 <h3 id="reload-contract">Reload contract</h3>
 <p><code>BuildAll</code> and <code>CheckReloadContract</code> use <code>ReloadContractScanner</code> on each
@@ -454,7 +461,7 @@ has its own MSBuild events.</p>
 </tr>
 <tr>
 <td><code>RevitBundleLayoutTests</code></td>
-<td>Packaging rejects Debug and writes the exact staged Release product tree.</td>
+<td>Packaging rejects Debug, copies the staged DLLs and writes one registration manifest per Revit year.</td>
 </tr>
 <tr>
 <td><code>ContentVersionTests</code></td>
