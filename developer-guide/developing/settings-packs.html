@@ -153,12 +153,59 @@ leases on the admitted packs through persistence and post-commit work.</p>
 <p>Settings builds its pack sections from the registered packs' panel
 names. <code>RibbonPanelCatalog.Names</code> supplies the published panel order and the
 switches under <strong>General</strong> &gt; <strong>Panels</strong>.</p>
+<h3 id="name-selections">Name selections</h3>
+<p>A setting that names families, types or parameters stores a
+<code>NameSelection</code> from <code>dbtools.Core.Settings.Selection</code>: <code>Names</code> (ticked
+names), <code>Excluded</code> (unticked names that a pattern matches) and <code>Patterns</code>
+(regular expressions). It is immutable, and JSON reads it through its
+constructor, so a tool's generated JSON metadata sets no member of the
+stable Core type. The constructor copies the lists, drops blank names and
+case-only repeats, and leaves a name that is both ticked and excluded
+excluded. <code>Patterns</code> is null for the tool's default patterns. An absent or
+null key reads as the defaults. Editing the patterns stores an explicit
+list, including an empty list. <code>SettingsSectionReader</code> replaces a whole
+<code>NameSelection</code> from a later file instead of merging its lists.</p>
+<p><code>NameSelectionMatcher.Create</code> compiles a selection with the tool's default
+patterns and the setting's user-facing name. It is the one match rule:
+an excluded name never matches, then a ticked name matches, then any
+pattern. Ticks and exclusions apply to the name the picker shows; the
+patterns also try the aliases that <code>Match</code> receives. Names compare and
+patterns match without regard to case. <code>Errors</code> holds one message per
+invalid pattern, naming the setting, or one message when the selection has
+more than <code>NameSelection.MaxPatterns</code> patterns; the matcher then uses no
+pattern. <code>IsEmpty</code> is true when the user ticked nothing and entered no
+pattern; a command reports that setting and does no work, and an automatic
+run logs one line and skips. <code>IsUnusable</code> is true when the errors leave
+nothing to select; the command reports the first error. A pattern that
+times out on a name does not match that name and is reported once through
+the <code>reportTimeout</code> callback.</p>
+<p>The pack context holds one <code>NameSelectionContext</code> per selection. Its factory
+reads the open project once, when the pack opens, through
+<code>SettingsPackHostContext.TryGetApplication&lt;UIApplication&gt;</code>, and passes the
+names, or null without a project or for a family document. A failed read
+passes its reason, which the context shows in place of the names; the other
+packs still open. <code>SetModelNames</code> replaces the names when they follow
+another selection. <code>SetAmbiguousNames</code> marks the names that another
+selection of the same tool also matches. <code>Selects</code> reads a name's result
+from the last complete preview. <code>Changed</code> reports ticks and pattern edits;
+the context calls <code>NotifyStateChanged</code> from it. A tick stores the name in
+<code>Names</code> even when a pattern matches it. <code>GetValidationErrors</code> returns the
+matcher's errors and one error per timed-out pattern; a timed-out pattern
+keeps the last complete preview. An empty selection is valid; the
+<code>emptyNote</code> shows under it. The view shows the context with the
+<code>NameSelectionEditor</code> style and sets the editor's
+<code>AutomationProperties.AutomationId</code>.</p>
+<p>The view model stays in Core: <code>dbtools.Core</code> references
+<code>dbtools.Presentation</code>, and Presentation has no Core reference.</p>
 <h3 id="sandbox-editor">Sandbox editor</h3>
 <p><code>SettingsWindowSandbox</code> creates a temporary directory for each editor sample.
 It seeds the populated cases and passes the directory and <code>settings.json</code> path
 to <code>SandboxWindowContext.CreateWindowServices</code> before registering the packs.
 The editor opens the registered packs through the catalog, including Foundation
-Tags. The sample expands each pack's panel and lets the dispatcher process
+Tags. It passes a host context that carries a <code>SandboxProject</code>, so each pack
+registered by <code>ISandboxSettingsPackContributor.RegisterSandboxSettingsPack</code>
+lists its sample project names; the <code>-no-project</code> name selection cases pass
+<code>SettingsPackHostContext.Empty</code>. The sample expands each pack's panel and lets the dispatcher process
 the view's <code>Loaded</code> event before checking that the view loaded. The
 product settings provider reads and writes the sample file. The session deletes
 the directory when it retires. See <a href="sandbox-integration.html#steps">Sandbox Integration</a>.</p>
@@ -169,7 +216,10 @@ Missing values use defaults. A malformed document or invalid required
 value fails the read.</li>
 <li><code>CommitAsync</code> serializes one batch of section writes. It locks the file
 across processes, rereads it and atomically replaces the written
-sections, preserving unrelated values.</li>
+sections, preserving unrelated values. A write with an <code>Expected</code>
+<code>SettingsSectionStamp</code> (from <code>ISettingsProvider.ReadStamp</code>) commits only
+when the stored section still equals the stamp; otherwise the batch
+throws <code>SettingsConflictException</code> and the file is unchanged.</li>
 <li>App supplies <code>ISettingsRecovery</code> to the shipped tool that owns the
 <code>dbtools.Settings</code> ribbon command on the reserved Settings panel.
 <code>SettingsPersistenceWorkflow</code> uses it to preserve the original per-year
@@ -185,8 +235,11 @@ settings again when work requires the saved result.</li>
 rejects invalid values when the pack sets <code>BlockSaveOnInvalid</code>.
 Return errors for invalid values and let evaluation exceptions abort
 Save. See <a href="feature-warnings.html#validation-and-activation">Feature Warnings</a>.</li>
-<li>It commits the writes, then marks the committed options saved and applies
-settings. Reset commits defaults before it loads them into the editor.</li>
+<li>It commits the changed flags and the packs with pending changes, each
+with the stamp it read when the window loaded them, then marks the
+committed options saved and applies settings. A section that another
+process changed since then fails Save with <code>SettingsConflictException</code>,
+which tells the user to reopen Settings. Reset commits defaults before it loads them into the editor.</li>
 <li>It validates committed values and republishes warning state. A
 <code>SettingsPostCommitException</code> identifies a failure after persistence.</li>
 </ol>
@@ -207,7 +260,13 @@ window fixtures count atomic file publications and check recovery copies.
 <code>SettingsWindowFactoryTests</code> uses the load-problem alert's reset action to
 check recovery and the close gate while persistence runs.
 The Sandbox pending-changes case checks the General link's accessible
-status after an edit to a tool group flag.</p>
+status after an edit to a tool group flag. The Sandbox name selection cases
+open each pack's first selection with and without a project and check the
+project note and <strong>This model</strong> toggle. <code>SettingsNameSelectionTests</code> saves
+an explicit tick and reopens Settings with a different set of project names.
+Core's <code>NameSelectionMatcherTests</code>, <code>NameSelectionContextTests</code> and
+<code>PatternListContextTests</code> check the match rule, the groups, filters, ticks,
+preview and pattern rows.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="feature-warnings.html">Feature Warnings</a>,
 <a href="../architecture/theme-system.html#settings-pack-views">Settings pack views</a></p>

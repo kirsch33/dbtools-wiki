@@ -107,6 +107,90 @@ shared GUID identifies a shared parameter. Other parameters match by unique
 name. <code>TemplateParameterSpecComparer</code> ignores the spec version suffix.
 Apply uses the inclusion flag. It writes a value only for an included
 parameter with a captured spec and value.</p>
+<h3 id="process">Process</h3>
+<p><code>TemplateApplyPreviewViewModel.GetDefaultMode</code> overwrites the template that
+every item points to: the side a selected value does not come from, and the
+side a staged edit is on. When items point to different sides it returns
+null, and <strong>Process</strong> stays disabled until a destination is chosen. After a
+run with failed staged edits, the next confirmation starts on that run's
+destination template ID while the staged edits are exactly the failed ones
+and no other value is selected; otherwise it uses the default. A change of
+the template pair or <strong>Clear Selections</strong> drops the retry.</p>
+<p><code>ProcessPlanBuilder.Build</code> turns the comparison, the destination, the
+selections, the staged edits and the included parameters into one
+<code>ProcessPlan</code>. It reads no model. Each <code>PlannedWrite</code> holds the compared row,
+the destination's value (<code>Before</code>), the value under the applier's write
+rules (<code>After</code>), its origin, notes, a <code>RevitDecides</code> phrase for what only
+Revit settles, a <code>NotAvailable</code> reason for a write that cannot run, and the
+destination's governing template parameters. The rules: a staged edit
+replaces the selected value of its setting; a missing category becomes
+visible without overrides; halftone off, transparency 0 and visible
+patterns write as Revit's defaults (<code>GraphicOverrideData.WithoutDefaultValues</code>);
+a color fill writes the captured source schemes and keeps the destination's
+other categories; filter order requires the filters after the plan's filter
+writes to match. A display write needs a source value that the destination
+supports. Revit rejects a None background, and the plan rejects an
+unavailable link setting or a duplicate comparison key. A parameter
+inclusion keeps the destination parameter value if the source has none.
+Link writes take the visibility mode and linked view before dependent
+settings of the same link. The confirmation and the run use the same plan object. The
+confirmation never calls the runtime except for <code>GetTemplateUses</code> and
+<code>ValidateMergedName</code>, which read only.</p>
+<p><code>ITemplateSessionRuntime.RunProcess</code> runs the plan through
+<code>TransactionGroupService.RunInDocumentAsync</code> as one group named after its
+Undo entry: for a merge, <code>TemplateMaterializer.CopyTemplate</code> copies the Left
+template and the baseline is read from the copy; then
+<code>TemplateApplier.ApplyPlanInCurrentTransaction</code> runs the writes in plan
+order, one subtransaction each, in one <code>VTC Process Apply</code> transaction; the
+destination is read back and compared with the baseline. The run restores
+an exclusion that a checkbox inclusion replaced if no governed write kept
+a field. A failed restoration rolls back the run. The group rolls back
+without an Undo entry if the run changed nothing. When Revit
+does not confirm the rollback, the run throws
+<code>TransactionGroupOutcomeUnknownException</code>.</p>
+<p><code>ProcessPlanReconciler</code> matches each write with its attempts and the final
+read-back. A field counts as written when the attempt committed it (a
+conflict with <code>RefusedFields</code> committed the other fields) and the read-back
+still has the planned value. In the same document, a reference must also
+keep the planned element ID. Only live reads of the same loaded link compare
+linked element IDs. Saved snapshots compare linked names and view types.
+<code>ProcessPlanOutcome</code> is <code>Changed</code>,
+<code>Unchanged</code>, <code>PartlyChanged</code> or <code>Failed</code>; a field that changed outside the
+plan is <code>AlsoChanged</code>, and a setting that no write targets is a separate
+row. <code>TemplateApplyEffectProjector.BuildPreview</code> and <code>BuildResult</code> project
+the plan and the reconciled run onto <code>EffectRow</code> items, one list with the
+section name on the first row of each section.
+<code>SettingValueFormatter.Fields</code> gives the typed fields of each value;
+<code>DescribeChange</code> diffs them by key, keeps significant whitespace in quotes
+and names both element IDs when a reference keeps its name.</p>
+<p><code>VtcWindowBatchWorkflow.RunProcess</code> returns a <code>ProcessRunOutcome</code>
+(<code>Committed</code>, <code>Unchanged</code>, <code>RolledBack</code> or <code>Unknown</code>) after the progress
+display closes. A progress failure leaves the outcome intact. The view model
+publishes the outcome's report, then the projected rows. <strong>Last Process</strong>,
+the comparison filters and the Inspector use those rows. After an <code>Unknown</code>
+outcome, <strong>Process</strong> and <strong>Apply to Template</strong> stay unavailable in that window.</p>
+<p><code>ITemplateSessionRuntime.GetTemplateUses</code> reads both templates in one pass
+over <code>View.ViewTemplateId</code>. It uses viewports for assigned nonschedule
+views and <code>ScheduleSheetInstance.ScheduleId</code> for assigned schedules.
+With Filter by Sheet, each generated schedule reports its placements through
+<code>ViewSchedule.GetScheduleInstances(-1)</code>. Each placement's <code>ScheduleId</code>
+identifies the primary schedule counted in the result.
+The lookup skips title-block revision schedules and resolves each distinct
+sheet and its collection name.</p>
+<p><code>TemplateControlPolicy.GetControllingParameterIds</code> maps a setting to the
+template parameters that govern it: the V/G tab of a category, filters and
+their order, Revit links, worksets, and the display settings. Category Kind
+Visibility maps each changed group switch to its V/G parameter, and color
+fill maps each changed scheme category to the building scheme parameter
+(rooms, areas, spaces, zones) or the system scheme parameters. Only the
+parameters in the destination's own template parameter list apply.
+<code>ProcessPlanBuilder.FindControlNeeds</code> warns for a governing parameter that
+the destination does not control after the selected template-parameter
+rows; it names a selected row that excludes it. A checked <strong>Include</strong>
+replaces that row's write, so each parameter has one write.
+<code>TemplateApplier.SetTemplateParameterControl</code> validates the parameter
+against <code>GetTemplateParameterIds</code> and reads back the state for both the
+rows and the inclusions.</p>
 <h3 id="filter-order">Filter order</h3>
 <p><code>TemplateApplier.ApplyFilterOrderChange</code> requires the target filter set to
 match the selected order. It restores each filter's settings after reordering
@@ -122,7 +206,8 @@ for Revit 2027.
 <code>RevitLinkSettingApplicationPolicy</code> defines the modes available for each
 setting in the running Revit version. Storage validation and apply both use it.
 The link settings API exposes link-level values. Category and subcategory
-overrides inside a <strong>Custom</strong> link fall outside that API.</p>
+overrides inside a <strong>Custom</strong> link fall outside that API.
+<code>RevitLinkGraphicsSettings</code> has no halftone member in Revit 2026 or 2027.</p>
 <h2 id="data">DATA</h2>
 <table>
 <thead>
@@ -218,8 +303,22 @@ A confirmed rollback reports the failed target and its cause. Successful
 copies share one Undo entry.</p>
 <h2 id="tests">TESTS</h2>
 <p><code>TemplateApplierSettingsTests</code> checks filter order and parameter apply in
-Revit. <code>RevitLinkSnapshotRemapTests</code> checks link remapping. <code>TemplateStorageTests</code>
-checks validation and file handling.</p>
+Revit through planned runs. <code>TemplateApplierBatchTests</code> checks a kept
+inclusion, an inclusion removed when its governed write fails (the commits
+inside one assimilated group), and a failed merge. <code>TemplateRuntimeTests</code>
+checks <code>GetTemplateUses</code> with a viewport in a sheet collection, a view on
+no sheet, a schedule on two sheets and a schedule filtered by sheet. <code>RevitLinkSnapshotRemapTests</code> checks link remapping.
+<code>TemplateStorageTests</code> checks validation and file handling.
+<code>TemplateApplyPreviewViewModelTests</code> checks the default destination, the
+predicted rows, the Revit-decided notes, default resets, filter order,
+retained color schemes, the control warnings and the use summary.
+<code>ProcessReportTests</code> checks the reconciled outcomes, a value overwritten
+later, kept conflict reasons and a created template.
+<code>VtcWindowBatchWorkflowApplyTests</code> checks the run outcomes, a progress and a
+report failure after a commit, and that the run executes the confirmed plan.
+<code>VtcWindowViewModelApplyTests</code> runs <strong>Process</strong> through the command with
+mixed destinations, retries, rolled-back and unconfirmed runs, inclusions
+and a section take.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="vtc.html">VTC</a>, <a href="../../../user-guide/tools/vtc.html">VTC user guide</a></p>
 
