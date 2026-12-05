@@ -678,7 +678,7 @@ and removes prior reusable cache entries before admission. A later complete quer
 Partial usage remains visible but cannot become reusable complete cache data.
 DeepScanCacheCoordinator removes prior reusable entries for incomplete parameter discovery or usage scans before admission.
 Failure to resolve a removal identity or remove an entry propagates and prevents admission.
-A cache write failure without required removals logs a warning.</p>
+A cache write failure without required removals logs at Debug.</p>
 <p>Cache operations use a local persistence gate plus an exclusive per-file process lock.
 Each batch reloads authoritative disk state once while holding both.
 Startup hydration reads eligible families against one load. User scan removes/writes its family batch with one load and one atomic save.
@@ -720,7 +720,7 @@ Cached refresh runs a worker request on the GM window's dispatcher and waits for
 The outer refresh runs the latest queued rebuild before returning, including propagating its failure.
 The debounced rebuild runs in the pane's safe-execution boundary.
 A failure shows one &quot;GM Duplicates Rebuild&quot; error banner; rows that the rebuild cleared stay cleared.
-Cancellation, during the delay or inside the boundary, logs at debug level and shows no banner.
+Cancellation shows no banner. The debounce and the safe-execution boundary record cancellation at Debug.
 Each request ends its pending state, IsRebuildPending, whatever its outcome.
 PreviewDuplicateMatcher matches style/material candidates only when both resolve to the same signature.
 Unavailable previews never match, including each other.
@@ -775,9 +775,10 @@ AppSessionProjectionBuilder constructs one UsageIndexLoader and FamilyUsage afte
 The loader retains those collaborators. It is not a context-free service.
 RebuildPlanningUsageIfNeededAsync returns Task and builds only a missing index when usage intent exists.
 RebuildUsageAfterCommitIfNeededAsync returns true only when it builds the index.</p>
-<p>UsageIndexSnapshotBuilder starts and drains the required catalog and index reads, aggregates non-cancellation
-faults, and creates an unpublished candidate. Duplicate detection and its Usage refresh share the style and
-material sample captured in the detection state. Other Usage builds read a fresh sample.
+<p>UsageIndexSnapshotBuilder starts and drains the required catalog and index reads. It records each failed source
+at Debug and throws the aggregate on a non-cancellation fault. A successful build creates an unpublished candidate.
+Duplicate detection and its Usage refresh share the style and material sample captured in the detection state.
+Other Usage builds read a fresh sample.
 Name resolution, project-state usage storage, and Deep Scan refresh preparation precede publication.
 Index publication aligns the match index, target universe, hydration generation, and option cache.
 UsageMatchIndex shares one in-flight family hydration among concurrent callers.
@@ -1125,7 +1126,7 @@ Successful sibling results retain their affected counts, but Commit Review rolls
 When an operation fails, Commit Review reports that failure and rolls back. Post-apply verification does not run, so it cannot replace the reason.</p>
 <h4 id="writer-failures">Writer failures</h4>
 <p>A writer exception after all owned operations are recorded is a workflow failure.
-The result builder logs writer/stage context once and rethrows the original exception with its stack.
+The result builder rethrows the original exception with its stack for the apply boundary to log.
 Recorded operations alone cannot produce a successful final result in this case.
 With unrecorded owned operations, the executor records their failures and continues to later writers.</p>
 <h4 id="population-capture">Population capture</h4>
@@ -1174,7 +1175,7 @@ are closed before apply. Remaining documents close after their last root-batch
 use. Final cleanup closes anything left, including after cancellation. Each
 release closes in reverse open order and reports individual close failures.
 Peak open-document count grows with the discovered tree.
-Discovery logs the peak and retained counts and reports progress per root.
+Discovery logs the retained count at Debug and reports progress per root.
 Cleanup uses the underlying Revit gate without requiring the launch document
 to remain active or the work token to remain uncanceled. <code>EditFamily</code>
 creates independent copies, so no captured element key is carried into a second
@@ -1273,7 +1274,7 @@ operation result and writer readback, not by equating those different quantities
 <p>Warnings can complete successfully and remain committable.
 Only positive succeeded operations without fatal diagnostics project applied or persistable intent.
 Such an operation with no matching intent entry logs a warning and is not saved.
-A matching entry without persisted state, such as one with PersistSelection off, is not saved and logs at Debug.
+A matching entry without persisted state, such as one with PersistSelection off, is omitted from saved mappings.
 Verification requires no planned type, host, style, or material source references to remain.
 Otherwise the verifier's report blocks mapping projection, and the attempt rolls back as <code>Apply was rolled back. Nothing was changed.</code></p>
 <p>One <code>Global Mapper: Apply</code> session group stays open through modal review.
@@ -1468,12 +1469,13 @@ Design-time projection does not construct unused persistence.</p>
 <p>JSON writes flush a unique sibling temporary file and publish it atomically.
 Cancellation or I/O failure preserves the last good snapshot.
 Only confirmed missing files/directories count as absent. Access, sharing, invalid-path, and other I/O faults propagate.
-UI-state and Deep Scan snapshots are disposable caches: malformed, invalid, or old snapshots are discarded and logged.
+UI-state and Deep Scan cache reads ignore invalid snapshots and record a Warning.
 Saved mappings use strict nullable-ingress validation with contextual failures.
 A missing target marks a mapping as excluded. Excluded entries are saved alongside any last committed entry for the same key. Clearing an exclusion keeps the committed entry. Read errors leave the file intact.
 Cache results are immutable hit/miss values. Hits always contain data.
 Persistence and cache stores propagate unhandled failures to the operation boundary for logging.
-DeepScanCacheCoordinator retains warnings for hydration failures, key preparation failures, and optional cache writes.</p>
+DeepScanCacheCoordinator records hydration failures at Warning. Key preparation failures and optional cache write failures appear at Debug.
+Deep Scan records usage exceptions at Warning because Review Plan can use partial references without a tooltip.</p>
 <p>DocumentPersistenceCoordinator is a root-provider singleton shared by scoped StatePersistence and IUIStateCache instances.
 It owns the document gate, cache mutation gate, and separate UI-state/saved-mapping clear generations.
 IUIStateCache serializes asynchronous writes and document clears with the cache mutation gate.
@@ -1512,7 +1514,9 @@ Other short-name pairs score zero. Each scoring pass owns its immutable name-pro
 <h2 id="diagnostics">DIAGNOSTICS</h2>
 <h3 id="mapping-execution-diagnostics">Mapping execution diagnostics</h3>
 <p>Exception-backed diagnostics retain the original exception internally.
-MappingApplyResultBuilder logs each exception reference once with operation context.
+MappingApplyResultBuilder records each operation diagnostic at Debug with the source and target IDs.
+HostStateTransfer records failed parameter copies with both instance IDs at Debug.
+Commit Review logs the rollback at Error with the first recorded cause, when available.
 Commit Review receives operation text, codes, IDs, and family context.</p>
 <p><code>OperationErrorRevitReason</code> reads Revit's refusal from <code>ITransactionFailureDefinitionSource.BlockingFailureDescriptions</code>.
 Without a blocking-failure description, it reads the message of a Revit API exception in <code>Autodesk.Revit.Exceptions</code>.
