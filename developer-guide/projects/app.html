@@ -130,6 +130,10 @@ the installed layout and the idle copy.</p>
 <td><code>Ribbon/</code></td>
 <td>Native command slots, control plans, retained panel validation and settings subscriptions.</td>
 </tr>
+<tr>
+<td><code>Ribbon/Reload/</code></td>
+<td>The host-owned <strong>Reload Tools</strong> command and its staging, switch and collection sequence.</td>
+</tr>
 </tbody>
 </table>
 <h2 id="contracts">CONTRACTS</h2>
@@ -165,15 +169,31 @@ contributions, closes its windows and notifications, and runs hook cleanup
 on a checked Revit turn. App logs a cleanup failure when it occurs.
 The retirement task faults after cleanup attempts settle and before
 it waits for admitted work. The failed context remains quiesced.
-Its ID stays reserved while retirement is incomplete. The registry releases
-the ID after cleanup, lease drain and provider disposal succeed and the
-tool context requests assembly unload.</li>
+Its assembly stays loaded and its ID stays reserved while retirement is
+incomplete. After cleanup, lease drain and provider disposal succeed, the
+registry releases host caches, requests assembly unload and releases the ID.</li>
 <li>After App startup, <code>AppToolModuleRegistrar.PublishAsync</code> requires a
 retained native button and slot for each command key. It runs the tool's
 initial contribution, attaches its hooks on a Revit turn and registers
 its view-activation tasks. Task registration failure rejects the tool.
-App then runs the tool's deferred contributions and enables its retained
-routes. Successful publication clears earlier errors for that tool ID.</li>
+App runs deferred contributions before admitting commands and enabling
+retained routes. Native and contextual commands share the registry's
+admission check. Contextual selection refreshes acquire a dispatch lease.
+Successful publication clears earlier errors for that tool ID.</li>
+<li><code>ReloadToolsCommand.Execute</code> starts one reload at a time and stages the
+changed folders with execution context flow enabled. Staging checks each
+command key for a retained button and slot and validates the replacement
+provider, sections, pack and warning IDs and alert body template keys with
+the previous tool excluded.
+The switch claims idle admission, retires the previous provider, publishes
+the staged provider and attaches its hooks. Revit callbacks use the host
+call gate. A failed attachment withdraws the replacement.</li>
+<li>App refreshes the retained button text, tooltip and icons. Retirement
+hides the buttons while preserving their slots. Reloading Settings also
+refreshes the warning icon. App re-evaluates saved settings for the
+affected tool's warning packs and publishes one outcome banner.
+Collection runs after the native callback returns. A follow-up warning
+names the retained context or assemblies.</li>
 </ol>
 <h2 id="flow">FLOW</h2>
 <ol>
@@ -188,8 +208,10 @@ background startup.</li>
 <li><code>AppLifecycleCoordinator</code> publishes lifecycle state and owns cleanup
 of failed startup. <code>AppDeferredStartupWorkflow</code> applies the remaining
 effects when the main window becomes available.</li>
-<li><code>AppShutdownWorkflow</code> retires the created tool-window sessions first. It
-then cancels pending startup, releases handlers and detaches hooks. It
+<li><code>AppShutdownWorkflow</code> cancels Reload Tools through the registry's shutdown
+token. A caller off the known ribbon dispatcher waits up to two seconds for
+reload to stop. App retires created tool windows, cancels pending startup, releases
+handlers and detaches hooks. It
 disposes ribbon composition and resets banners before it retires tool contexts.
 Registry shutdown cancels pending contribution withdrawal and unloads tool
 assemblies synchronously. Tool cleanup and admitted work can finish draining
