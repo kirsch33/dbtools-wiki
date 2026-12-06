@@ -121,12 +121,13 @@ before loading the DLL. It compares the year with the build year of
 <code>dbtools.Core</code>. On a mismatch, it skips the DLL and reports both years.
 The check applies to shipped and drop-in DLLs with any reference set.</p>
 <p>The loader matches each tool folder's name to its DLL name, ignoring case.
-It loads shipped DLLs by path and profile DLLs from memory in the host's load
-context. On Windows, loading leaves the profile DLL unlocked.
-Restart Revit to load changed drop-in DLL bytes.
-The loader reads a PDB next to the drop-in DLL for source locations in stack traces.
-A <a href="../../user-guide/installation.html#adding-a-tool">drop-in tool</a> uses one
-assembly that references only dbtools, Revit and .NET assemblies.
+It reads each DLL into memory and loads it in a collectible <code>ToolLoadContext</code>.
+Both shipped and profile DLLs remain unlocked. An adjacent PDB supplies source
+locations in stack traces. A PDB read error logs a warning and loading continues.
+Settings uses the host Core path to locate the installed bundle version. A
+development build displays the host Core assembly's content version.
+A drop-in tool declares its manifest in the DLL that matches the tool folder.
+See <a href="../../user-guide/installation.html#adding-a-tool">Adding a tool</a>.
 App registers shipped tools first. The registrar validates registered
 settings section names, pack keys, warning IDs and service descriptors.
 The DI provider checks staged descriptors with accepted keyed descriptors of
@@ -182,15 +183,14 @@ See the <a href="https://learn.microsoft.com/en-us/dotnet/core/dependency-loadin
 </ul>
 <h2 id="contracts">CONTRACTS</h2>
 <ol>
-<li><code>ToolAssemblyResolver.LoadAssembly</code> accepts a simple assembly name.
-It returns the root assembly when the names match. Otherwise it requires
-<code>tools/&lt;lowercase-name&gt;/&lt;name&gt;.dll</code> beside the root and checks the file's simple name.</li>
-<li>Within the root load context, reuse requires an identical full identity
-and source path. A drop-in also requires identical image contents.
-The resolver stores drop-in paths and hashes in framework types so the
-context's weak-table entry permits unload.
-Tool retirement releases the tool's services and routes. Loaded assemblies
-follow the host load context's lifetime.</li>
+<li><code>ToolLoadContext.Load</code> resolves App, Core and Presentation through the
+host's simple-name map. It then looks for private dependencies in the tool
+folder. Other references use the runtime's normal binding. The loader
+rejects a tool image whose simple name duplicates a host assembly.</li>
+<li>The catalog owns each context until the registry publishes its tool.
+Successful retirement releases the provider and unloads that tool's context.
+Unload clears the context's host map and tool directory. Sandbox owns its
+contexts until <code>SandboxDistributionContext.Dispose</code>.</li>
 <li><code>ToolWindowCallbackScope</code> sets contextual reflection to the owning
 assembly and suppresses <code>ExecutionContext</code> flow across callbacks.</li>
 <li>Distribution validation checks candidate bytes and assembly identities.
@@ -225,11 +225,13 @@ loading product generations. See <a href="test-pipeline.html">Test Pipeline</a> 
 <p>Sandbox validates the selected year before it starts WPF. See
 <a href="sandbox-validator.html">Sandbox Validator</a>.</p>
 <h2 id="tests">TESTS</h2>
-<p><code>ToolAssemblyResolverTests</code> covers the declared path, identity and context
-requirements. <code>ToolDiscoveryTests</code> registers a drop-in command and checks
-that a matching shipped DLL claims its ID. It deletes a loaded drop-in's
-source DLL. <code>ToolModuleCatalogTests</code> checks year rejection and reuse of
-unchanged drop-ins from their declared paths.
+<p><code>ToolDiscoveryTests</code> registers a drop-in command and checks
+that a matching shipped DLL claims its ID. It deletes the selected source DLL
+while the tool is active. <code>ToolModuleCatalogTests</code> checks year and host-name
+rejection, changed drop-in bytes, stack traces and unreadable symbols.
+<code>ToolLoadContextTests</code> checks host-map and tool-folder precedence over a
+matching assembly in <code>Default</code>. It also checks release of the host map and
+tool directory.
 <code>AppToolModuleRegistrarTests</code> covers registration conflicts, descriptor validation,
 provider rebuilds, view task validation and alert resource lookup.
 <code>AddinIdleTests</code> checks the idle condition. <code>MergeReferenceGuardTests</code>
@@ -238,8 +240,9 @@ checks reference rejection.</p>
 window-show ban. <code>DevModeResolverSafetyTests</code> exercises the Sandbox candidate
 and runtime resolvers with compatible and mismatched assembly identities.
 <code>SettingsPanelBlockTests</code> checks change notifications on the Settings binding
-sources. Windows acceptance checks WPF binding failures and collection of a
-staged generation after its catalog windows close.</p>
+sources. <code>DevModeCollectibleUnloadTests</code> replaces a staged tool while a peer
+stays usable and verifies that the tool binds Core from the owning host.
+Windows acceptance also opens real Sandbox windows during tool retirement.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="overview.html#contracts">Architecture overview</a>,
 <a href="reloadable-addin-contract.html">Reloadable Add-In Contract</a>,

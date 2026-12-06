@@ -143,12 +143,14 @@ references. Interactive mode uses the installed files as its references.</li>
 <ol>
 <li><code>SandboxEntry</code> resolves and checks the candidate before WPF starts.
 It loads Presentation, Core and App from the candidate into the default
-assembly load context. <code>SandboxDistributionContext</code> resolves each tool
-assembly from the candidate when needed. <code>SandboxHost</code> uses the STA
+assembly load context. <code>SandboxDistributionContext</code> opens a catalog that
+owns a collectible context per tool DLL. It unloads them after it retires its
+window sessions. <code>SandboxHost</code> uses the STA
 dispatcher directly, so <code>Application.Current</code> is null. Headless mode
 creates a hidden Win32 window with <code>CreateWindowExW</code> and registers it
 through Core's <code>WindowOwnerRegistry</code>. Interactive mode registers its WPF
-catalog window.</li>
+catalog window. Sandbox attaches progress overlays on demand and releases
+them when the owning window session retires.</li>
 <li><code>HeadlessValidationWorkflow</code> checks add-in metadata, theme resources
 and the catalog. <code>ManifestValidator</code> checks tool modules and icon resources.
 It reads command metadata to require a public concrete <code>ToolCommand</code> in the
@@ -238,19 +240,22 @@ and the validation result go to standard error. In a <code>DIST</code> run,
 <p><code>WindowsAcceptanceTests</code> provides <code>ValidatesTheStagedCandidateFor2026</code> and
 <code>ValidatesTheStagedCandidateFor2027</code>. Each <code>DIST</code> request runs one year in its
 own process and verifies the complete archive.</p>
-<p><code>DevModeGenerationProbe</code> from <code>dbtools-daemon.DevMode.Testing</code> loads that
-year's candidate from a separate staging directory in a collectible context.
-Presentation stays in a stable context. The test opens and closes each
-<code>SandboxCatalog</code> window. It checks for close or retirement errors and
-remaining WPF windows with HWNDs.
+<p><code>StagedGenerationProbe</code> loads App and Core from a separate stage. Presentation
+stays in the stable context. The probe loads throwing IL images of the archive's
+Revit references into Default. It composes the shipped catalog with
+<code>AppToolModuleRegistrar</code>. For each tool, it opens its manifest windows and a peer
+window. It retires the tool through the registry, checks that its sessions close,
+and composes a replacement from changed bytes. <code>ToolUnloadProof</code> checks
+collection while the peer window remains open. The probe then opens and checks
+the replacement's windows. The test records the collection rounds, elapsed time
+and surviving weak references for each tool.
 <code>ToolViewCollectionProof</code> opens scoped views from the same fixture assembly
 in two collectible contexts through the staged <code>ToolWindowHost</code>. The
 <code>ToolViewPart</code> extension supplies stable wrappers for converters and a selector. The test
 detaches the first view's behavior, retains its closed template and drains
 the dispatcher. It checks that the first context and assembly collect while
 the second view still updates its binding and realizes its deferred child.
-Generation collection also detects auxiliary windows without an HWND if
-they keep the generation reachable.</p>
+The same proof checks collection of the whole generation after its tools retire.</p>
 <p>After retirement, the test verifies that Windows releases the staging files.
 Each round collects garbage, waits for finalizers, collects again and attempts
 to delete every staging file. The test drains the dispatcher at <code>SystemIdle</code>

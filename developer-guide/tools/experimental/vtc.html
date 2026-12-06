@@ -98,7 +98,7 @@ entry     VtcToolModule
 command   VtcCommand (InlineUi)
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>VTC compares two templates in one Revit document. The
+<p>VTC compares project templates and saved snapshots. The
 <a href="../../../user-guide/tools/vtc.html">user guide</a> describes comparison,
 <strong>Process</strong>, and the <strong>Library</strong>. The <a href="vtc-spec.html">specification</a> defines
 snapshot data, remapping, apply behavior, and Revit API limits.</p>
@@ -156,7 +156,10 @@ stage <code>PendingRevitLinkEdit</code> values in the view model.</li>
 <code>ProcessPlanBuilder</code> captures each planned write from the comparison and
 its destination. <code>TemplateRuntime.RunProcess</code> runs the confirmed batch in
 one transaction group. It reads each template back and compares it with
-the reference in a run with several destinations.
+the reference in a run with several destinations. Filter comparison,
+both Process filter modes, and Library loads share one identity rule.
+Within a document, match by element ID first. Match remaining filters
+by case-insensitive name. Across documents, match by name.
 <code>TemplateApplier.ApplyPlanInCurrentTransaction</code> uses a subtransaction
 per write or staged link copy. It reports an expected failure after
 confirming rollback of that row. An unconfirmed rollback raises
@@ -166,15 +169,29 @@ the graphics write. <code>VtcWindowBatchWorkflow</code> returns the
 <code>ProcessRunOutcome</code> and the <code>ProcessReport</code>. <strong>Last Process</strong> keeps one
 <code>ProcessTemplateReport</code> per destination until the next run,
 <strong>Clear Selections</strong>, or a completed <strong>Library</strong> load.</li>
-<li><strong>Create Merged.</strong> <code>TemplateMaterializer.CopyTemplate</code> copies the Left
+<li><strong>Create Merged.</strong> <code>TemplateMaterializer.CreateTemplate</code> copies the Left
 template. <code>TemplateRuntime.RunProcess</code> groups the copy, the selected
 rows and the staged edits into one <code>Create Merged View Template</code> Undo
 entry. Any failure rolls back the group.</li>
 <li><strong>Library.</strong> <code>TemplateStorage</code> owns paths under
-<code>AppPaths.GetToolDataDir(&quot;VTC&quot;)</code>. <code>TemplateMaterializer</code> checks saved
-filters and link references before starting the load transaction.
-In a workshared target, it also checks worksets with explicit visibility.
-<strong>Load</strong> also refuses a document with an open transaction.</li>
+<code>AppPaths.GetToolDataDir(&quot;VTC&quot;)</code>. A Library comparison has no writable
+Left target. A Library reference in <code>ProcessBatchPlan</code> has no project ID.
+<code>TemplateRuntime.ReadLibraryPreflight</code> resolves project references and
+checks the creation base. It prefers the original template in its own
+document. For other bases, it prefers non-perspective views. Preflight
+lists base settings that can carry over and plans clears for
+inherited color fill schemes where Revit accepts them.
+<code>LibraryLoadPreflight</code> excludes missing references from the snapshot and
+its filter order. <code>FilterRuleSignature</code> normalizes parameter spec IDs.
+Missing definitions produce unverified matches.
+<code>TemplateRuntime.LoadTemplate</code> rechecks the base and issues, compares
+foreign snapshots with name keys, and groups the writes under
+<code>Load Saved View Template</code>. It refuses a document with an open transaction.</li>
+<li><strong>Batch Edit.</strong> <code>BatchCategoryOverrideViewModel</code> uses the category
+editor's line weights and color picker. The app stages each result
+through <code>PendingOverrideState</code>. Revit's <code>Category.IsCuttable</code> controls
+cut field availability. <code>ProcessPlanBuilder</code> compares the existing and
+staged overrides for the confirmation.</li>
 </ol>
 <h2 id="flow">FLOW</h2>
 <ol>
@@ -184,8 +201,8 @@ token to <code>TemplateRuntime</code>.</li>
 <li><code>TemplateRuntime</code> constructs <code>TemplateExtractor</code>, <code>RevitLinkSettingsAdapter</code>,
 <code>TemplateDifferenceEvaluator</code>, <code>TemplateApplier</code>, and <code>TemplateMaterializer</code>.
 <code>GetTemplateOptions</code> lists templates in name order.</li>
-<li><code>VtcWindowLauncher</code> receives the options. It shows
-<code>No view templates found in the document.</code> when the list is empty.</li>
+<li><code>VtcWindowLauncher</code> receives the options. It opens <strong>Library</strong> when the
+project has no templates and a saved snapshot is available.</li>
 <li><code>VtcWindowCompositionFactory.Create</code> takes the runtime, alert service,
 and library. It returns the <code>VtcWindowComposition</code> used by
 <code>VtcWindowViewModel</code>.</li>
@@ -197,7 +214,7 @@ not. The launcher retires each modal session and gives
 dialog failures precedence over retirement failures.</li>
 </ol>
 <h2 id="data">DATA</h2>
-<p><code>TemplateSnapshot</code> holds the source document GUID and captured settings.
+<p><code>TemplateSnapshot</code> holds the source document GUID, view type and captured settings.
 <code>SettingDifference</code> carries typed <code>SettingValue</code> cases for each side.
 <code>TemplateDifferenceEvaluator</code> compares them. <code>TemplateStorage</code> saves
 snapshots as JSON and accepts omitted optional members.</p>
@@ -220,7 +237,10 @@ Otherwise, it gives the template name and the filter's position in Filter Order.
 Copy staging errors name the affected link. <strong>Last Process</strong> reports
 link write failures with the destination and the affected setting.
 <code>VtcWindowBatchWorkflowApplyTests</code> checks both messages in the error alert.
-A library load alert combines apply results with any comparison refresh failure.
+A Library load alert lists skipped references, retained rules or base
+settings, conflicts and any comparison refresh failure. An unconfirmed
+rollback blocks <strong>Process</strong> and Library loads in the window and directs the
+reader to the model's Undo list.
 If saving or deleting succeeds and the list refresh fails, the alert
 names the template. The refresh exception goes to Error, as do failures
 to open or close the Process progress display. The Process log records
@@ -246,6 +266,14 @@ the accepted and conflicting setting counts at Information.</p>
 </tr>
 </tbody>
 </table>
+<p><code>VtcWindowViewModelBatchEditTests</code> covers staging, cut availability, and
+color picker notifications. <code>VtcWindowViewModelTests</code> covers editing with
+a read-only Left and the unconfirmed Library rollback guard.
+<code>TemplateApplyPreviewViewModelTests</code> covers read-only Library destinations
+and filter order with colliding filter IDs.
+<code>LibraryLoadPreflightTests</code> classifies missing references and unverified rules.
+<code>TemplateRuntimeTests</code> covers creating a template from a snapshot,
+refusing preflight without a base, and reading native filter rules.</p>
 <p><code>VtcResourceTemplateSelectorTests</code> checks ancestor resource lookup and the
 fallback for a missing template.</p>
 <p>Hosted fixtures use the shared <code>dbtools_test_model.rvt</code> and its staged Revit
@@ -263,7 +291,9 @@ The category override cases check the four pattern bindings and the wiring
 between the projection line color picker, its popup, and the owning alert.
 Sandbox opens the destination checklist, both filter choices, and a
 confirmation with staged link rows. It also opens <strong>Last Process</strong> with
-several destination reports and with no report.</p>
+several destination reports and with no report. The catalog opens the
+batch category editor, a Library snapshot on the Left and the grouped
+Library load preflight.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="../../developing/testing-tools.html">Testing tools</a>,
 <a href="../../projects/sandbox.html#window-captures">Sandbox window captures</a></p>

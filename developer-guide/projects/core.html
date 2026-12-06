@@ -111,7 +111,7 @@ The portable target compiles the explicit source list in the project file.</p>
 <tbody>
 <tr>
 <td><code>Tools/</code></td>
-<td>Tool DLL discovery, manifest reading, the registry, command preflight and hooks.</td>
+<td>Tool discovery, registry, command preflight, hooks and unload proof.</td>
 </tr>
 <tr>
 <td><code>Revit/</code></td>
@@ -218,6 +218,27 @@ admission before <code>CommandContextFactory</code> opens the run scope.
 exposes the owning <code>Tool</code> and the run's <code>CancellationToken</code>.
 <code>ISafeExecutor</code> reports refusals and failures. Revit receives
 <code>Result.Cancelled</code> in both cases.</p>
+<h3 id="tool-unload">Tool unload</h3>
+<p>Successful teardown releases the tool ID for publication after requesting
+unload. Retirement flushes the trace writers asynchronously. On Windows it
+refreshes type descriptors and releases private caches on the host dispatcher.
+It removes entries for the retiring assemblies from WPF's assembly name and
+BAML namespace caches, binding tables, inactive collection views, and private
+TypeDescriptor caches. Inactive views are matched by their view, collection
+or current item type. A trace or cache release failure logs a warning.
+If the dispatcher registry rejects or aborts cache release, tool unload
+proceeds.
+If a private member changes shape, it skips that cache and logs a warning.
+<code>ToolUnloadProof</code> checks weak references for at most ten collection rounds
+within ten seconds. Each round collects, waits for finalizers and collects
+again. When the caller supplies a dispatcher step, the proof refreshes type
+descriptors and releases cache entries before each round. The third and later
+rounds allow deferred dispatcher work time to finish. On Windows a proof with a
+dispatcher step disconnects UI Automation providers from round three while
+references remain alive. A collection round keeps its slot until it finishes,
+even if the proof times out.</p>
+<p><code>ToolRegistry.Dispose</code> withdraws all registrations and unloads each tool context
+even if retirement is unfinished. Assembly collection runs outside shutdown.</p>
 <h3 id="dispatcher-operation-retirement">Dispatcher operation retirement</h3>
 <p>A tool can resolve <code>IWpfDispatcher</code> from its provider. Its dispatcher
 posts link the caller token with the tool's stopping token.
@@ -230,7 +251,9 @@ state directly there.
 App shutdown drops pending callbacks and releases their references. A
 <code>Post</code> rejected or dropped at retirement leaves its returned task pending.
 <code>Queue</code> and <code>Invoke</code> reject calls after retirement, and a waiting <code>Invoke</code>
-receives a retirement exception. <code>DispatcherOperationRegistryTests</code> and
+receives a retirement exception. Host cleanup uses <code>InvokeAsync</code> to get the
+same exception when retirement rejects or drops its callback.
+<code>DispatcherOperationRegistryTests</code> and
 <code>WpfDispatcherPostTests</code> cover these behaviors.
 <code>WpfDispatcher.IsAvailable</code> reports whether both the dispatcher and its
 operation registry accept work. <code>WpfDispatcher.IsPaintingProgress()</code> reports

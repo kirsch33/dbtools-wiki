@@ -97,8 +97,8 @@ assembly  dbtools.dll
 entry     dbtools.App.Addin.AddinEntry
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>App starts and stops the product runtime. It discovers tool DLLs, builds
-one provider per tool and composes the ribbon from published registrations. See
+<p>App starts and stops the product runtime. It gives each tool its own provider
+and collectible load context and composes the ribbon from published registrations. See
 <a href="../architecture/assembly-loading.html">Assembly Loading Contract</a> for
 the installed layout and the idle copy.</p>
 <h2 id="structure">STRUCTURE</h2>
@@ -166,7 +166,8 @@ on a checked Revit turn. App logs a cleanup failure when it occurs.
 The retirement task faults after cleanup attempts settle and before
 it waits for admitted work. The failed context remains quiesced.
 Its ID stays reserved while retirement is incomplete. The registry releases
-the ID after cleanup, lease drain and provider disposal succeed.</li>
+the ID after cleanup, lease drain and provider disposal succeed and the
+tool context requests assembly unload.</li>
 <li>After App startup, <code>AppToolModuleRegistrar.PublishAsync</code> requires a
 retained native button and slot for each command key. It runs the tool's
 initial contribution, attaches its hooks on a Revit turn and registers
@@ -188,11 +189,11 @@ background startup.</li>
 of failed startup. <code>AppDeferredStartupWorkflow</code> applies the remaining
 effects when the main window becomes available.</li>
 <li><code>AppShutdownWorkflow</code> retires the created tool-window sessions first. It
-then cancels pending startup, releases handlers, detaches hooks and retires
-tool contexts before it releases the ribbon and shuts down the Revit task.
-Registry shutdown cancels pending host contribution withdrawal. The host
-releases ribbon and Settings subscriptions with their owners. Tool cleanup
-and admitted work can finish draining after the host services are disposed.
+then cancels pending startup, releases handlers and detaches hooks. It
+disposes ribbon composition and resets banners before it retires tool contexts.
+Registry shutdown cancels pending contribution withdrawal and unloads tool
+assemblies synchronously. Tool cleanup and admitted work can finish draining
+after the host services are disposed.
 Retirement faults that arrive after shutdown reach the fallback log.
 <code>AppRuntimeHostLifecycle.ShutdownHost</code> disposes the runtime before
 <code>WindowStaticRuntime.Reset</code> retires dispatcher work.</li>
@@ -223,8 +224,12 @@ provider borrows the published Revit call-gate task. The optional
 <code>configure</code> callback configures host services before tool composition.
 <code>configureTool</code> receives the tool ID and the tool's service collection
 after host services are imported. Replace or decorate registrations before
-App builds the tool provider. Await <code>ToolRegistry.RetireAsync</code> to observe
-the completion of a tool's cleanup.
+App builds the tool provider.
+<code>CompleteInRevitCallback</code> pumps the Revit dispatcher while a native fixture
+callback waits for tool retirement or publication. It services pending
+call-gate work when supplied with the callback's application and task.
+It uses a ten-second timeout, including waits from other threads.
+Hosted Turns fixtures await retirement on the running dispatcher.
 Both entry points fail when App skips a tool during registration. <code>EnsureRuntime</code> also checks the
 tool startup contributions. Dispose the provider and logging runtime in
 the fixture. See

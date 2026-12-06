@@ -148,7 +148,7 @@ side of the filter selections. If both sides supply filter selections, the
 confirmation shows the reason and plans the other settings.</p>
 <p><code>ITemplateSessionRuntime.RunProcess</code> runs the plan through
 <code>TransactionGroupService.RunInDocumentAsync</code> as one group named after its
-Undo entry: for a merge, <code>TemplateMaterializer.CopyTemplate</code> copies the Left
+Undo entry: for a merge, <code>TemplateMaterializer.CreateTemplate</code> copies the Left
 template and the baseline is read from the copy; then
 <code>TemplateApplier.ApplyPlanInCurrentTransaction</code> runs the writes in plan
 order in one <code>VTC Process Apply</code> transaction. A staged link copy shares
@@ -181,8 +181,9 @@ and names both element IDs when a reference keeps its name.</p>
 (<code>Committed</code>, <code>Unchanged</code>, <code>RolledBack</code> or <code>Unknown</code>) after the progress
 display closes. A progress failure leaves the outcome intact. The view model
 publishes the outcome's report, then the projected rows. <strong>Last Process</strong>,
-the comparison filters and the Inspector use those rows. After an <code>Unknown</code>
-outcome, <strong>Process</strong> stays unavailable in that window.</p>
+the comparison filters and the Inspector use those rows. If Revit cannot
+confirm rollback of <strong>Process</strong> or a Library load, the window blocks both
+operations and directs the user to Revit's Undo list.</p>
 <p><code>ITemplateSessionRuntime.GetTemplateUses</code> reads the templates in one pass
 over <code>View.ViewTemplateId</code>. It uses viewports for assigned nonschedule
 views and <code>ScheduleSheetInstance.ScheduleId</code> for assigned schedules.
@@ -209,9 +210,29 @@ rows and the inclusions.</p>
 <p><code>ProcessPlanBuilder</code> writes filter rows before the planned order. Additive
 order appends destination-only filters to the reference order. Match
 removes destination-only filters. <code>TemplateApplier.ApplyFilterOrderChange</code>
-requires the filter set to match the planned order. It restores each
-filter's settings after reordering and reads back the order by name.
-Library apply uses the snapshot's filter list.</p>
+requires the filter set to match the planned order. Comparison, planning,
+apply and reconciliation reserve same-document ID matches first. They
+pair remaining filters by unique case-insensitive name. Across documents,
+they use the name pass. The applier restores each filter's settings after
+reordering and verifies the order by resolved destination ID.
+Library apply uses the snapshot's filter list after removing missing
+references. <code>FilterRuleSignature</code> compares the captured filter definition
+with the matched project filter. It sorts the operands of AND and OR
+groups and identifies shared parameters by GUID. Library preflight reports
+<code>DifferentFilterRules</code> when the definitions differ and <code>UnverifiedFilterRules</code>
+when either signature is unavailable. The load keeps the project's definition.</p>
+<h3 id="library-creation-base">Library creation base</h3>
+<p><code>LibraryLoadPreflight.BaseView</code> identifies the compatible view used to create
+a template. It prefers the original template when the snapshot comes from
+the same document and the view type matches. Otherwise it prefers
+non-perspective candidates, then templates, then the lowest element ID.
+The load rechecks the base and preflight issues after confirmation.</p>
+<p>Creation clears inherited color fill schemes where Revit permits and
+resets uncaptured point cloud and coordination model overrides to
+supported defaults. Override writes verify the captured entries and
+coordination model categories. Preflight reports <code>RetainedBaseSetting</code>
+for uncaptured display values that carry over and for color fill schemes
+that Revit cannot clear, including explicit <code>(none)</code> entries.</p>
 <h3 id="revit-link-settings">Revit-link settings</h3>
 <p><code>RevitLinkDiffEvaluator</code> keys rows by target kind, link name and setting kind.
 <code>RevitLinkTargetResolver</code> can reuse a matching link ID in the source document.
@@ -241,6 +262,14 @@ overrides inside a <strong>Custom</strong> link fall outside that API.
 <tr>
 <td><code>SourceDocumentGuid</code></td>
 <td>Host document creation GUID. It qualifies project-local IDs.</td>
+</tr>
+<tr>
+<td><code>ViewType</code></td>
+<td>Revit view type used to find a compatible base for template creation.</td>
+</tr>
+<tr>
+<td><code>FilterGraphicsData.RuleSignature</code></td>
+<td>Optional comparison of filter rules and categories, or selection membership.</td>
 </tr>
 <tr>
 <td><code>FilterOrder</code></td>
