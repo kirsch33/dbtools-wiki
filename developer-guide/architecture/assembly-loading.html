@@ -118,10 +118,10 @@ claims it. ID comparisons ignore case. Core reports later copies with both
 DLL paths. Sandbox scans the candidate's shipped tree.
 <code>ReloadTools</code> uses the same scan and checks folder fingerprints before
 staging a replacement. See <a href="reloadable-addin-contract.html#contracts">Reloadable Add-In Contract</a>.</p>
-<p>The loader reads the tool ID and build year from <code>ToolManifestAttribute</code>
-before loading the DLL. It compares the year with the build year of
-<code>dbtools.Core</code>. On a mismatch, it skips the DLL and reports both years.
-The check applies to shipped and drop-in DLLs with any reference set.</p>
+<p>The loader reads the tool ID, build year and reload policy from
+<code>ToolManifestAttribute</code> before loading the DLL. It compares the year with
+the build year of <code>dbtools.Core</code>, then checks the ID, year and policy against
+the loaded manifest. The checks apply to shipped and drop-in DLLs.</p>
 <p>The loader matches each tool folder's name to its DLL name, ignoring case.
 It reads each DLL into memory and loads it in a collectible <code>ToolLoadContext</code>.
 Both shipped and profile DLLs remain unlocked. An adjacent PDB supplies source
@@ -189,10 +189,11 @@ See the <a href="https://learn.microsoft.com/en-us/dotnet/core/dependency-loadin
 host's simple-name map. It then looks for private dependencies in the tool
 folder. Other references use the runtime's normal binding. The loader
 rejects a tool image whose simple name duplicates a host assembly.</li>
-<li>The catalog owns each context until the registry publishes its tool.
-Successful retirement releases the provider and unloads that tool's context.
-Unload clears the context's host map and tool directory. Sandbox owns its
-contexts until <code>SandboxDistributionContext.Dispose</code>.</li>
+<li>The catalog owns each context until it transfers it to the registry.
+Retirement releases the provider and requests unload. Unload clears the
+context's host map and tool directory. During a strict reload, the registry
+reserves the tool ID and source folder through the collection proof.
+Sandbox owns its contexts until <code>SandboxDistributionContext.Dispose</code>.</li>
 <li><code>ToolWindowCallbackScope</code> sets contextual reflection to the owning
 assembly and suppresses <code>ExecutionContext</code> flow across callbacks.</li>
 <li>Distribution validation checks candidate bytes and assembly identities.
@@ -200,6 +201,12 @@ Resolution uses the file path and assembly identity. See
 <a href="build-pipeline.html">Build Pipeline</a> for source-derived versions and hashes.</li>
 </ol>
 <h3 id="dev-mode-lifetime">Dev Mode lifetime</h3>
+<p>Shipped and drop-in tools use the same collectible context. A strict tool's
+replacement activates after its previous context and assemblies collect.
+A <code>restart-only</code> tool loads at startup and retires at shutdown. Deferred
+startup proves collection of contexts rejected after CLR load before enabling
+<strong>Reload Tools</strong>. If retirement, unload or collection fails, the registry
+blocks subsequent publication for that ID and source folder until restart.</p>
 <p>In App, Core and tools, route Revit application subscriptions through Core's
 hooks (<code>DBTDEV002</code>) and queued dispatcher work through Core's dispatcher
 operation registry (<code>DBTDEV003</code>). Show tool windows through Core's registry.
