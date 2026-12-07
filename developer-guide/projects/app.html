@@ -146,9 +146,9 @@ tools register first. Each tool resolves its own services and keyed
 registrations. App reserves all of a tool's ribbon slots together after
 validation. <code>RibbonCommandSlots</code> orders tools by manifest <code>order</code> within
 each tier. Equal orders put modules first, by type name. It assigns each
-tool's slots by ribbon command ID. The 64-slot pool counts command keys
-for the Revit session.
-Renaming a command uses another slot. App skips a tool when the pool
+tool's slots by ribbon command ID. The pool has 64 slots. App keeps
+a live command's slot across a placement change and reclaims retired
+command slots after verified removal. App skips a tool when the pool
 lacks room for its command keys.</li>
 <li><code>RibbonControlPlanBuilder</code> produces the plan shared by validation and
 creation. <code>RibbonComposition</code> rejects duplicate composition and disposes
@@ -158,8 +158,7 @@ grouping.</li>
 plan. Append controls after the retained controls, or buttons after the
 retained items in a split button or pulldown. Preserve retained order,
 types, command bindings and stack membership and boundaries. A button
-uses one App slot class for both native callbacks. Re-admitting a
-command key uses its assigned slot. The plan stores decoded, frozen
+uses one App slot class for both native callbacks. The plan stores decoded, frozen
 icon pairs. The ribbon state retains both Settings icon variants.
 Restart Revit if the validator reports
 <code>Restart Revit to load this ribbon definition.</code></li>
@@ -173,27 +172,39 @@ Its assembly stays loaded and its ID stays reserved while retirement is
 incomplete. After cleanup, lease drain and provider disposal succeed, the
 registry releases host caches and requests assembly unload. For a strict
 reload, the registry reserves the ID and source folder through the proof.</li>
-<li>After App startup, <code>AppToolModuleRegistrar.PublishAsync</code> requires a
-retained native button and slot for each command key. It runs the tool's
+<li>After App startup, <code>AppToolModuleRegistrar</code> runs the tool's
 initial contribution, attaches its hooks on a Revit turn and registers
 its view-activation tasks. Task registration failure rejects the tool.
 App runs deferred contributions before admitting commands and enabling
-retained routes. Native and contextual commands share the registry's
+ribbon routes. Native and contextual commands share the registry's
 admission check. Contextual selection refreshes acquire a dispatch lease.
 Successful publication clears earlier errors for that tool ID.</li>
 <li><code>ReloadToolsCommand.Execute</code> starts one reload at a time and stages the
-changed folders with execution context flow enabled. Staging checks each
-command key for a retained button and slot and validates the replacement
+changed folders with execution context flow enabled. Staging validates
+the ribbon plan and images, the replacement
 provider, sections, pack and warning IDs and alert body template keys with
 the previous tool excluded.
 For a strict tool, the switch claims idle admission and retires the
 previous provider. Collection runs after the native callback returns.
 The staged provider publishes and attaches its hooks after the previous
-context and assemblies collect. Revit callbacks use the host call gate.
-A failed attachment withdraws the replacement.</li>
+context and assemblies collect. Staging validates panel names on the
+command's Revit turn. Publication uses the App's queued Revit call gate.
+<code>RibbonPanelBuilder</code> creates panels and <code>RibbonControlPlanExecutor</code> creates
+controls, binds their slots and hides replaced items. The ribbon retains
+command presentation for peers in shared controls while their assemblies
+collect. A new stack requires two or three commands. A surviving stack
+command can remain available when its peers leave. Publication replaces
+the tool's presentation before notifying Settings. A failed publication
+closes dispatch, restores the prior shared controls, hides newly created
+panels and returns newly allocated slots once the new bindings are cleared.</li>
 <li>During the proof, retained buttons report that the tool is reloading.
-Removal or failed collection hides the buttons and preserves their slots.
-On success, App refreshes the button text, tooltip and icons. Reloading
+A failed collection hides the buttons and keeps their slots reserved.
+Withdrawing a command removes its presentation and refreshes any surviving
+pulldown header. A verified removal clears the buttons' bindings, hides
+them and releases their slots before App admits replacements that need
+more slots. A replacement that exhausts the remaining capacity leaves
+the running tool available. App refreshes the
+button text, tooltip and icons for a successful replacement. Reloading
 Settings also refreshes the warning icon. App re-evaluates saved settings
 for affected warning packs and publishes one outcome banner.</li>
 </ol>
@@ -285,6 +296,12 @@ It checks collection of the old tool context and assembly, restoration of the
 contextual button for the existing selection, and execution through the
 retained <strong>Align Elevation Tags</strong> button. It runs <strong>Disallow Join</strong> against the
 same Framing Joins provider and verifies both beam ends.</p>
+<p><code>ReloadTools_adds_moves_removes_and_reuses_native_ribbon_slots</code> uses the same
+native reload entry with three drop-in probe images. It invokes the added
+command, moves it into a newly created panel and split button, then verifies
+that removal hides the button and that a later tool runs through the
+reclaimed slot. It invokes each hidden binding to verify that it refuses
+execution after reuse.</p>
 <h3 id="release-checks">Release checks</h3>
 <p>For tab selection and clicking, use an interactive Revit session with the
 add-in installed. Open a disposable model, select the <strong>dbtools</strong> tab, and
@@ -296,7 +313,7 @@ command result. Run the following checks in one Revit session. Use
 <strong>dbtools Settings</strong> &gt; <strong>Reload Tools</strong> for each reload.</p>
 <ol>
 <li>Open <strong>Global Mapper</strong>, replace the drop-in DLL with the second build, and
-click <strong>Reload Tools</strong>. The banner lists both assembly versions. Run the
+click <strong>Reload Tools</strong>. The banner lists both tool versions. Run the
 retained tool button and verify the second build's result. Check that the
 open Global Mapper window still responds.</li>
 <li>Replace the drop-in DLL with an invalid DLL and click <strong>Reload Tools</strong>.
@@ -304,7 +321,8 @@ The banner reports the cause. The tool button still runs the second build.</li>
 <li>Move the drop-in tool folder out of the drop-in directory and click
 <strong>Reload Tools</strong>. Check that the tool's buttons are hidden.</li>
 <li>Drop in a valid tool with a new tool ID and a new ribbon command key, then
-click <strong>Reload Tools</strong>. Check for <code>Restart Revit to load this command.</code></li>
+click <strong>Reload Tools</strong>. Check that the command appears on its declared
+panel and that clicking it runs the tool.</li>
 <li>Start Revit with a drop-in tool that declares <code>reload: restart-only</code>.
 Check the restart sentence in its command tooltip. Replace its DLL and
 click <strong>Reload Tools</strong>. Verify that the banner calls for a restart and
