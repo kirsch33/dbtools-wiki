@@ -123,9 +123,10 @@ staging a replacement. See <a href="reloadable-addin-contract.html#contracts">Re
 the build year of <code>dbtools.Core</code>, then checks the ID, year and policy against
 the loaded manifest. The checks apply to shipped and drop-in DLLs.</p>
 <p>The loader matches each tool folder's name to its DLL name, ignoring case.
-It reads each DLL into memory and loads it in a collectible <code>ToolLoadContext</code>.
-Both shipped and profile DLLs remain unlocked. An adjacent PDB supplies source
-locations in stack traces. A PDB read error logs a warning and loading continues.
+It snapshots the top-level DLLs, checks their managed images and loads the
+admitted bytes in a collectible <code>ToolLoadContext</code>. Both shipped and profile
+DLLs remain unlocked. Embedded PDB information supplies source locations in
+stack traces.
 Settings uses the host Core path to locate the installed bundle version. A
 development build displays the host Core assembly's content version.
 A drop-in tool declares its manifest in the DLL that matches the tool folder.
@@ -186,12 +187,12 @@ See the <a href="https://learn.microsoft.com/en-us/dotnet/core/dependency-loadin
 <h2 id="contracts">CONTRACTS</h2>
 <ol>
 <li><code>ToolLoadContext.Load</code> resolves App, Core and Presentation through the
-host's simple-name map. It then looks for private dependencies in the tool
-folder. Other references use the runtime's normal binding. The loader
-rejects a tool image whose simple name duplicates a host assembly.</li>
+host's simple-name map, then binds private dependencies from the admitted
+snapshot. The remaining bindings use the admitted Revit and framework names.
+Admission refuses copies of assemblies supplied by the host.</li>
 <li>The catalog owns each context until it transfers it to the registry.
 Retirement releases the provider and requests unload. Unload clears the
-context's host map and tool directory. During a strict reload, the registry
+context's host map, snapshot and admitted bindings. During a strict reload, the registry
 reserves the tool ID and source folder through the collection proof.
 Sandbox owns its contexts until <code>SandboxDistributionContext.Dispose</code>.</li>
 <li><code>ToolWindowCallbackScope</code> sets contextual reflection to the owning
@@ -210,8 +211,8 @@ blocks subsequent publication for that ID and source folder until restart.</p>
 <p>In App, Core and tools, route Revit application subscriptions through Core's
 hooks (<code>DBTDEV002</code>) and queued dispatcher work through Core's dispatcher
 operation registry (<code>DBTDEV003</code>). Show tool windows through Core's registry.
-The <code>RS0030</code> rule in <code>BannedSymbols.DevMode.txt</code> rejects direct calls to
-<code>Window.Show</code> and <code>Window.ShowDialog</code> in these assemblies.</p>
+<code>DBTDEV008</code> rejects direct calls and method references to <code>Window.Show</code>
+and <code>Window.ShowDialog</code> in these assemblies.</p>
 <p>The staged graph and tool retention rules are listed in the
 <a href="reloadable-addin-contract.html">Reloadable Add-In Contract</a>.</p>
 <p>Use a <code>SuppressMessage</code> on an individual member only when necessary.
@@ -239,10 +240,9 @@ loading product generations. See <a href="test-pipeline.html">Test Pipeline</a> 
 <p><code>ToolDiscoveryTests</code> registers a drop-in command and checks
 that a matching shipped DLL claims its ID. It deletes the selected source DLL
 while the tool is active. <code>ToolModuleCatalogTests</code> checks year and host-name
-rejection, changed drop-in bytes, stack traces and unreadable symbols.
-<code>ToolLoadContextTests</code> checks host-map and tool-folder precedence over a
-matching assembly in <code>Default</code>. It also checks release of the host map and
-tool directory.
+rejection, replaced private DLLs and stack traces with embedded symbols.
+<code>ToolLoadContextTests</code> checks host and snapshot precedence, the admitted
+bindings, and release of host assemblies and unbound snapshot bytes.
 <code>AppToolModuleRegistrarTests</code> covers registration conflicts, descriptor validation,
 provider rebuilds, view task validation and alert resource lookup.
 <code>AddinIdleTests</code> checks the idle condition. <code>MergeReferenceGuardTests</code>

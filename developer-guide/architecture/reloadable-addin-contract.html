@@ -94,14 +94,16 @@
 <h2 id="synopsis">SYNOPSIS</h2>
 <pre><code class="lang-text">check     dotnet build build/Build.proj -t:CheckReloadContract
 scan      build/Distribution/Reload/ReloadContractScanner.cs  ReloadContractScanner.Scan
-source    build/Analyzers/Product/DevModeRetentionAnalyzer.cs  DBTDEV004 DBTDEV005 DBTDEV006 DBTDEV007
-          build/Analyzers/Product/DevModeLifetimeAnalyzer.cs   DBTDEV002 DBTDEV003
+tool      src/dbtools.Core/Tools/Admission/Validation/ToolBinaryRules.cs
+source    DevModeRetentionAnalyzer  DBTDEV004 DBTDEV005 DBTDEV006 DBTDEV007 DBTDEV009 DBTDEV010
+          DevModeLifetimeAnalyzer   DBTDEV002 DBTDEV003 DBTDEV008
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
 <p>The staged product declares a stable dbtools host and a reloadable assembly
 for each tool. A collectible tool can unload once the host, Revit, WPF and
-the runtime release its objects, types and assembly. The scanner checks
-metadata and IL for references that can prevent unload.</p>
+the runtime release its objects, types and assembly. Core and the staged
+validator share the tool metadata and IL rules. Core applies the rules to
+the snapshot before creating its load context.</p>
 <h2 id="structure">STRUCTURE</h2>
 <h3 id="tiers">Tiers</h3>
 <table>
@@ -131,8 +133,9 @@ metadata and IL for references that can prevent unload.</p>
 </tbody>
 </table>
 <p><code>DistributionContract.HostAssemblies</code> declares the host files at the product
-root. A merged library follows its owner. <code>DBT_DevModeStableAssemblies</code> and
-<code>DBT_DevModeStableMergeInputs</code> provide the stable names to the tool analyzer.</p>
+root. A merged library follows its owner. The tool analyzer recognizes
+<code>dbtools</code>, <code>dbtools.Core</code> and <code>dbtools.Presentation</code> as stable by default.
+The repository build also supplies its stable merge inputs.</p>
 <p><code>StableAssemblyNames.All</code> limits raw XAML references to Presentation and
 framework assemblies. <code>SourceVersionEvidence</code> records App and Core per
 Revit year and checks that Presentation is byte-identical across years.</p>
@@ -153,12 +156,12 @@ Revit year and checks that Presentation is byte-identical across years.</p>
 </tr>
 <tr>
 <td><code>MissingDependency</code></td>
-<td>Resolve each host reference from the declared host files or the Revit process.</td>
-<td>The host graph loads from the product root and the runtime.</td>
+<td>Resolve each reference from its owning tool or the host.</td>
+<td>The loader admits only the declared dependency graph.</td>
 </tr>
 <tr>
 <td><code>DependencyIdentityMismatch</code></td>
-<td>Match a host dependency's name, culture and public key token. Supply the requested version or later.</td>
+<td>Match the name, culture and public key token. Supply the requested version or later. A Revit reference also requires the same major year.</td>
 <td>The wrong identity can bind to another copy or fail to bind.</td>
 </tr>
 <tr>
@@ -168,8 +171,28 @@ Revit year and checks that Presentation is byte-identical across years.</p>
 </tr>
 <tr>
 <td><code>CollectibleStableDuplicate</code></td>
-<td>Keep one copy of each dbtools host assembly at the root. Nested and embedded copies are rejected by assembly name.</td>
+<td>Use the dbtools, framework and Revit assemblies supplied by the host. Tool copies are refused by assembly name.</td>
 <td>Each host type must have one identity.</td>
+</tr>
+<tr>
+<td><code>DuplicateDependency</code></td>
+<td>Provide one image for each private assembly name in a tool.</td>
+<td>Each tool context binds one assembly for a simple name.</td>
+</tr>
+<tr>
+<td><code>DBTDEV002</code></td>
+<td>Register Revit application events through Core's hooks.</td>
+<td>Core retires native subscriptions with the tool.</td>
+</tr>
+<tr>
+<td><code>DBTDEV003</code></td>
+<td>Invoke dispatcher operations through Core's registry.</td>
+<td>Core drains tracked dispatcher work at retirement.</td>
+</tr>
+<tr>
+<td><code>DBTDEV008</code></td>
+<td>Use Core's tool-window sessions for <code>Window.Show</code> and <code>Window.ShowDialog</code>.</td>
+<td>Core retires the tool's windows.</td>
 </tr>
 <tr>
 <td><code>CollectibleNativeCommand</code></td>
@@ -223,7 +246,7 @@ Revit year and checks that Presentation is byte-identical across years.</p>
 </tr>
 <tr>
 <td><code>CollectibleReflectionJson</code></td>
-<td>Use source-generated JSON metadata. The staged scanner accepts a <code>JsonConverter&lt;T&gt;</code> override that forwards its own options.</td>
+<td>Use source-generated JSON metadata. The binary check accepts a <code>JsonConverter&lt;T&gt;</code> override that forwards its own options.</td>
 <td>Reflection metadata caches can outlive the tool.</td>
 </tr>
 <tr>
@@ -260,41 +283,71 @@ Revit year and checks that Presentation is byte-identical across years.</p>
 </table>
 <h2 id="contracts">CONTRACTS</h2>
 <ol>
-<li>Staged tool checks include merged code and embedded managed images.
-References resolve through the embedding scope, staged files and
-framework or Revit references. Root DLLs precede nested files.</li>
-<li>A removal matches its event, receiver and handler. Use a callable
+<li><p>Startup and <strong>Reload Tools</strong> snapshot each tool's top-level DLLs.
+Admission checks the entry, private managed dependencies and embedded
+managed images. Binding consults the dbtools host map, then the tool's
+snapshot, then admitted framework and Revit names. Framework inputs come
+from the default context and trusted platform assemblies. Windows Desktop
+assemblies take precedence over .NET Core facades of the same name.
+The Revit directory supplies <code>RevitAPI</code>, <code>RevitAPIUI</code>, <code>AdWindows</code> and
+<code>UIFramework</code>, the same names used by the staged build. Revit references
+accept a compatible runtime version within the same year. Each tool
+supplies its private managed dependencies in its own folder. Malformed
+metadata or IL found during admission refuses the affected tool.</p>
+<p>App stores successful admission verdicts under
+<code>%LOCALAPPDATA%\dbtools\cache\tool-admission\&lt;year&gt;\</code>. At startup and
+reload, it hashes the contents of each snapshot's DLLs with SHA-256.
+A verdict applies to the same snapshot fingerprint, dbtools host map,
+framework and Revit assembly inventory and resolved image identities,
+peer assembly names, and binary rule-set version. The input identities
+include assembly versions and module version IDs of images used for
+type resolution as well as binding. Missing, unreadable, damaged or
+stale verdicts run the full binary check. Update <code>ToolBinaryRules.Version</code>
+when the binary admission contract changes.</p>
+</li>
+<li><p>A removal matches its event, receiver and handler. Use a callable
 cleanup path outside the handler. A matching <code>Dispose</code> can clear a
 field-like event on a sealed receiver. An inherited event follows the
 lifetime of its receiver, including objects stored in the host.
 An interface setter follows its implementation. A stable field or property
 clears outside its constructor. The clear matches the member and the shape
-of its generic type arguments.</li>
-<li>Roslyn checks tool subscriptions, stable events and Revit callbacks
+of its generic type arguments.</p>
+</li>
+<li><p>Roslyn checks tool subscriptions, stable events and Revit callbacks
 with <code>DBTDEV004</code>, <code>DBTDEV005</code> and <code>DBTDEV006</code>. App, Core and tools use
 Core's Revit event and dispatcher owners and its tool-window registry.
-See <a href="assembly-loading.html#dev-mode-lifetime">Dev Mode lifetime</a>.</li>
-<li><code>DBTDEV007</code> checks shipped tools, App, Core, Presentation and the Dev Mode
-scenario at compile time. Pass source-generated <code>JsonTypeInfo</code> or
-<code>JsonSerializerContext</code> to <code>JsonSerializer</code>, or use <code>JsonDocument</code> for
-untyped data. The scenario reads its embedded routes with <code>ToolRouteJsonContext</code>.</li>
-<li><code>RibbonCommandDispatcher.Execute</code> opens the checked API context for native
+The binary checks apply to calls and method addresses. See <a href="assembly-loading.html#dev-mode-lifetime">Dev Mode lifetime</a>.</p>
+</li>
+<li><p><code>DBTDEV007</code> checks strict tools, App, Core, Presentation and the Dev Mode
+scenario at compile time. <code>DBTDEV009</code> and <code>DBTDEV010</code> check strict tool
+thread storage, including <code>ThreadLocal&lt;T&gt;</code> base constructors. Pass
+source-generated <code>JsonTypeInfo</code> or <code>JsonSerializerContext</code> to
+<code>JsonSerializer</code>, or use <code>JsonDocument</code> for untyped data. The scenario
+reads its embedded routes with <code>ToolRouteJsonContext</code>.</p>
+</li>
+<li><p><code>RibbonCommandDispatcher.Execute</code> opens the checked API context for native
 ribbon commands. The scanner checks the owning assembly, type, method and
-parameter signature.</li>
-<li><code>ToolLoadContext</code> lives in Presentation. Each shipped or drop-in image
+parameter signature.</p>
+</li>
+<li><p><code>ToolLoadContext</code> lives in Presentation. Each shipped or drop-in image
 loads in its own context. The context references the App and Core of its
-generation until unload. See <a href="assembly-loading.html#contracts">Assembly Loading Contract</a>.</li>
-<li><strong>Reload Tools</strong> stages the replacement in the native command's execution
-context. App closes admission when the current strict tool holds zero
-leases and retires its context and provider. After the native callback
+generation until unload. See <a href="assembly-loading.html#contracts">Assembly Loading Contract</a>.</p>
+</li>
+<li><p><strong>Reload Tools</strong> stages the replacement in the native command's execution
+context. It rechecks the manifest identity and the fingerprint of the
+snapshot's files before retirement. App retires a strict tool's context
+and provider when the current tool holds zero leases. After the native callback
 returns, one bounded collection pass checks the weak targets of the retired
 tools. Each replacement can activate when its previous context and assemblies
 collect. It admits commands after hooks, view-activation tasks and deferred
 startup are ready. A failed retirement, unload or proof reserves the
-case-insensitive ID and normalized source folder until restart.</li>
-<li>A <code>restart-only</code> tool applies folder changes at Revit startup. Startup still
-proves collection of rejected candidates that reached the CLR. <strong>Reload Tools</strong>
-becomes available after deferred startup finishes.</li>
+case-insensitive ID and normalized source folder until restart.</p>
+</li>
+<li><p>A <code>restart-only</code> tool applies folder changes at Revit startup. Its policy
+waives the thread-storage and reflection-JSON findings for that tool and
+its dependencies. Startup still proves collection of rejected candidates that reached the CLR. <strong>Reload Tools</strong>
+becomes available after deferred startup finishes.</p>
+</li>
 </ol>
 <h2 id="flow">FLOW</h2>
 <ol>
@@ -302,7 +355,8 @@ becomes available after deferred startup finishes.</li>
 <code>BuildAll</code> checks the same reload contract during staged validation.</li>
 <li>The scanner takes the host files from <code>DistributionContract</code> and resolves
 their references against those files and the year's compiler reference
-inventory. It applies the tool rules to the remaining managed code.</li>
+inventory. The build also checks installation topology, the host reference
+graph and the Core API-context probe.</li>
 <li>The build prints the stable files and finding count for each year.
 Any finding fails the target.</li>
 </ol>
