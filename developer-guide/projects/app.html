@@ -226,12 +226,16 @@ token. A caller off the known ribbon dispatcher waits up to two seconds for
 reload to stop. App retires created tool windows, cancels pending startup, releases
 handlers and detaches hooks. It
 disposes ribbon composition and resets banners before it retires tool contexts.
-Registry shutdown cancels pending contribution withdrawal and unloads tool
-assemblies synchronously. Tool cleanup and admitted work can finish draining
-after the host services are disposed.
+Registry shutdown cancels pending contribution withdrawal. On the WPF
+dispatcher thread it releases cache entries for active, staged and retiring
+tool assemblies before requesting unload. A caller off the dispatcher
+requests unload without queuing cache cleanup. Tool cleanup and admitted
+work can finish draining after the host services are disposed.
 Retirement faults that arrive after shutdown reach the fallback log.
 <code>AppRuntimeHostLifecycle.ShutdownHost</code> disposes the runtime before
-<code>WindowStaticRuntime.Reset</code> retires dispatcher work.</li>
+<code>WindowStaticRuntime.Reset</code> retires dispatcher work. Shutdown then releases
+cache entries for App and Core in the collectible add-in context on the
+WPF thread before the host unloads that context.</li>
 </ol>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
 <p><code>AppStartupPreparationReporter</code> records the failing phase. For failures
@@ -288,6 +292,12 @@ Cleanup restores the previous view and selection and deletes the temporary view.
 On timeout, the fixture reports the step and task status. Startup timeouts
 include Idling and startup probe state. Ribbon timeouts include slot numbers,
 the published tool generation, and call-gate state.</p>
+<p><code>App_detaches_a_staged_generation_after_idle</code> loads a writable copy of App,
+Core, and the shipped tools while sharing Presentation with the host. It
+starts the add-in on a Revit API turn, waits 10 seconds without opening a
+tool window, and shuts down on a later API turn. It checks collection and
+deletes the staged files after product shutdown and unload. The case has a
+150-second deadline.</p>
 <p><code>ReloadToolsHostedTurnTests</code> starts App from a private copy of the shipped
 tool folders with automatic view updates disabled in its test profile. It
 selects a spot elevation, replaces the Elevation Tags DLL, and invokes
