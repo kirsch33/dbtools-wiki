@@ -148,11 +148,54 @@ so a type that the preview cannot draw is still listed and named in
 <code>SettingsPackContext.CollectValidationErrors</code> checks the patterns.</li>
 <li>Change <code>ComputeTextOffset</code> and <code>SpotElevationPreviewLayout</code> together.
 <code>SpotElevationPreviewLayoutTests</code> checks that both place text on the
-same side of the leader.</li>
+same side of the leader. Align centers the label on the width of
+<code>SpotElevationTextComposer.ComposeMeasured</code>, which adds <code>EL. </code> to a type
+without an indicator. Both Align and <code>PreviewContext</code> derive the GDI+
+font style and point size through <code>SpotElevationTextFont.CreateMeasurementFont</code>
+and measure that text with GDI+ <code>StringFormat.GenericTypographic</code>,
+so trailing spaces do not widen the measured box and the preview centers
+the drawn label where Align places it.</li>
+<li><code>SpotElevationTypeProjector.ExtractSymbolDrawing</code> reads the curves,
+filled regions (solid fills, drafting hatch patterns decoded through
+<code>RevitPreviewScale.NormalizeFillGridSegments</code>, and opaque masks for
+masking hatched regions or solid backgrounds under foreground hatches)
+and text that the symbol family's view owns, including elements hidden
+in the family view, skips elements whose <code>Visible</code> parameter
+(<code>IS_VISIBLE_PARAM</code>) is off, selects the matching family type when the
+symbol family defines more than one, and recurses into each visible
+nested annotation family instance with its type and instance parameter
+values (including <code>ElementType</code> and <code>NestedFamilyTypeReference</code>
+family-type values). An excessively dense hatch that exceeds the segment
+limit or an unmapped family-type override fails the symbol read with a
+warning instead of degrading silently. <code>ReadFamilyDocument</code> checks the
+return value of <code>Document.Close(false)</code>, omits the symbol drawing with a
+warning when a close fails or is cancelled, records the unclosed edit
+document by its <code>DocumentSessionKey</code>, and retries closing it before
+opening another family and when <code>Extract</code> completes so subsequent spot
+types or runs recover once the cancellation clears. The
+<code>SpotElevationTypeProjectorTests</code> Revit fixture checks view-hidden
+elements, elements with <code>Visible</code> off, nested annotation families and
+Yes/No and family-type instance parameters, drafting hatch patterns and
+opaque hatched masks, multi-type symbol families, styled font
+measurement parity with Align, and cancelled family close recovery.</li>
 <li><code>ElevationTagsSettingsPackView.xaml</code> binds the single caption below the
-preview to <code>PreviewContext.PreviewTextLocationName</code>. It shows the caption
-while the selection matches a type. The preview draws in the theme <code>Text</code>
-brush on the pack's fill, so it follows the light and dark themes.</li>
+preview to <code>PreviewContext.PreviewTextLocationName</code>. The type row, the
+offset row, the drawing area and the caption line keep their size while
+the selection matches no type: the offsets are disabled, the drawing area
+shows the empty state and the caption is hidden. <code>UndrawnTypesNote</code> sits
+inside a keyboard-focusable <code>ScrollViewer</code> (<code>PreviewUndrawnTypesScroll</code>)
+in the fixed-height drawing area so showing an incomplete-drawing
+warning scales the preview viewport instead of moving <code>Tag Names</code>, and
+long type lists remain scrollable by keyboard and mouse without ellipsis
+clipping. <code>PreviewCanvas</code> paints opaque symbol masks in <code>SurfaceCard</code>
+over leaders and standalone curves and under solid fills, filled-region
+boundaries and hatches, and text. <code>ElevationTagsSettingsPackViewTests</code>
+checks that the preview section and the <code>Tag Names</code> position do not
+change when the first type is ticked (drawable or undrawable) or when no
+project is open, that long warnings stay focusable, scrollable and
+untrimmed, and that canvas layers keep the mask draw order. The preview
+draws in the theme <code>Text</code> brush on the pack's <code>SurfaceCard</code> fill, so it
+follows the light and dark themes.</li>
 <li><code>SettingsCatalog.OpenPack</code> opens <code>common.elevation_tags</code>.
 <code>SettingsPackContext</code> loads the embedded view from <code>dbtools.ElevationTags</code>.
 <code>PreviewViewportBehavior</code> reports available size and DPI while the view is
