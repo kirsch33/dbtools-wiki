@@ -98,16 +98,37 @@
 <p>Install the .NET SDK 10.0.401 or a newer 10.0 patch in the 10.0.4xx feature
 band. Run the build from the repository root on Linux, native Windows or
 WSL 2. The default <code>BuildAll</code> target builds and validates both Release
-distributions. It writes the release build record when the Git checkout
+distributions and packs their Tool SDKs. It writes the release build record when the Git checkout
 is clean and stays at the same commit throughout the build.</p>
 <p>Set <code>-p:RevitYear=2026</code> or <code>-p:RevitYear=2027</code> to stage and validate the
 product for one year. In this mode <code>BuildAll</code> includes staged metadata and
-reload contract checks. Leave <code>RevitYear</code> unset for the two-year validation
+reload contract checks and packs the selected Tool SDK. Leave <code>RevitYear</code> unset for the two-year validation
 and release build record.</p>
 <p>Content versions include the .NET SDK version. Builds of the same commit with
 different SDK patches have different content versions.</p>
 <p><code>Directory.Build.props</code> defines the <code>NoWarn</code> list that every project shares.
 Project files append their own codes to it.</p>
+<h2 id="tool-sdk">TOOL SDK</h2>
+<p><code>BuildAll</code> writes <code>dbtools.ToolSdk.Revit2026.&lt;version&gt;.nupkg</code> and
+<code>dbtools.ToolSdk.Revit2027.&lt;version&gt;.nupkg</code> under <code>.artifacts/nuget/</code>,
+replacing previous SDK packages for the years built.
+Each package contains the Core and Presentation reference assemblies under
+<code>ref/net10.0-windows7.0/</code>. The reference assemblies use CLR assembly version
+<code>4.0.0.0</code>. The installed product supplies their implementations.</p>
+<p>The build checks the SDK API against the staged assemblies for the same Revit
+year. When <code>build/ToolSdk/Baseline.props</code> pins a release, the build also
+compares each selected SDK with the corresponding package in
+<code>vendor/ToolSdkBaseline/</code>. The pin specifies the released version and the
+Revit years in that release. A missing package or changed Revit dependency
+pin fails validation. The build checks for dropped years against the full
+supported set, even when building one year.</p>
+<p>Removing a supported Revit year requires a higher product major version.
+For a reviewed API break, place the ApiCompat suppression XML beside the
+baseline packages as
+<code>dbtools.ToolSdk.Revit&lt;year&gt;.&lt;baseline&gt;-to-&lt;candidate&gt;.xml</code>. The build applies
+it only to that package pair on a higher major version. When advancing the
+baseline, replace the pinned packages and remove the previous transition
+files.</p>
 <h2 id="preflight">PREFLIGHT</h2>
 <pre><code class="lang-text">dotnet build build/Build.proj -t:Preflight
 </code></pre>
@@ -131,7 +152,11 @@ pointer in <code>testing/RevitTestModels/</code> gets the commands <code>git lfs
 <tbody>
 <tr>
 <td><code>BuildAll</code></td>
-<td>Stage and validate both Revit years. Write the release build record from a clean Git checkout.</td>
+<td>Stage and validate both Revit years and pack their Tool SDKs. Write the release build record from a clean Git checkout.</td>
+</tr>
+<tr>
+<td><code>BuildToolSdk</code></td>
+<td>Stage the selected years, validate their Tool SDK packages, and write them to <code>.artifacts/nuget/</code>.</td>
 </tr>
 <tr>
 <td><code>BuildApp</code></td>
