@@ -132,7 +132,7 @@ the installed layout and the idle copy.</p>
 </tr>
 <tr>
 <td><code>Ribbon/Reload/</code></td>
-<td>The host-owned <strong>Reload Tools</strong> command and its staging, switch and collection sequence.</td>
+<td><code>ReloadTools</code>, the one host reload operation, its staging, switch and collection sequence, and the <strong>Reload Tools</strong> command.</td>
 </tr>
 </tbody>
 </table>
@@ -149,11 +149,17 @@ each tier. Equal orders put modules first, by type name. It assigns each
 tool's slots by ribbon command ID. The pool has 64 slots. App keeps
 a live command's slot across a placement change and reclaims retired
 command slots after verified removal. App skips a tool when the pool
-lacks room for its command keys.</li>
+lacks room for its command keys. Settings and Reload Tools use dedicated
+native command entries.</li>
 <li><code>RibbonControlPlanBuilder</code> produces the plan shared by validation and
-creation. <code>RibbonComposition</code> rejects duplicate composition and disposes
-its own subscriptions. <code>RibbonControlPlanBuilderTests</code> covers order and
-grouping.</li>
+creation. With Reload Tools, it puts the Settings command and the
+<strong>Reload Tools</strong> command in one split button whose face stays on Settings
+(<code>IsSynchronizedWithCurrentItem</code> false). The split retains both native
+items when Settings is unavailable. It hides Settings and selects
+<strong>Reload Tools</strong> until Settings publishes. Recovery reuses the same items,
+so Dev Mode can compose the normal split on the next attach.
+<code>RibbonComposition</code> rejects duplicate composition and disposes its own
+subscriptions. <code>RibbonControlPlanBuilderTests</code> covers order and grouping.</li>
 <li><code>RibbonControlBuilder</code> validates retained controls before applying a
 plan. Append controls after the retained controls, or buttons after the
 retained items in a split button or pulldown. Preserve retained order,
@@ -179,16 +185,28 @@ App runs deferred contributions before admitting commands and enabling
 ribbon routes. Native and contextual commands share the registry's
 admission check. Contextual selection refreshes acquire a dispatch lease.
 Successful publication clears earlier errors for that tool ID.</li>
-<li><code>ReloadToolsCommand.Execute</code> starts one reload at a time and stages the
-changed folders with execution context flow enabled. Staging validates
-the ribbon plan and images, the replacement
-provider, sections, pack and warning IDs and alert body template keys with
-the previous tool excluded.
-For a strict tool, the switch claims idle admission and retires the
-previous provider. Collection runs after the native callback returns.
-The staged provider publishes and attaches its hooks after the previous
-context and assemblies collect. Staging validates panel names on the
-command's Revit turn. Publication uses the App's queued Revit call gate.
+<li><code>ReloadTools</code> serializes requests and logs their
+<code>ToolReloadTrigger</code>. The Settings split arrow queues the operation with
+<code>Ribbon</code> and displays one result banner. The modal Settings command closes
+and releases its window and settings packs. The host waits for that cleanup,
+queues the operation with <code>Settings</code>, and opens the active Settings command on
+a fresh Revit turn with the result for <strong>Tools</strong>. The reservation starts
+before the cleanup wait and ends when the reopened Settings receives the
+result. The native Settings entry stays unavailable during the reservation.
+<code>IReloadTools.ListTools</code> includes tools being retired and collected, and
+<code>IReloadTools.StateChanged</code> reports changes in availability or tool state.
+Both triggers stage replacements, attach hooks and publish native ribbon
+changes on queued Revit turns. Staging validates ribbon layout and images,
+the provider, sections, packs, warning IDs and alert body templates. Each
+tool completes retirement, collection and activation, or releases a failed
+replacement, before the next tool starts switching. Caller cancellation can
+stop a switch before retirement and waits for any staging callback already
+running. A failed pack cleanup blocks retirement of its owner.
+App validates saved settings and replays command-blocking warnings before
+admitting replacement commands. A validation error withdraws the replacement
+so a retry of the same image validates again. First admission of Settings runs
+its startup warning contribution. Replacing a loaded Settings tool keeps the
+warning state of the other tools.
 <code>RibbonPanelBuilder</code> creates panels and <code>RibbonControlPlanExecutor</code> creates
 controls, binds their slots and hides replaced items. The ribbon retains
 command presentation for peers in shared controls while their assemblies
@@ -205,8 +223,7 @@ them and releases their slots before App admits replacements that need
 more slots. A replacement that exhausts the remaining capacity leaves
 the running tool available. App refreshes the
 button text, tooltip and icons for a successful replacement. Reloading
-Settings also refreshes the warning icon. App re-evaluates saved settings
-for affected warning packs and publishes one outcome banner.</li>
+Settings also refreshes the warning icon.</li>
 </ol>
 <h2 id="flow">FLOW</h2>
 <ol>
@@ -301,7 +318,8 @@ deletes the staged files after product shutdown and unload. The case has a
 <p><code>ReloadToolsHostedTurnTests</code> starts App from a private copy of the shipped
 tool folders with automatic view updates disabled in its test profile. It
 selects a spot elevation, replaces the Elevation Tags DLL, and invokes
-<strong>Reload Tools</strong> through its native ribbon binding during Revit Idling.
+<strong>Reload Tools</strong> through its native binding in the Settings split button
+during Revit Idling.
 It checks collection of the old tool context and assembly, restoration of the
 contextual button for the existing selection, and execution through the
 retained <strong>Align Elevation Tags</strong> button. It runs <strong>Disallow Join</strong> against the
@@ -311,7 +329,12 @@ native reload entry with three drop-in probe images. It invokes the added
 command, moves it into a newly created panel and split button, then verifies
 that removal hides the button and that a later tool runs through the
 reclaimed slot. It invokes each hidden binding to verify that it refuses
-execution after reuse.</p>
+execution after reuse. <code>ReloadTools_queues_the_settings_trigger_and_returns_results_without_a_banner</code>
+loads and removes a distinct probe through queued turns and checks its native
+command and per-tool results. It also checks Settings availability during reload.
+<code>SettingsWindowFactoryTests</code> covers pending edits on Close and Reload Changed
+Tools, and opening <strong>Tools</strong> with results while another section has an active
+warning.</p>
 <h3 id="release-checks">Release checks</h3>
 <p>For tab selection and clicking, use an interactive Revit session with the
 add-in installed. Open a disposable model, select the <strong>dbtools</strong> tab, and
@@ -319,8 +342,9 @@ click a tool whose prerequisites the model meets. Check the tool's
 documented result. See <a href="../../user-guide/getting-started.html#ribbon">Ribbon</a>.</p>
 <p>Before starting Revit, <a href="../../user-guide/installation.html#adding-a-tool">install a drop-in tool</a>
 and prepare a second build with the same command keys and a distinguishable
-command result. Run the following checks in one Revit session. Use
-<strong>dbtools Settings</strong> &gt; <strong>Reload Tools</strong> for each reload.</p>
+command result. Run the following checks in one Revit session. Use the
+<strong>Settings</strong> arrow &gt; <strong>Reload Tools</strong> for each reload, except where a step
+names <strong>Reload Changed Tools</strong>.</p>
 <ol>
 <li>Open <strong>Global Mapper</strong>, replace the drop-in DLL with the second build, and
 click <strong>Reload Tools</strong>. The banner lists both tool versions. Run the
@@ -333,6 +357,11 @@ The banner reports the cause. The tool button still runs the second build.</li>
 <li>Drop in a valid tool with a new tool ID and a new ribbon command key, then
 click <strong>Reload Tools</strong>. Check that the command appears on its declared
 panel and that clicking it runs the tool.</li>
+<li>Click the <strong>Settings</strong> arrow &gt; <strong>Reload Tools</strong>, then check that the face
+still reads <strong>Settings</strong> and that clicking it opens Settings. In the
+<strong>Tools</strong> section, check the drop-in tool's version and source, replace the
+drop-in DLL, then click <strong>Reload Changed Tools</strong>. Settings closes and
+reopens on <strong>Tools</strong> with the replacement version and reload result.</li>
 <li>Start Revit with a drop-in tool that declares <code>reload: restart-only</code>.
 Check the restart sentence in its command tooltip. Replace its DLL and
 click <strong>Reload Tools</strong>. Verify that the banner calls for a restart and
