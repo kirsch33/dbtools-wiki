@@ -100,6 +100,8 @@ increase <code>MINOR</code> and reset <code>PATCH</code> to zero.</p>
 <p>The Windows installer, installed-apps entry,
 <code>PackageContents.xml</code> and Revit Settings show the same
 version. The DLL content versions identify their build inputs separately.
+Each GitHub release contains Setup, the bundle ZIP, <code>dbtools-codesign.cer</code>
+and <code>SHA256SUMS</code>. The checksum file covers all three payload assets.
 Setup keeps the <a href="../../user-guide/installation.html#adding-a-tool">drop-in tree</a>.</p>
 <h2 id="prerequisites">PREREQUISITES</h2>
 <p>Use a clean checkout on a Windows release host with Inno Setup 6.7.1 or a later
@@ -220,7 +222,7 @@ removed while settings, logs and drop-in tools remain.</li>
 <li>Remove any disposable user account created solely for verification.</li>
 </ul>
 </li>
-<li><p>Archive the bundle with its app payload. Copy the archive, installer and build record to
+<li><p>Archive the bundle with its app payload. Copy the archive, installer, public signing certificate and build record to
 the release asset directory on Linux, together with the signing-time record.
 Run <code>sign-release.ps1 -VerifyOnly</code> before copying. The build record gives the
 commit and version that the build used. Set <code>$destination</code> to the Linux account, host
@@ -228,12 +230,13 @@ and absolute directory.</p>
 <pre><code class="lang-powershell">$installer = &quot;.artifacts/release-assets/dbtools-Setup-$version.exe&quot;
 $bundle = &quot;.artifacts/release-assets/dbtools-$version.bundle.zip&quot;
 $record = '.artifacts/build.json'
+$certificate = 'build/Installer/dbtools-codesign.cer'
 $destination = '&lt;account&gt;@&lt;linux-host&gt;:/absolute/path/to/release-assets/'
 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Installer/sign-release.ps1 -VerifyOnly
 if ($LASTEXITCODE -ne 0) { throw 'The signed release no longer matches its signing-time record.' }
 tar.exe -a -cf $bundle -C .artifacts/bundle dbtools.bundle app
 if ($LASTEXITCODE -ne 0) { throw 'Could not archive the dbtools installer payload.' }
-scp.exe $installer $bundle $record '.artifacts/signed-release.json' $destination
+scp.exe $installer $bundle $certificate $record '.artifacts/signed-release.json' $destination
 if ($LASTEXITCODE -ne 0) { throw 'Could not copy release assets to Linux.' }
 </code></pre>
 </li>
@@ -255,13 +258,14 @@ version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[&quot
 tag=&quot;v$version&quot;
 installer=&quot;dbtools-Setup-$version.exe&quot;
 bundle=&quot;dbtools-$version.bundle.zip&quot;
+certificate=&quot;dbtools-codesign.cer&quot;
 expected=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[&quot;installerSha256&quot;])' &quot;$release_dir/signed-release.json&quot;)
 (cd &quot;$release_dir&quot; &amp;&amp; printf '%s  %s\n' &quot;$expected&quot; &quot;$installer&quot; | sha256sum --check --strict) &amp;&amp;
-  (cd &quot;$release_dir&quot; &amp;&amp; sha256sum -- &quot;$installer&quot; &quot;$bundle&quot; &gt; SHA256SUMS) &amp;&amp;
+  (cd &quot;$release_dir&quot; &amp;&amp; sha256sum -- &quot;$installer&quot; &quot;$bundle&quot; &quot;$certificate&quot; &gt; SHA256SUMS) &amp;&amp;
   git fetch origin &amp;&amp;
   git tag -a &quot;$tag&quot; &quot;$commit&quot; -m &quot;dbtools $version&quot; &amp;&amp;
   git push origin &quot;refs/tags/$tag&quot; &amp;&amp;
-  gh release create &quot;$tag&quot; &quot;$release_dir/$installer&quot; &quot;$release_dir/$bundle&quot; &quot;$release_dir/SHA256SUMS&quot; \
+  gh release create &quot;$tag&quot; &quot;$release_dir/$installer&quot; &quot;$release_dir/$bundle&quot; &quot;$release_dir/$certificate&quot; &quot;$release_dir/SHA256SUMS&quot; \
     --repo &quot;$repo&quot; --verify-tag --title &quot;dbtools $version&quot; \
     --notes-file &quot;$release_dir/release-notes.md&quot;
 </code></pre>

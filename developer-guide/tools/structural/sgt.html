@@ -101,546 +101,284 @@ window    App/Views/SgtWindow.xaml          (raw embedded XAML; sandbox window d
 stable    src/dbtools.Presentation/StructuralPreview/
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p><code>SgtCommand</code> calls <code>NewSessionWorkflow</code>. The workflow resolves the wall picker,
-prompt and session builder from SGT's <code>ToolContext</code>. It passes a
-<code>WindowSessionLaunchRequest.New</code> with a wall target to <code>SgtWindowSession.RunModalFlowAsync</code>.
-<code>SgtToolModule</code> registers <code>ContextualEditHook</code> as an <code>IHookLifecycle</code>.
-The contextual button queues a Revit callback. The callback admits an SGT run
-and passes an <code>Edit</code> request with a <code>SystemId</code> to the same modal runner.
-<code>SgtWindowSession</code> starts one transaction group for the modal window.
-Wall analysis builds a <code>Plan</code>. The window edits it through <code>PlanStore</code>.
-Preview and placement read the same resolved member contracts.</p>
-<p>The <a href="../../../user-guide/tools/sgt.html">user page</a> describes the behavior,
-and <a href="../../architecture/structural-preview.html">Structural Preview</a> the 3D
-host.</p>
+<p>SGT opens a modal session for a new wall or an existing system.
+Wall analysis builds a Plan; edits pass through PlanStore.
+Preview and placement consume the same resolved member geometry.
+See the <a href="../../../user-guide/tools/sgt.html">user page</a> for usage and
+<a href="../../architecture/structural-preview.html">Structural Preview</a> for the 3D host.</p>
 <h2 id="structure">STRUCTURE</h2>
-<p>Paths are under <code>src/Tools/Structural/SGT/</code>.</p>
-<table>
-<thead>
-<tr>
-<th>Path</th>
-<th>Contents</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>App/Composition/</code></td>
-<td><code>SgtToolModule</code>, <code>SgtCommand</code>, <code>ContextualEdit/</code> and every service registration (<code>ServiceCollectionExtensions</code> and the feature <code>*ServiceCollectionExtensions</code>).</td>
-</tr>
-<tr>
-<td><code>App/Startup/</code></td>
-<td><code>NewSessionWorkflow</code> creates the launch request. <code>StartupAnalysisWorkflow</code> runs analysis. <code>Revit/StartupTargetResolver</code> resolves the selected or stored wall in Revit.</td>
-</tr>
-<tr>
-<td><code>App/Sessions/</code></td>
-<td><code>SgtWindowSession</code> starts the Revit group. <code>SgtModalWindowSession</code> drives startup, Change Review and close through <code>WindowSessionLifecycle</code>. <code>WindowSessionBuilder</code> composes the window and <code>SessionAnalysisOwner</code>.</td>
-</tr>
-<tr>
-<td><code>App/State/PlanSynchronization/</code></td>
-<td><code>PlanSynchronizationCoordinator</code> writes grid values into the plan.</td>
-</tr>
-<tr>
-<td><code>App/Views/</code>, <code>App/ViewModels/</code></td>
-<td><code>SgtWindow</code>, <code>SgtWindowViewModel</code>, and the preview view and presenter. The presenter is in App because it routes grid input through <code>WindowSessionSurfaceCoordinator</code>.</td>
-</tr>
-<tr>
-<td><code>Domain/</code></td>
-<td><code>Plan</code>, <code>PlanStore</code>, geometry, segmentation, gaps and resolved member contracts.</td>
-</tr>
-<tr>
-<td><code>Features/</code></td>
-<td><code>BulkEdit</code>, <code>ChangeReview</code>, <code>Girt</code>, <code>Openings</code>, <code>Orientation</code>, <code>Placement</code>, <code>Preview</code>, <code>SegmentFlyout</code>, <code>WallAnalysis</code>. Revit code is in their <code>Revit/</code> folders.</td>
-</tr>
-<tr>
-<td><code>Persistence/</code></td>
-<td><code>SystemStorageMapper</code>, <code>StoredSystem</code>, <code>ISystemRepository</code>, <code>Revit/SystemRepository</code>, <code>Revit/SgtSchemaContract</code>, <code>ElementTagSchema</code>.</td>
-</tr>
-<tr>
-<td><code>Revit/</code></td>
-<td>Shared adapters: family symbols, framing parameters and wall frames. <code>TemporaryTransactionRunner</code> rolls back probe edits; <code>CommittedWrite</code> runs a write that must commit, and maps a refusal to <code>Transaction/NotCommitted</code>.</td>
-</tr>
-</tbody>
-</table>
-<p><code>TemporaryTransactionRunner</code> sets <code>ClearAfterRollback</code> on each transaction
-it starts, before probe work runs. Revit clears posted failures silently
-during rollback.</p>
-<p><code>SgtViewParts</code> reads the scope ID from the compiled tool manifest and
-registers the view parts and behaviors.
-<code>SgtWindowRawViewComposer</code> loads the five feature views from that scope.
-<code>ToolView.Behaviors</code> binds grid, flyout, input and preview handlers when their
-elements load, and releases the handlers when the elements unload or the
-scope retires. Change Review binds decisions through <code>ToolViewPart</code>.
-<code>SgtWindowDragInput</code> serves the window and preview.
-<code>SgtDataGridTextCommitBehavior</code> commits edits in the <strong>Girts</strong> and <strong>Openings</strong> grids.
-The SGT views use Presentation's shared theme dictionary and its Helix
-viewport behind <code>IStructuralPreview3D</code>.</p>
-<p><code>PreviewElevationRenderer</code> uses the theme's <code>StrokeField</code> for the wall outline
-and <code>SurfaceCard</code> for the fill. All preview dashes and gaps use units of
-stroke thickness. The display scale applies to the stroke thickness.</p>
-<p><code>PreviewLengthFormatter</code> formats girt segment lengths and wall layer thicknesses
-in preview tooltips. It rounds to one decimal place in inches and carries 12.0
-inches to the next foot. Wall layer labels show inches alone below one foot.</p>
+<p>App owns session composition, lifecycle, and plan synchronization.
+Domain owns geometry, segmentation, plan admission and resolved member
+contracts; it imports no App, Features, Persistence, WPF or Revit API code.
+Features do not import App; Placement does not import WallAnalysis.
+The portable build excludes Revit/WPF and Presentation dependencies.
+The portable compilation enforces that boundary; the Domain-to-Features,
+Domain-to-Persistence and Placement-to-WallAnalysis rules have no gate.
+Persistence owns system storage and tags; Revit adapters own model effects.
+Raw XAML is embedded as <code>dbtools.ToolViews.SGT.&lt;file&gt;</code> and uses no x:Class or payload WPF-derived types. View behaviors release handlers on unload or scope retirement.</p>
 <h2 id="contracts">CONTRACTS</h2>
-<ol>
-<li><p><strong>One session group.</strong> <code>SgtWindowSession.Start</code> refuses an
-<code>IRevitCallGate</code> whose <code>RunsInline</code> is false, and a document whose
-<code>IsModifiable</code> is true, because a transaction is already open. It
-begins the group <code>Super Girt Tool</code>, then runs <code>PurgeUnsupportedAsync</code>
-inside it. A command uses ordinary transactions inside the group, and
-never starts or ends a group of its own. <code>SgtWindowSessionTests</code> checks
-the refusals and the single undo entry for Place and Update.</p>
-</li>
-<li><p><strong>Commit only on success.</strong> <code>WindowSessionLifecycle.FinalizeSession</code>
-assimilates the group only when all of these hold: the close requests a
-commit, startup succeeded, no failure is recorded, and
-<code>IsGroupHealthyAsync</code> is true. Every other end rolls back: Cancel, the
-window's close box, a failed command, a handled UI error, and retirement
-of the window by its shell. <code>ITransactionGroupService</code> runs owned rollback
-through <code>IRevitRunScope.RunCleanupAsync</code> after the tool stops admitting work.
-<code>WindowSessionLifecycleTests</code> checks the close outcomes.</p>
-</li>
-<li><p><strong>Plan admission.</strong> <code>PlanStore.Initialize</code> and <code>Update</code> change a
-detached copy and validate it with <code>PlanAdmissionValidator</code> before they
-replace the plan. A rejected or unchanged candidate keeps the plan and
-its <code>Version</code>. <code>PlanStoreUpdatePolicyTests</code> and
-<code>PlanAdmissionValidatorTests</code> check this.</p>
-</li>
-<li><p><strong>One segmentation.</strong> <code>GirtSegmentBoundarySet.Split</code> is the only girt
-segment computation. Plan-row segmentation, the preview, placement and
-the usable-span check all call it. Jamb extent resolution uses these
-spans to find girts that reach each jamb. A failed span lookup identifies
-the girt and endpoint. <code>OpeningSegmentationReconciler</code> splits usable
-pieces outside the default jamb span and preserves manual joints. It
-ends an extension 1/2&quot; from the girt face when the next piece cannot fit.
-The requested mode and target remain the inputs to each recompute. The
-effective end supplies the preview status and the placed geometry.
-<code>GirtSegmentBoundarySetTests</code> checks
-the rules, and <code>PreviewPlacementParityTests</code> the shared use.</p>
-</li>
-<li><p><strong>One resolved member.</strong> <code>ResolvedMemberContractResolver</code> builds one
-<code>ResolvedMemberContract</code> per member, and <code>OpeningMemberContractCatalog</code>
-lists the opening segments once. <code>WallFrameBuilder</code> locates the wall center
-from the Revit side faces. It transforms linked faces into host coordinates
-and pairs side planes separated by the full compound thickness. It sums
-coplanar face areas on each side, then compares the smaller area of each
-pair first and the larger area second. A tie
-between distinct exterior planes or a missing pair fails wall analysis.
-A slanted or tapered cross-section also fails. <code>WallTargetFrameBuilder</code> adds
-<code>WallOffsetFeet</code> to the exterior face of the selected layer. The target
-plane serves analysis, preview and placement. The preview modes and
-<code>WallSystemWriter</code> read these values and compute no transform of their
-own. <code>DirectionalGapEvaluator</code> measures the gap at a jamb
-in the wall's along direction. <code>PreviewPlacementParityTests</code> compares the scene
-published by the view model with the members written by Place and Update.
-An Edit session loads the placed system from <code>ISystemRepository</code> before Update.
-It measures the Section anchors and
-placed location lines against the selected layer plane. It checks section
-seating, channel toe direction and Z flange heights, and it measures two
-sizes of the same channel family on a compound wall. It measures placed
-header and sill clearances at jambs in every representative state and girt
-clearances in the seeded states.</p>
-</li>
-<li><p><strong>Framing analysis and write order.</strong> <code>WallAnalysisFramingTypeAnalyzer</code>
-builds the type lists from the loaded symbols. It analyzes the seed and
-row types, including opening segments. The row editors request analysis
-for a selected type before applying its defaults. The analyzer groups
-types by family and cross-section shape. Square and rectangular HSS
-form separate groups. The analyzer calibrates a sample when it needs
-defaults for that group. Probe inputs are the type parameter values and the initial
-instance parameter values and Flip capability for the role's probe axis.
-They exclude Revit identity metadata and IFC export GUIDs. A type can reuse
-a failed role from the sample or from a previous variant with matching inputs. Each type
-verifies inherited settings against its own geometry. If those settings
-fail seating or the probe inputs differ, the analyzer solves only failed
-roles and verifies the new settings on the existing profile probes.
-<code>FamilyOrientationAnalyzer</code> checks visible framing solids against the
-target and role planes. The target plane allows 0.0005 ft of modelling
-tolerance. The geometry reader excludes solids identified as non-steel and
-lists their material names and classes if every visible solid is excluded.
-A channel jamb must have a measured toe direction away from the opening.
-A Z girt seats its exterior flange below its interior flange.
-An angle girt seats the back of its long leg flat on the target plane,
-facing the exterior, with the short leg at the bottom toward the interior.
-The analyzer captures the requested type's profile and reads its Start and End
-Extension limits in a rollback transaction. For each rotation and Flip,
-it measures the separate Y and Z justification translations and combines
-them for mixed settings. It checks that the samples share the same pose,
-section axes and outline. It measures solved defaults directly on Revit
-geometry to check seating and verifies the combined profiles for mixed
-defaults against those measurements. A saved row outside the
-orientation catalog can still supply a profile. The session reuses results
-while the type parameter values, target frame and sample settings match.
-The plan retains analysis for an accepted type change so Undo and Redo
-reuse the same profile and orientation.
-The writer checks
-the recorded extension limits for each girt segment before member writes.
-Profile warming and placement set rotation, Flip, Y and Z justification,
-then zero the offsets. Jambs add the <code>WallRotationCompensationEvaluator</code>
-angle to the rotation. The grid shows 0, 90, 180 or 270.
-The writer regenerates the batch before it records the placed endpoints.
-<code>FramingTypeProbeBudgetTests</code> checks the analysis cost, and
-<code>FamilyInstanceMutatorTests</code> checks the written parameters.</p>
-</li>
-<li><p><strong>Storage format.</strong> <code>SystemStorageMapper</code> reads and writes format
-version 3 only. Every transport field is <code>JsonRequired</code>. It rejects
-unknown fields, numeric enum tokens and payloads over 4,000,000
-characters. It migrates nothing: <code>PurgeUnsupportedAsync</code> removes the
-storage and member tags of other formats, and the tags of systems with
-no current storage. It keeps the members. <code>SystemStorageMapperTests</code> and
-<code>SystemRepositoryTests</code> check this.</p>
-</li>
-<li><p><strong>Ownership.</strong> <code>SgtSchemaContract.TryGetOwnedSystemId</code> owns an element
-only if it is Structural Framing and its tag has the marker <code>SGT</code> and a
-system ID. Selection, update, deletion and deconstruction use it.
-<code>ContextualEditTargetEvaluatorTests</code> checks this.</p>
-</li>
-<li><p><strong>Update by identity.</strong> <code>WallSystemWriter</code> indexes the owned members by
-role and tag identity. It compares each match's live curve, type,
-orientation, offsets, joins and girt extensions with the requested
-placement. It writes and reports a straight match as <code>Moved</code> when a value
-differs. It creates a member for a target without a match and deletes
-owned members that no target uses. Two owned members with one identity
-fail with <code>Update/DuplicateIdentity</code>.</p>
-<p><code>WallSystemWriter.Recreation.cs</code> reads the live member and admits a
-matched bound arc only for the same family type. A matched spline,
-ellipse, unbound line, or other unsupported location fails with
-<code>Update/LocationMissing</code>. Recreation refuses each of these conditions.</p>
+<h3 id="session-and-plan-ownership">Session and plan ownership</h3>
 <ul>
-<li>The source element or location is read-only. The source is pinned,
-grouped, assembled, owned by another user, or out of date with the
-central model.</li>
-<li>The source has a host other than its level, a host face, a parent or
-child component, or a dependent other than a verified stored
-duplicate Mark warning. The dependent-element refusal includes each
-dependent's ID, category, and class.</li>
-<li>Either end of the source allows a join, a framing member or a
-slanted structural column joins into it, or a column is attached
-to it at the base or top. SGT inspects framing and slanted-column
-ends within 0.01 ft of the source curve or inside the source model
-bounding box expanded by 0.01 ft. An unreadable framing end join
-identifies the framing element and end in the refusal. A missing
-join list is safe only when Revit reports that joining is
-disallowed at that framing end.
-For a nearby slanted-column end, SGT checks joins on both sides
-and looks up the attachment target when
-<code>ColumnAttachment.IsValidColumn</code> permits it. If the target remains
-unknown, a set attachment flag refuses recreation even when the
-join lookup fails, returns an empty list, or lists only other
-elements. SGT also refuses when reading the flag throws or the
-join lookup fails and Revit supplies no flag.
-Revit's <code>ColumnAttachment</code> API rejects beams as attachment targets
-for slanted columns. Revit models slanted-column beam relationships
-as joins.</li>
-<li>The source participates in a geometry join, coping, solid or void
-cut, structural connection handler, beam system, analytical
-association, or local or linked Copy/Monitor relationship. A tag,
-dimension, saved selection, displacement set, or per-element view
-setting refers to it.</li>
-<li>The source has extensible storage outside SGT or a parameter
-associated with a global parameter.</li>
+<li><code>SgtWindowSession</code> refuses a noninline gate or a modifiable document.
+One <code>Super Girt Tool</code> transaction group contains startup purge and all
+writes. Commands use ordinary transactions inside the session group, not their own groups.
+Probe transactions roll back with ClearAfterRollback set before work so Revit clears posted failures silently.
+Only a successful startup, healthy group, commit
+request and no recorded failure permit assimilation. Cancel, X, UI
+errors, failed command and retirement roll back. Cleanup uses the owned
+run scope after admission stops. See <code>SgtWindowSessionTests</code> and
+<code>WindowSessionLifecycleTests</code>.</li>
+<li>PlanSynchronizationCoordinator sends grid edits to PlanStore. PlanStore validates detached candidates before replacing the plan.
+Rejection or a no-op preserves both plan and version. All accepted user edits
+(including reference level, Wall Offset, wall layer, Bulk Apply, segment commands and preview
+edits) normalize segments and record before/after editable state in
+UndoRedoHistory. Replay checks the expected version inside the update;
+a stale commit or replay keeps the newer plan, clears stale history and reports the refusal.
+The warning reads <code>&lt;description&gt; was not applied because the plan changed.</code>
+Invalid fields or active opening drafts block replay. No-op leaves both stacks
+unchanged. If an accepted write's notification fails, recovery reports
+the fault, clears history and refreshes the accepted plan; only recovery
+failure propagates. A recovered write completes the edit or replay.
+Analysis and Change Review start fresh history.
+Deferred type analysis does not advance the edit version. Bulk Edit
+retains a still-available selected type when the options change.</li>
+<li>A girt elevation edit commits only its row; other girt cell edits apply
+to selected girts after validating a type change for every selected girt.
+Girt elevation commits at cell commit or focus loss. Opening Center
+Along applies to the edited row; other fields apply to selected editable
+openings atomically. Other writes read the committed opening during a
+row draft. Row refresh sorts rows and preserves default names by opening key. Refresh waits until the opening draft and native editing end;
+a refresh changing girt row identities runs on the dispatcher after the edit. A changed ordered segment key list closes the flyout.
+Bulk Apply commits the opening draft before resolving applicable roles and counts changed girt and opening rows only after acceptance.
+Failed profile analysis disables the type. Segment flyout headers align with rows, reserving the list's scrollbar width.
+Justification columns fit their labels at the default font size; Type fills the remaining width.</li>
 </ul>
-<p>Relationship checks cover the current model. References from other
-models through a link and external consumers of <code>ElementId</code> or
-<code>UniqueId</code> are outside these checks.</p>
-<p>The writer places a straight replacement through the normal placement
-writer. The system's Reference Level and the planned endpoints determine
-the replacement's level and end level offsets. The writer verifies the
-requested placement and refuses changes to the workset, phases, design
-option, structural type, hand flip, mirror state, Y/Z offsets, or opening
-member extensions. The remaining instance parameter comparison checks values
-that Revit exposes as writable. SGT looks up each shared parameter by
-its GUID and compares existing values, including hidden or read-only
-shared values. Other read-only fields stay outside the comparison
-except for the explicit placement constraints. Revit recalculates
-measurements such as Exact Weight. SGT writes the requested rotation,
-justification, facing, girt extensions, and tag identity.</p>
-<p>Revit's arc-only location values have no counterpart in the straight
-replacement. SGT skips <code>ARC_ELEM_FIX_KEEP_CONCENTRIC</code> (Keep Concentric),
-which holds the arc center during radius edits. It also skips
-<code>CURVE_ELEM_ARC_RADIUS</code>, <code>CURVE_ELEM_ARC_RANGE</code>,
-<code>CURVE_ELEM_ARC_START_ANGLE</code>, and <code>CURVE_ELEM_ARC_END_ANGLE</code>.
-These define the radius, sweep, and angular endpoints of an arc.</p>
-<p>SGT verifies stored duplicate Mark warning dependents in a subtransaction
-before placement. Each candidate must be a plain unnamed element with no
-category, type, or owner view. Deleting it must remove only that ID and
-exactly one stored duplicate Mark warning that names the source. SGT
-compares the warning records from <code>Document.GetWarnings</code> and the source's
-dependent IDs, then rolls back the probe.</p>
-<p>Deletion must remove the source member and may remove its verified
-warning dependents. Revit can keep a verified warning for the remaining
-members that share the Mark. The writer copies and verifies Mark,
-Comments, and IfcGUID after deletion. IfcGUID preserves
-the element's identity for IFC export. The writer registers the new
-<code>UniqueId</code> as the owner and reports <code>Recreated</code> with the source member's
-name, both element IDs and the reason. When Update recreates a matched
-member, its transaction deletes only the <code>GeneralFailures.DuplicateValue</code> warning for a
-replacement whose Mark other framing members also carry. SGT checks
-that the warning names Mark, identifies the replacement, and lists
-only marked framing members. Revit determines which Marks it treats
-as duplicates.
-The filter matches the localized Mark label in the native
-<code>DuplicateValue</code> message. Every other warning anywhere in the transaction
-rolls back Update.
-The failure reports Revit's warning text, the identified members or
-element IDs, and the members being recreated. Update without matched
-recreation keeps the default warning handling. A failed check or
-Revit write or commit failure rolls back Update. A warning rollback
-retains Core's <code>TransactionFailureException</code> as the cause. A failed
-stored-warning probe rollback reports <code>Transaction/NotCommitted</code> with
-the member ID and the probe failure. The session transaction group
-owns Undo.</p>
-</li>
-<li><p><strong>Layers.</strong> Domain uses no App, Features, Persistence, WPF or Revit API
-code. Features use no App code, and Placement uses no WallAnalysis code.
-The portable <code>net10.0</code> build has no Revit API, WPF or Presentation
-reference, and <code>build/MSBuild/Portable.targets</code> excludes <code>.cs</code> files
-under <code>App/</code>, <code>Revit/</code>, <code>Views/</code> and <code>DesignTime/</code>. Other code that
-uses them does not build. Nothing checks the Domain-to-Features,
-Domain-to-Persistence or Placement-to-WallAnalysis rules.</p>
-</li>
-<li><p><strong>Raw XAML.</strong> The XAML is embedded as <code>dbtools.ToolViews.SGT.&lt;file&gt;</code>,
-with no <code>x:Class</code> and no WPF-derived type in the payload.
-<code>RawXamlTierContractTests</code> checks every payload view.</p>
-</li>
-</ol>
+<h3 id="geometry-and-orientation">Geometry and orientation</h3>
+<ul>
+<li>One WallFrameBuilder frame locates the wall center from the Revit side faces and serves analysis, preview and writes.
+It transforms linked faces into host coordinates and pairs side planes separated by the full compound thickness.
+It ranks total coplanar areas, smaller side first and larger side second. A tie between distinct exterior planes or a missing pair fails analysis.
+Slanted or tapered sections also refuse. Wall Offset is measured from the exterior of the selected layer.
+Preview and placement compute no separate transform. OpeningAlong converts between wall start and exterior left end;
+jamb clearance is measured along the wall.</li>
+<li>GirtSegmentBoundarySet.Split is the only girt segment computation.
+Plan rows, preview, placement, usable-span and jamb-extent queries share it; jamb extent uses spans reaching the jamb.
+A failed span lookup names the girt and endpoint. One resolved member contract supplies the scene and writer, with opening segments listed once.
+PreviewPlacementParityTests compares scene and placed endpoints, seating, toe direction, Z flange heights and clearances on Place and Update.</li>
+<li>Opening segmentation splits usable pieces outside the default jamb
+span, preserves manual joints, and ends an extension 1/2&quot; from the girt
+face if the next piece cannot fit. Requested mode and target remain
+inputs on recompute; effective end drives status and geometry.
+Recompute must settle or fail (at most eight passes); failure blocks
+preview and refreshes the accepted plan.</li>
+<li>A girt merge records bypassed openings so recompute preserves the merged member. Anchor repair captures inner grids before merging rows. Recompute tries saved inner
+grid anchors closest to the opening edge within the solid span. An
+anchor must leave 6&quot; of span and clear the jamb by the default gap;
+overrides adjust the end from the grid. Invalid saved anchors are
+reported and replaced by the opening edge. Omitted short piers
+preserve parent anchors and gaps. Drag and snap offers remain within
+the current solid span, including wall-bounded spans.</li>
+<li>Framing type analysis groups symbols by family and section shape,
+distinguishing square and rectangular HSS. A sample can supply
+defaults or a failed role only for matching probe inputs; a matching analyzed variant can also supply a failed role. Inputs
+include type/instance settings and Flip capability, not Revit identity
+metadata or IFC export GUIDs. Every type verifies inherited seating against its own geometry.
+Mismatching inputs or failed seating trigger solving only failed roles and verification on existing profile probes.
+Analysis covers seeds and row types, including opening segments. Row type changes request analysis before applying defaults.
+Accepted edits retain profiles and orientation for Undo/Redo; a saved row outside the orientation catalog can supply its profile.</li>
+<li>Orientation uses visible framing solids, excludes known non-steel
+solids and reports their material names and classes when none remain. Seating tolerance
+is 0.0005 ft. Channel jamb toes point away from the opening. Z girt
+exterior flange lies below the interior flange. Angle girts seat the
+long leg flat facing exterior, short leg at the bottom toward interior.</li>
+<li>Rollback probes measure each type's profile and start/end extension
+limits. Mixed justification combines separate Y/Z translations only
+for samples sharing pose, axes and outline; solved defaults and mixed
+profiles verify on Revit geometry. Reuse requires matching probe
+inputs, frame and settings. Placement checks extension limits before
+writes, and compensates jamb rotation for the wall. Profile warming and placement set rotation, Flip and Y/Z justification before zeroing offsets.
+Grid angles are 0, 90, 180, 270 degrees. Regeneration precedes endpoint recording.</li>
+</ul>
+<p>Preview length tooltips round to one decimal place in inches, carrying
+12.0 inches to the next foot. Wall layer labels show inches alone below
+one foot. Display scale adjusts stroke thickness; elevation dashes and gaps use stroke-thickness units.</p>
+<h3 id="update-and-recreation">Update and recreation</h3>
+<p>Ownership requires Structural Framing, the SGT tag marker and a system ID.
+Selection, Update, retirement and deconstruction use this contract.
+Update matches members by role and tag identity. Two owned members with
+one identity fail with <code>Update/DuplicateIdentity</code>. Straight matches
+change and report <code>Moved</code> only if live curve, type, orientation, offsets, joins or girt
+extensions differ. Unmatched targets create members; unused owned
+members are deleted.</p>
+<p>Matched bound arcs may be recreated only with the same family type.
+Unsupported locations (including splines, ellipses and unbound lines)
+fail with <code>Update/LocationMissing</code>. Recreation refuses:</p>
+<ul>
+<li>Read-only element or location; pinned, grouped, assembled, another user's
+ownership or stale central model.</li>
+<li>Host other than level, host face, parent/child component or dependent
+other than a verified stored duplicate Mark warning. A dependent
+refusal identifies its ID, category and class.</li>
+<li>Enabled joins, incoming framing/slanted-column joins or base/top column
+attachments. Check nearby ends within 0.01 ft of the member curve or its model bounding box expanded by 0.01 ft.
+Unreadable joins identify the member and end; a missing framing join list is safe only for a disallowed join.
+For each nearby slanted-column end, check joins on both sides and attachment targets where ColumnAttachment permits.
+An unknown target with a set attachment flag refuses even when joins fail, are empty or name only other elements.
+An unreadable flag refuses; a failed join lookup with no flag also refuses.
+Revit exposes slanted-column beam relationships as joins, not beam targets of ColumnAttachment.</li>
+<li>Geometry joins, coping, solid/void cuts, structural connections, beam
+systems, analytical associations, local or linked Copy/Monitor, tags, dimensions,
+saved selections, displacement sets, per-element view settings.</li>
+<li>Non-SGT extensible storage or a global-parameter association.</li>
+</ul>
+<p>Relationship checks cover the current model, not incoming references from
+other models or external ElementId or UniqueId consumers.</p>
+<p>The normal placement writer creates the straight replacement. Its system Reference Level and planned endpoints set level and end offsets.
+It verifies placement and refuses changes to workset, phases, design option, structural type,
+hand flip, mirror state, Y/Z offsets and opening member extensions.
+It compares writable instance values and existing shared values by GUID, including hidden or read-only ones.
+Other read-only fields outside explicit constraints are not compared; Revit recalculates measurements such as Exact Weight.
+Rotation, justification, facing, girt extensions and tag identity follow the plan.
+Arc-only Keep Concentric, radius, range and start/end angle values are excluded from the straight replacement.</p>
+<p>A stored duplicate Mark warning dependent must be an unnamed, untyped,
+category-less, view-independent element. Before placement, a subtransaction rollback probe compares source dependent IDs and Document.GetWarnings.
+Probe deletion must remove only that dependent and exactly one stored duplicate Mark warning naming the source.
+Final deletion must remove the source and may remove only verified dependents. Revit may retain warnings for other members.
+After deletion the writer copies and verifies Mark, Comments and IfcGUID;
+IfcGUID preserves IFC export identity. It records replacement UniqueId
+and reports Recreated with names, IDs and reason.</p>
+<p>With recreation, Update suppresses only native DuplicateValue warnings whose localized message names Mark and whose failing elements
+are marked framing including the replacement. Revit determines which Marks are duplicates. Every other warning anywhere in the
+transaction rolls back Update with native text, member identities and cause, including the members being recreated.
+Warning rollback retains TransactionFailureException as the cause. Without recreation, default warning handling applies.
+A failed check, write or commit rolls back Update; a failed probe rollback refuses with <code>Transaction/NotCommitted</code>
+with the member ID and failure. The session group owns Undo.</p>
 <h2 id="flow">FLOW</h2>
-<ol>
-<li><code>NewSessionWorkflow</code> shows a prompt banner and calls
-<code>WallTargetSelectionWorkflow.PickTarget</code>. It asks for a linked wall
-(<code>LinkedWallSelectionFilter</code>), then, after Esc, for a host foundation
-wall (<code>FoundationWallSelectionFilter</code>). <code>ContextualEditHook</code> reads the
-selected system IDs through <code>ContextualEditTargetEvaluator</code>. The evaluator
-filters the selected IDs by Structural Framing and the SGT tag schema
-before reading the ownership and system ID fields.</li>
-<li><code>SgtWindowSession.Start</code> begins the group and purges.
-<code>WindowSessionBuilder</code> creates the opening row and parent row editors
-with a shared <code>OpeningRoleOptions</code> for the session plan. Role warnings
-use the SGT window notifier. The host notifier displays placement
-warnings. Change Review relink resolves against the verified active
-session document.</li>
-<li><code>PlanBuilder.BuildNewPlanAsync</code> sets the framing mode, then runs
-<code>WallAnalysisStep</code>, <code>PlanSeedingStep</code> and admission. <code>GirtElevationBuilder</code>
-supplies whole 5'-0&quot; intervals from the base through the framing band.
-For an edit, <code>StartupAnalysisWorkflow</code>
-rebuilds the plan with <code>PlanBaselineMapper</code> and <code>ChangeReviewPlanBuilder</code>,
-and <code>AnalyzeEditPlanAsync</code> analyzes a copy of it against the wall. A
-stored system that does not load falls back to a wall pick
-(<code>FallBackToPick</code>).</li>
-<li>Grid edits reach <code>PlanStore</code> through <code>PlanSynchronizationCoordinator</code>.
-A girt elevation edit applies to its row at cell commit or focus loss.
-Other girt cell edits apply to selected girts. SGT checks a type change
-for every selected girt before applying it. An opening row commit updates
-<strong>Center Along</strong> for the edited opening and other edited fields for the
-selected editable openings in the same plan write. Other plan writes
-read the committed opening while its row has a draft. <code>OpeningAlong</code>
-converts between wall start in the plan and the exterior left end in the
-grid and elevation. Opening row refresh keeps default names by opening
-key as it sorts rows.
-<code>PlanSynchronizationCoordinator</code> records Wall Offset, wall layer and Reference Level changes, grid edits,
-<strong>Bulk Apply</strong>, segment flyout edits, opening segment commands, and edits
-from <code>PreviewEditingWorkflow</code>. Each commit normalizes segments and stores
-the editable state before and after the write in <code>UndoRedoHistory</code>.
-<code>MemberSegmentationReconciler</code> repeats its pass until the opening and girt
-segments settle. It fails if they still change after eight passes.
-A failed recompute blocks the preview and refreshes the accepted plan.
-Anchor repair captures inner girt grids before merging rows. Recompute
-tries the saved grids within each inner end's solid span, starting with
-the closest to its opening edge. The grid line must leave 6&quot; of span and
-clear the resolved jamb by the default gap. A gap override adjusts the
-end from that line. Recompute reports discarded grid ends and uses the
-opening edge for a split without a valid saved grid. Parent ends keep
-their anchors and gaps when a short pier is omitted. Inner-end drags
-and opening-edge snap offers are limited to the current solid span,
-including end spans bounded by the wall.
-The opening draft and native grid edit end before the refresh. A refresh that changes
-girt row identities runs on the dispatcher after the edit. The refresh dismisses
-the girt segment flyout when its ordered segment keys change.
-<code>SegmentFlyoutView</code> shares column widths between headers and rows. The
-justification columns fit the longest labels at the default font size.
-The Type column takes the remaining width.
-Both segment flyout headers reserve the list's themed scrollbar width.
-<code>Sgt--girt-segments.png</code> shows the header over a scrollable list.
-<code>BulkEditFlyoutViewModel</code> restores the selected type ID after replacing the
-type options. <code>PlanStore</code> retains deferred Bulk Edit type analysis without
-advancing the edit version. A profile failure disables the type in the list.
-<code>BulkApplySelectedCommand</code> commits an open opening row before it resolves
-the applicable roles. <code>BulkEditApplyExecutor</code> counts changed girt and opening rows and
-returns the result after the plan accepts the edit. Each replay checks the
-current plan version in the same <code>PlanStore.Update</code> that restores the
-editable state. If another write supersedes that version, SGT clears the
-stale history when a commit or replay encounters a version conflict.
-SGT keeps the newer plan and reports the refusal. After an accepted write
-with a notification failure, recovery reports the failure, clears the
-history, and refreshes the accepted plan. The recovered write completes
-the grid edit or replay. Only a recovery failure propagates from that path.
-An active opening
-draft or invalid field blocks replay against the current plan. The grids
-and preview refresh from the restored plan. A no-op leaves both stacks
-as they are. <code>UIEdit</code> validates input and renders the stored plan.
-<code>RenderOnly</code> renders the stored plan. <code>PlanMutation</code> normalizes the
-baseline from analysis or Change Review, which starts a fresh history.
-A merge records the openings it joins as bypassed, so recompute preserves
-the merged member. <code>AnalysisSessionWorkflow</code> sends inline progress to the
-active overlay with <code>AsProgress</code>. With <strong>Live Preview</strong> on, startup waits for the elevation
-refresh and paint inside the analysis progress overlay. With <strong>Live Preview</strong>
-off, startup keeps the current preview mode and finishes without waiting for
-paint. SGT records one Debug entry when the elevation takes longer than 10 seconds. Click <strong>Cancel</strong>
-to close SGT without changes. A preview failure opens the session with
-a blocked preview. A failed plan refresh stops and passes its error to the reporting boundary.
-Explicit refreshes propagate the failure to the calling workflow.
-Scheduled refreshes and standalone type-source warning updates call
-<code>WindowErrorBoundaryRegistry.TryQueueWindowException</code> to deliver failures
-to the SGT window's boundary at <code>ContextIdle</code>, below the progress
-paint frame's exit priorities. The session records the delivered failure
-and rolls back.</li>
-<li>After an edit startup, <code>ChangeReviewWorkflow</code> opens <strong>Change Review</strong> when
-<code>ChangeReviewEvaluator</code> reports <code>NeedsAttention</code>. In a manual review with
-no items needing attention, Confirm returns <code>Unchanged</code> when the candidate
-has the same editable rows, settings and ledger as the initial draft.
-For other candidates, Confirm analyzes the
-reviewed plan and saves only the decision ledger (<code>SaveLedgerAsync</code>).
-It publishes the draft, clears the window's Undo history and shows an
-information banner. <code>RevitChangeReviewSnapshotReader</code> keeps read exceptions
-in the reason for an unreadable wall observation. Relink shows the reason
-when it refuses a wall. Commands become available after the session processes
-the review or system retirement outcome. Opening measures and manual edits use <code>OpeningAlong</code>
-to convert between each wall's exterior left end and its plan start.
-<code>ChangeReviewRowSuggestionBuilder</code> infers spacing from the most frequent
-gaps of 6 inches or more at the start of the review. For a taller wall it
-uses that spacing to offer <strong>Add</strong> at the next whole intervals. When the
-accepted base changes, <strong>Move</strong> applies the draft rows' existing heights
-above the new base. Returning to <strong>Accept</strong> on the same wall restores the
-applied move. <strong>Add</strong> records each new row's chosen height above the
-accepted base and preserves it after <strong>Relink</strong>. <code>ChangeReviewPlanBuilder</code>
-calls <code>GirtEndpointAnchorResolver</code> on a copy for preflight at the new
-elevations. That leaves the original grid anchors available when the
-published draft goes through the same segmentation as ordinary edits.
-Segmentation splits spans at openings. Preflight offers <strong>Remove</strong> for
-rejected rows, including those above the accepted wall. <strong>Relink</strong>
-clears the applied move and derives a fresh suggestion from the new wall.</li>
-<li>Place, Update and Review Changes finish the active opening row before
-proceeding. A refused row commit preserves the draft and stops the
-command. Place and Update validate the input and stop if recompute would
-change the committed framing. SGT logs and displays a framing check
-exception once per plan version. Place and Update run preflight on the
-accepted plan, then call <code>PlacementWorkflow</code>, <code>PlacementExecutor</code> and
-<code>WallSystemWriter</code>. <code>PlacementWorkflow</code> forwards progress synchronously
-to the active overlay with a <code>MonotonicProgressAdapter</code>. The writer
-places members, tags them and calls
-<code>ISystemRepository.Save</code> in one transaction. A successful write closes
-the window with a commit; a failed or canceled write closes it with a
-rollback. A refused preflight keeps the window open.
-When <code>IWpfDispatcher.IsPaintingProgress</code> is true,
-<code>CommittedWrite</code> queues the transaction at <code>ContextIdle</code> so it runs
-after the paint frame. Dispatcher refusal or abort reports
-<code>TransactionNotCommitted</code> with the transaction name when the caller's token
-has not been canceled. The tool's checked Revit gate rejects new writes
-once retirement begins.
-<code>WallSystemWriter</code> uses the same tag selection for retirement confirmation
-and the write. <code>RetireSystemAsync</code> compares the confirmed IDs with the current
-selection in the transaction. A changed selection returns <code>Retirement/TargetsChanged</code>.</li>
-<li><code>FinalizeSession</code> releases the preview and window, then assimilates or
-rolls back the group. The UI state saves in the background.</li>
-</ol>
+<h3 id="startup-and-editing">Startup and editing</h3>
+<p>New shows a prompt banner and asks for a linked wall, then on Esc a host foundation wall.
+Contextual Edit selects only owned Structural Framing and resolves the
+system in the admitted Revit turn. Both use the same modal runner.
+The startup purge runs inside the group. Relink resolves against the
+verified session document. Retiring the tool context removes the Edit SGT Wall button.
+Opening row and parent editors share the session's role options.
+Role warnings belong to the SGT window; placement warnings use the host notifier. If stored analysis cannot load, Edit falls
+back to a wall pick. New seeds girts at whole 5'-0&quot; intervals from the base through the band; Edit analyzes a detached stored baseline.</p>
+<p>With Live Preview on, startup waits for the elevation refresh and paint
+inside the progress overlay; off keeps the selected preview mode and
+does not await paint. Waiting longer than 10 seconds for the elevation logs one Debug entry.
+Cancel closes without changes. Preview failure
+opens in a blocked state; plan-refresh failure reaches the reporting
+boundary. Explicit refreshes propagate failure to the calling workflow.
+Input edits validate before rendering; render-only refresh does not change the plan.
+Analysis and Change Review normalize the baseline and start fresh history.
+Scheduled refresh and standalone type-source warning failures reach the window error boundary after the paint frame;
+the session records the failure and rolls back.</p>
+<h3 id="change-review">Change Review</h3>
+<p>Edit opens Change Review when the stored system needs attention. Confirm
+of a manual draft with no items needing attention returns Unchanged only if editable rows, settings and ledger are unchanged.
+Other accepted drafts
+are analyzed; Confirm saves only the decision ledger, publishes the draft,
+clears Undo history and reports success in an information banner. Unreadable wall observations retain their read exception as the reason.
+Refused Relink shows the reason. Commands wait for the processed review/retirement outcome.
+A temporary empty selection in a recycled decision editor preserves the opening's <strong>Ignore</strong> decision;
+selecting <strong>Keep</strong> writes that decision.</p>
+<p>Spacing suggestions use the most frequent initial gap of at least 6&quot;;
+additional height offers Add at the next whole intervals. Move preserves
+draft heights above the accepted base; Returning to Accept on the same wall
+reapplies the move. Add retains its chosen height above the base after
+Relink. Preflight checks grid anchors at the proposed elevations on a copy, preserving the original anchors and leaving the accepted
+draft to normal segmentation and offering Remove for rejected rows,
+including above-wall rows. Relink clears the applied move and derives
+suggestions from its wall.</p>
 <h3 id="reference-level">Reference Level</h3>
-<p><code>ReferenceLevelReader</code> reads the host levels and the wall's base constraint.
-It uses <code>Level.ProjectElevation</code> for the wall, link transforms and framing
-curves. A level's datum elevation is its internal Z minus the host project
-base point Z. For a linked wall, <code>ReferenceLevelRule.FindWallLevel</code> matches the
-transformed constraint within 0.01 ft, preferring the same normalized name.
-Without a match, it uses the nearest host level at or below the wall base
-within the SGT length tolerance, or the nearest one above it.</p>
-<p>The edit flow uses <code>IsEditMode</code> to disable the picker and retains the
-stored system level. A missing system level blocks Update. For a new
-system, <code>ReferenceLevelRule.Choose</code> uses a live project pick or ranks
-datum-named levels. Names
-match adjacent normalized tokens. Decimal level numbers stay together.
-Names with a mezzanine marker do not rank as datums. The rank order is
-finish floor, level one, ground, then level zero. Heights within 0.01 ft of
-0 or 100 ft come first, followed by name rank, lower datum elevation and
-ordinal UniqueId.
-Without a named datum, the rule tries 0 ft, then 100 ft, then the wall
-level. A wall uses its own level if that level names another datum or
-lies more than 8 ft above or below the datum.</p>
-<p><code>ReferenceLevelElevation</code> converts between the system level and the plan
-band base for the grids, Change Review, and preview tooltips. Changing
-the selection in a new system refreshes the displayed elevations without
-changing plan coordinates. A missing system level leaves the elevation
-cells read-only with a missing-level header.</p>
-<p>Place and Update use the system's Reference Level for every new member.
-<code>FamilyInstanceMutator</code> seeds horizontal curves on the level plane, then
-sets the end offsets to the planned internal Z coordinates. It creates
-vertical jambs on their final world curves and sets
-<code>INSTANCE_REFERENCE_LEVEL_PARAM</code> after regeneration. <code>PlacedSystemRecorder</code>
-checks the level and both curve endpoints of every new member. Update
-leaves the Reference Level of existing members in place.</p>
+<p>Use Level.ProjectElevation for wall, link transform and curve coordinates.
+Datum elevation is internal Z minus host project base point Z. Match a
+linked level at its transformed constraint within 0.01 ft, preferring
+equal normalized names. Otherwise choose the nearest host level at or
+below the base within length tolerance, or nearest above.</p>
+<p>Edit retains its stored Reference Level with the picker disabled. A
+missing level blocks Update and makes elevation cells read-only with a header ending in <code>(Reference Level missing)</code>.
+New uses a live project pick or ranks datum names (finish floor, level
+one, ground, level zero). Matching uses adjacent normalized tokens;
+decimal level numbers remain whole and mezzanines are not datums.
+Heights within 0.01 ft of 0 or 100 ft rank first, then name rank,
+lower datum elevation and ordinal UniqueId. Without named datums,
+try 0 ft, then 100 ft, then wall level. Use the wall's level if it names
+a different datum or differs by more than 8 ft.</p>
+<p>Grid, Change Review and preview elevations use the difference between system level and band base.
+Changing the new system's Reference Level changes display elevations, not plan coordinates. All added members use that level. Horizontal
+members start on the level plane and use end level offsets to reach
+planned internal Z; vertical jambs use final world curves and set
+reference level after regeneration. Every new member's level and both
+endpoints are verified. Existing Update members retain their level.</p>
+<h3 id="place-update-and-retire">Place, Update and retire</h3>
+<p>Place, Update and Review Changes first finish the active opening draft.
+Rejected draft stops the command, preserving its input. Place and Update
+refuse recompute that would change committed framing, logging and
+showing the exception once per version. Failed preflight leaves the
+window open. The writer changes members, tags and stored system in one
+transaction. Analysis reports progress inline to the active overlay; placement reports progress synchronously and monotonically.
+Success closes with commit; a failed or canceled write closes with rollback.
+Writes wait for the progress paint frame to exit. A write refused or aborted by the dispatcher without caller cancellation reports <code>Transaction/NotCommitted</code> with the transaction name.
+The checked gate rejects writes after retirement begins.</p>
+<p>Retirement prompts use the analyzed or stored wall type; confirmation and write use the same ownership selection.
+The transaction refuses with <code>Retirement/TargetsChanged</code> if confirmed
+IDs changed. Session finalization releases preview/window before
+settling the group. UI-state saving runs independently and cannot gate the model commit.</p>
 <h2 id="data">DATA</h2>
 <table>
 <thead>
 <tr>
 <th>Item</th>
-<th>Value</th>
+<th>Contract</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>System storage</td>
-<td>One <code>DataStorage</code> per system, named <code>dbtools_SGT_System_&lt;SystemId&gt;</code> (GUID without hyphens), schema <code>dbtools_SGT_SystemV2</code>, GUID <code>87a71e39-0771-4e55-8575-084c51b2facc</code>. <code>DataJson</code> holds the format v4 <code>SystemData</code> envelope with Placed, the decision ledger and settings. <code>SettingsData.ReferenceLevelUniqueId</code> is required.</td>
+<td>System</td>
+<td>One DataStorage named <code>dbtools_SGT_System_&lt;SystemId&gt;</code> (GUID without hyphens), schema <code>dbtools_SGT_SystemV2</code>, GUID <code>87a71e39-0771-4e55-8575-084c51b2facc</code>. DataJson contains format v4 SystemData with placed state, decision ledger and settings. ReferenceLevelUniqueId is required.</td>
 </tr>
 <tr>
 <td>Project pick</td>
-<td><code>dbtools_SGT_Project</code> is the project <code>DataStorage</code> and schema name. For multiple rows, <code>ProjectReferenceLevelStorage</code> uses the live pick from the lowest ordinal storage UniqueId. Place and Update merge duplicate rows and clear stale picks in the framing transaction. Place also saves a changed selection there. A schema or row name that fails validation produces a warning before the pick write. A refused pick write rolls back the transaction.</td>
+<td><code>dbtools_SGT_Project</code>. The project storage and schema share that name. For duplicate rows use the live pick from the lowest ordinal storage UniqueId. Place/Update merges duplicates and clears stale picks in the framing transaction; Place saves a changed selection. Invalid schema/row warns before the write; refusal rolls back.</td>
 </tr>
 <tr>
 <td>Member tag</td>
-<td>Schema <code>dbtools_SGT</code>, GUID <code>4a265d21-dc7d-4f58-a135-6620d53056a1</code>, with <code>Tag</code> (<code>SGT</code>), <code>SystemId</code>, <code>MemberRole</code> (<code>girt</code>, <code>head</code>, <code>sill</code>, <code>jamb_left</code>, <code>jamb_right</code>) and <code>ConfigJson</code>.</td>
+<td><code>dbtools_SGT</code>, GUID <code>4a265d21-dc7d-4f58-a135-6620d53056a1</code>: Tag (SGT), SystemId, MemberRole (girt, head, sill, jamb_left, jamb_right), ConfigJson.</td>
 </tr>
 <tr>
-<td>Framing mode</td>
-<td><code>WallFramingMode.Standard</code> for a linked wall, with the wall bottom as base. <code>Foundation</code> for a host foundation wall, with the wall top as base and a 20'-0&quot; band. The JSON field is <code>placementMode</code>.</td>
+<td>Mode</td>
+<td>Standard uses linked wall bottom; Foundation uses host foundation wall top and a 20'-0&quot; band. Stored as placementMode.</td>
 </tr>
 <tr>
-<td>Rules</td>
-<td><code>MemberRules</code>: <code>AutoSeedSpacing</code> 5'-0&quot;, <code>MinimumLength</code> 6&quot;.</td>
+<td>MemberRules</td>
+<td>AutoSeedSpacing 5'-0&quot;, MinimumLength 6&quot;.</td>
 </tr>
 <tr>
 <td>UI state</td>
-<td><code>%APPDATA%\dbtools\cache\sgt\ui-state.json</code>: panel expansion, opening column widths and Bulk Edit fields. It never gates the model commit.</td>
+<td><code>%APPDATA%\dbtools\cache\sgt\ui-state.json</code> stores panel expansion, opening column widths and Bulk Edit preferences.</td>
 </tr>
 </tbody>
 </table>
-<p>Revit element IDs are <code>long</code> in the plan, storage and placement records.</p>
-<p>The schemas use vendor input <code>dbtools</code>. Revit stores the vendor ID in
-uppercase. <code>PurgeUnsupportedAsync</code> removes earlier system formats,
-including v3, and strips their SGT tags from framing. It keeps the
-framing elements and the project pick. Its result counts retired system
-IDs for the startup warning. Schema names compare without case
-when identifying storage owned by SGT.</p>
+<p>IDs are signed 64-bit. SystemStorageMapper accepts format v4 only. All storage transport fields are required;
+unknown fields, numeric enum tokens and payloads above 4,000,000 characters refuse.
+There is no migration. Unsupported system formats (including v3), their tags and orphan system tags are purged,
+preserving framing and the project pick. Retired system
+counts feed the startup warning. Schema ownership ignores case; Revit
+stores the vendor ID in uppercase (vendor input dbtools).</p>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
-<p>SGT log messages use prefixes such as <code>[SGT]</code> and <code>[SGT.Preflight]</code>.
-A plan rejection is a <code>SpecFailure</code> with the text
-<code>[SpecFail/&lt;area&gt;/&lt;rule&gt;] &lt;detail&gt;</code> (<code>SpecFailureCodes</code>). A UI error shows
-<code>&lt;action&gt;: [SGT.UI.&lt;area&gt;.&lt;name&gt;] &lt;detail&gt;</code> (<code>UserErrorCodes</code>).
-<code>WindowSessionDialogs</code> projects counts and warnings for every Update Summary.
-Its <strong>Member</strong> column uses <code>UpdateChange.MemberLabel</code>. The writer captures
-the label before changing or deleting an existing member, and at creation
-for a member with no prior match.
-<code>PlacementElementTagStore</code> uses <code>ElementDisplayName</code> for foreign-copy warnings.
-Retirement prompts use the analyzed or stored wall type. Facing and orientation
-refusals use family and type names from the catalog when available.
-<code>DiagnosticsPreflightLogger</code> records orientation counts and up to five samples
-each for failed girts and opening roles at Debug. The framing analyzer samples
-up to five profile-warming failures with an underlying exception at Debug.
-Opening detection includes link status and selection coordinates for sampled
-profile-loop ambiguities. Change Review logs unexpected read exceptions at Error
-and typed read failures at Debug. The girt type list
-shows the type name when profile analysis returns without a girt orientation.
-The orientation
-warning counts girt families and opening role/family groups with failed or
-missing orientation results for eligible types. Wall geometry inputs and
-deferred layout preference failures log at Debug.</p>
+<p>Logs use prefixes including <code>[SGT]</code> and <code>[SGT.Preflight]</code>. Plan rejection uses <code>[SpecFail/&lt;area&gt;/&lt;rule&gt;] &lt;detail&gt;</code>; UI errors use <code>&lt;action&gt;: [SGT.UI.&lt;area&gt;.&lt;name&gt;] &lt;detail&gt;</code>.
+The <strong>Update Summary</strong> dialog reports counts and warnings. Its <strong>Member</strong> labels are captured before member modification/deletion
+and at creation for an unmatched member. Orientation refusals use family/type names when known;
+warning counts cover girt families and opening role/family groups with failed or missing eligible orientations.
+A type missing its girt orientation is identified by name in the girt type list.
+Foreign-copy warnings name the element left unchanged. Unreadable opening geometry
+includes the insert and link context. Unexpected Change Review read faults log at Error; typed refusals log at Debug.
+Preflight logs orientation counts and samples up to five girt and opening-role failures each at Debug.
+Profile warming samples up to five failures with their exception at Debug. Opening profile-loop ambiguity samples include link status and selection coordinates.
+Wall geometry inputs and deferred UI-state preference failures log at Debug.
+A contextual hook with no matching Structural Framing tab logs available tab titles at Debug.</p>
 <h2 id="tests">TESTS</h2>
-<p><code>dev-mode.json</code> declares the tool's <a href="../../architecture/build-pipeline.html#tool-contract">Dev Mode interactions</a>.</p>
 <pre><code class="lang-bash">dotnet test src/Tools/Structural/SGT/Tests/dbtools.SGT.Portable.Pure.Tests.csproj
 dotnet test src/Tools/Structural/SGT/Tests/dbtools.SGT.Pure.Tests.csproj
 dotnet test src/Tools/Structural/SGT/Tests/dbtools.SGT.Local.Tests.csproj -p:RevitYear=2026
@@ -649,90 +387,51 @@ dotnet test src/Tools/Structural/SGT/Tests/dbtools.SGT.HostedTurns.Local.Tests.c
 <table>
 <thead>
 <tr>
-<th>Project</th>
-<th>Covers</th>
+<th>Fixture</th>
+<th>Contract</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>dbtools.SGT.Portable.Pure.Tests</code></td>
-<td>Domain geometry, profile loop matching, opening-row projection, wall frame construction, orientation decisions, preview queries and storage mapping</td>
+<td>PlanStoreUpdatePolicyTests, PlanAdmissionValidatorTests</td>
+<td>Atomic plan admission and versioning.</td>
 </tr>
 <tr>
-<td><code>dbtools.SGT.Pure.Tests</code></td>
-<td>Window lifecycle, view models, plan synchronization, opening and Bulk Edit commands, preview edits, startup feedback, UI state and wall pick cancellation</td>
+<td>GirtSegmentBoundarySetTests, PreviewPlacementParityTests</td>
+<td>Shared segmentation and placed preview parity.</td>
 </tr>
 <tr>
-<td><code>dbtools.SGT.Local.Tests</code></td>
-<td>Revit wall and opening geometry, family probes, model writes, Extensible Storage, placed-member parity and the Revit window session</td>
+<td>FramingTypeProbeBudgetTests, FamilyInstanceMutatorTests</td>
+<td>Profile reuse and actual write settings.</td>
 </tr>
 <tr>
-<td><code>dbtools.SGT.HostedTurns.Local.Tests</code></td>
-<td>Contextual Edit from Revit's <code>SelectionChanged</code> event through the injected ribbon command and a queued Revit turn</td>
+<td>SystemStorageMapperTests, SystemRepositoryTests</td>
+<td>Strict storage and failure reporting.</td>
+</tr>
+<tr>
+<td>ContextualEditTargetEvaluatorTests, ContextualEditHookHostedTurnTests</td>
+<td>Ownership, selection and Revit turn admission.</td>
+</tr>
+<tr>
+<td>SgtWindowSessionTests, CommittedWriteTests</td>
+<td>One Undo entry, cancel, retirement and committed writes.</td>
+</tr>
+<tr>
+<td>WallGeometryBuilderTests, OpeningQueryTests</td>
+<td>Host/link geometry and opening discovery.</td>
 </tr>
 </tbody>
 </table>
-<p><code>SgtPlanTestScope</code> uses <code>AddSgtPlanServices</code> and <code>AddSgtPreview</code> to resolve
-the plan store, undo history, segmentation and preview services.
-<code>AddSgtSessionServices</code> uses the same registrations for the command scope.
-<code>OpeningEditingComposition</code> supplies the row editors from the scoped plan
-store and the registered length converter.
-Pure view-model tests use <code>WindowSessionBuilder</code> and <code>SafeExecutor</code>.
-Opening, Bulk Edit, and preview commands write through <code>PlanSynchronizationCoordinator</code> to <code>PlanStore</code>.
-<code>PreviewSegmentGapOverrideWindowSessionTests</code> runs through that coordinator in
-<code>dbtools.SGT.Pure.Tests</code>.
-Analysis tests pump the window dispatcher while awaiting analysis, placement, preview, and UI state operations.
-Wall analysis posts <code>Background</code> work to that dispatcher before it calls the plan builder.</p>
-<p>Preview tests observe <code>PreviewDataUpdated</code>, <code>PreviewScene3DUpdated</code>, and the
-startup elevation-paint outcome. <code>PreviewPlacementParityTests</code> acknowledges
-the published elevation sequence during Edit startup. The fixture also checks
-that Edit analysis propagates cancellation after a successful analysis.</p>
-<p><code>ContextualEditHookHostedTurnTests</code> checks the button's initial state and waits for Revit's selection event.
-It runs <strong>Edit SGT Wall</strong> on <strong>Modify | Structural Framing</strong> and checks the system ID and owning
-<code>ToolContext</code> in the next Revit turn. Retiring the context removes the edit button.
-<code>CommittedWriteTests</code> checks committed and rolled-back writes in an SGT run,
-and verifies that retiring the context cancels a subsequent write.
-Revit can update the ribbon after
-<code>SelectionChanged</code>. The fixture records tab identities at hook entry and at
-its next dispatcher callback. On failure it also records the SGT panel and
-the Edit button's visible and enabled states. When no Structural Framing tab
-matches, the hook records the available tab titles at Debug.</p>
-<p><code>WallSelectionFilterTests</code> checks the foundation-wall restriction and resolves saved Revit UniqueIds.
-<code>SgtWindowSessionTests</code> edits girts and openings through a composed session on a model copy.
-It checks one Undo entry each for Place and Update. It declines <strong>Delete System</strong>, cancels Edit, and checks the stored system and its framing.
-The fixture supplies alert results and shows the SGT window without a blocking modal.</p>
-<p>The Local tests open <code>dbtools_test_model.rvt</code> and its link,
-<code>_LinkedModels/sgt_test_linked_model.rvt</code>
-(<a href="../../developing/testing-tools.html#model-paths">Model paths</a>). Without the
-model, they fail.</p>
-<p><code>WallGeometryBuilderTests</code> checks document ownership, wall geometry and link
-transforms against the staged model. It checks the failure codes for a missing
-host wall, link instance or linked wall.
-<code>SystemRepositoryTests</code> loads a damaged storage row through the session's
-repository and checks that it returns the mapper failure without a warning.
-Both fixtures capture records from the App runtime's <code>ILoggingSinkSource</code>.</p>
-<p><code>OpeningProfileLoopExtractor</code> reads Revit side-face edges in host coordinates.
-<code>OpeningProfileLoopResolver</code> identifies the perimeter and compares opening bounds
-in along-wall and elevation coordinates. <code>OpeningQueryTests</code> checks extraction
-from a wall with two rectangular openings. It checks the bounds and the position
-of each loop on the transformed wall faces. It also checks the rejection detail
-when the query cannot read a discovered insert. The Portable tests check loop
-selection and deduplication.</p>
-<p>Sandbox opens the girt and opening segment flyouts. Its interaction cases
-check girt selection and Flip, Bulk Edit and segment activation, resize
-after reload, and wheel routing between each grid and the surrounding pane.
-The <code>dbtools.SGT.preview-3d</code> case checks the viewport host and its unavailable
-state. The <code>dbtools.SGT.preview-3d-scene</code> case draws <code>PreviewSampleDataBuilder.CreateMockScene3D</code>
-with the first girt row selected; <code>dbtools.SGT.preview-3d-scene-light</code> draws it
-in the Light theme. The <code>dbtools.SGT.preview-3d-wall-layer</code> case clicks the
-exterior wall layer and checks that its text shows; <code>dbtools.SGT.preview-3d-hover</code>
-hovers the selected girt and checks its text. After the sample scene is
-presented, the <code>dbtools.SGT.preview-3d-scene-narrow</code> case narrows the 3D
-viewport host to 60 % of its width and waits for a presented frame of the new
-size whose 3D image shows a drawn scene.
-The <code>dbtools.SGT.ChangeReview.recycled-decisions</code> case checks that a temporary
-empty selection in a recycled editor preserves an opening's <strong>Ignore</strong> decision.
-It checks that selecting <strong>Keep</strong> in the editor writes the new decision.</p>
+<p>Pure tests use the production plan services and session composition. Local tests open <code>dbtools_test_model.rvt</code> and its link
+<code>_LinkedModels/sgt_test_linked_model.rvt</code> (<a href="../../developing/testing-tools.html#model-paths">Model paths</a>).
+Without the model, they fail.
+SystemRepositoryTests checks that damaged storage returns the mapper failure without a warning.
+WallGeometryBuilderTests checks missing host walls, link instances and linked walls.
+OpeningQueryTests checks transformed loops and refusal details for unreadable inserts. Portable tests check loop selection and deduplication.
+SgtWindowSessionTests checks one Undo entry for each Place and Update, and that declining <strong>Delete System</strong> then canceling Edit preserves the system and framing.
+Sandbox covers flyout commands, grid selection, resize after reload, wheel routing, and 3D viewport availability, Light theme,
+layer and hover labels, and a rendered frame after narrowing the viewport to 60% width. The recycled-decision case checks Ignore and Keep.
+<code>dev-mode.json</code> declares <a href="../../architecture/build-pipeline.html#tool-contract">Dev Mode interactions</a>.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="../../developing/hooks.html#contextual-ribbon-injectors">Hooks</a>,
 <a href="../../developing/sandbox-integration.html">Sandbox Integration</a>,
