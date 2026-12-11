@@ -93,7 +93,7 @@
 <p>testing tools - select, build and run the fixture for a code path</p>
 <h2 id="description">DESCRIPTION</h2>
 <p>Use <code>dotnet test</code> with the project that owns the behavior. Run portable
-fixtures locally and use an Entry project for Windows Pure, Revit-hosted
+fixtures locally and use the component test project for Windows Pure, Revit-hosted
 or Design Automation fixtures. See <a href="../architecture/test-pipeline.html">Test Pipeline</a>
 for project and input boundaries.</p>
 <h2 id="test-kinds">TEST KINDS</h2>
@@ -109,22 +109,22 @@ for project and input boundaries.</p>
 <tr>
 <td>Pure</td>
 <td>View models, presenters, workflows, geometry and other behavior in the component's <code>Tests/</code> tree. Product window infrastructure can use a real WPF shell to check close, ownership, modality and release.</td>
-<td>Run portable projects with local <code>dotnet test</code>. Run Windows projects through their Pure Entry on the daemon's private desktop.</td>
+<td>Run portable projects with local <code>dotnet test</code>. Run Windows Pure projects on the daemon's private desktop.</td>
 </tr>
 <tr>
 <td>Revit-hosted</td>
 <td>Revit API behavior and native owner or callback contracts in <code>Tests/Integration/Revit/</code>.</td>
-<td>Run the tool's Hosted or Hosted Turns Entry.</td>
+<td>Run the tool's Local or HostedTurns.Local test project with its Revit year.</td>
 </tr>
 <tr>
 <td>Sandbox acceptance</td>
 <td>Opens each catalog window and contributed case with the staged product. Checks XAML, bindings, resources and exceptions. A case can also reproduce a control defect that requires the real window.</td>
-<td>Run <code>Distribution.Pure.Entry.csproj</code> with the staged validation archive and the year filter below.</td>
+<td>Run <code>dbtools.Distribution.Windows.Tests.csproj</code> with the staged validation archive and the year filter below.</td>
 </tr>
 <tr>
 <td>Design Automation</td>
 <td>Engine behavior in <code>testing/dbtools.DesignAutomation.Engine.DA.Tests/</code>.</td>
-<td>Run the Design Automation Entry against the engine relay.</td>
+<td>Run the Design Automation test project against the engine relay.</td>
 </tr>
 </tbody>
 </table>
@@ -149,7 +149,7 @@ dotnet build build/Build.proj -p:RevitYear=2026
 <code>BuildAll</code> stages the product, validates manifest types and checks the
 declared host files and tools. See the <a href="../architecture/reloadable-addin-contract.html#flow">reload contract</a>
 and <a href="../reference/build.html">build commands</a>.</p>
-<h2 id="daemon-adapter-entry-projects">DAEMON ADAPTER ENTRY PROJECTS</h2>
+<h2 id="daemon-adapter-test-projects">DAEMON ADAPTER TEST PROJECTS</h2>
 <p>Set the default relay in the daemon settings.</p>
 <pre><code class="lang-text">dbtools-daemon-cli settings --action set --relay &lt;URL&gt;
 </code></pre>
@@ -157,31 +157,33 @@ and <a href="../reference/build.html">build commands</a>.</p>
 <table>
 <thead>
 <tr>
-<th>Entry</th>
+<th>Test project</th>
 <th>Tests</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>testing/Daemon/Pure/&lt;Tool&gt;.Pure.Entry.csproj</code></td>
+<td><code>dbtools.&lt;Component&gt;.Pure.Tests.csproj</code></td>
 <td>Windows VSTest, without Revit.</td>
 </tr>
 <tr>
-<td><code>testing/Daemon/Hosted/&lt;Tool&gt;.Hosted.Entry.csproj</code></td>
-<td>Hosted NUnit fixtures for 2026 and 2027.</td>
+<td><code>dbtools.&lt;Component&gt;.Local.Tests.csproj</code></td>
+<td>Hosted NUnit fixtures. Select Revit 2026 or 2027 with <code>-p:RevitYear</code>.</td>
 </tr>
 <tr>
-<td><code>testing/Daemon/Hosted/&lt;Tool&gt;.HostedTurns.Hosted.Entry.csproj</code></td>
-<td>Fixtures that need separate native Revit turns. App, Core, ElevationTags, ERFT, FoundationTags, GM and SGT have an Entry.</td>
+<td><code>dbtools.&lt;Component&gt;.HostedTurns.Local.Tests.csproj</code></td>
+<td>Fixtures that need separate native Revit turns.</td>
 </tr>
 <tr>
-<td><code>testing/Daemon/Pure/RecordSet.Cad.Pure.Entry.csproj</code></td>
+<td><code>dbtools.RecordSet.Cad.Pure.Tests.csproj</code></td>
 <td>Record Set fixtures that require AutoCAD Core Console.</td>
 </tr>
 </tbody>
 </table>
 <h3 id="selection-and-results">Selection and results</h3>
-<p>An Entry build writes <code>.artifacts/daemon/&lt;Configuration&gt;/&lt;Entry&gt;/dbtools-daemon.runsettings</code>.
+<p>A test invocation writes
+<code>.artifacts/daemon/&lt;Configuration&gt;/&lt;Project&gt;/dbtools-daemon.runsettings</code>.
+Hosted and Design Automation directory names end in the selected Revit year.
 Hosted sources run as NUnit libraries inside Revit. Their payload omits
 the Newtonsoft.Json dependency used by the local VSTest runner.
 Plain <code>dotnet test</code> reads that file. To use a custom file, copy it to the
@@ -204,43 +206,62 @@ file to clear a value or set a value that contains a semicolon.</p>
 <td>Relay URL. Defaults to the current user's daemon settings.</td>
 </tr>
 <tr>
-<td><code>Years</code></td>
-<td>Comma-separated Revit years. Hosted defaults to <code>2026,2027</code>. Pure uses no Revit year.</td>
-</tr>
-<tr>
 <td><code>Label</code></td>
 <td>Run label. Defaults to <code>dbtools-daemon VSTest</code>.</td>
 </tr>
 <tr>
 <td><code>Timeout</code></td>
-<td>Execution timeout in <code>HH:MM:SS</code>. Defaults to <code>00:30:00</code> per job.</td>
-</tr>
-<tr>
-<td><code>MachineId</code></td>
-<td>Exact machine ID. Omit it for Auto routing.</td>
+<td>Execution timeout in <code>HH:MM:SS</code>. Defaults to <code>00:30:00</code> for Pure and <code>01:30:00</code> for Hosted runs.</td>
 </tr>
 </tbody>
 </table>
+<p>Select the hosted year with <code>-p:RevitYear=2026</code> or <code>-p:RevitYear=2027</code>
+(<code>2027</code> for Design Automation). Pure uses no Revit year. All fleet runs use
+daemon-owned Auto routing with no machine pin.</p>
 <p>Use <code>--list-tests</code> to list fixtures without submitting a job. Use <code>--filter</code>
 with a <code>FullyQualifiedName</code> or <code>TestCategory</code> expression to select tests.
 In a settings file, put the filter in <code>&lt;TestCaseFilter&gt;</code> inside <code>&lt;RunConfiguration&gt;</code>.</p>
-<pre><code class="lang-bash">dotnet test testing/Daemon/Pure/Core.Pure.Entry.csproj --filter &quot;FullyQualifiedName~CallGateDelegateValidatorTests&quot;
-dotnet test testing/Daemon/Hosted/Core.Hosted.Entry.csproj \
+<pre><code class="lang-bash">dotnet test src/dbtools.Core/Tests/dbtools.Core.Pure.Tests.csproj --filter &quot;FullyQualifiedName~CallGateDelegateValidatorTests&quot;
+dotnet test src/dbtools.Core/Tests/dbtools.Core.Local.Tests.csproj -p:RevitYear=2026 \
   --filter &quot;FullyQualifiedName~DocumentSessionKeyTests&quot; \
-  -- dbtools-daemon.Years=2026 dbtools-daemon.RelayUrl=https://relay.example.com \
+  -- dbtools-daemon.RelayUrl=https://relay.example.com \
   &quot;dbtools-daemon.Label=Core document sessions&quot; dbtools-daemon.Timeout=00:45:00
 </code></pre>
 <p>VSTest reports the outcome. Use <code>--logger trx</code> and <code>--results-directory</code>
 to keep a TRX report. Use <code>Label</code> to find the associated jobs.</p>
 <h3 id="distribution-acceptance">Distribution acceptance</h3>
-<p>Build the validation archive.</p>
-<pre><code class="lang-bash">dotnet build build/Build.proj -t:PackageSandboxValidationInput
+<p>For a development candidate, build and stage both Release years, then
+validate the stage and package the validation archive. This archive declares
+<code>signedRelease: null</code> in its manifest and requires no release signatures.</p>
+<pre><code class="lang-bash">dotnet build build/Build.proj -t:'ValidateStagedProduct;PackageSandboxValidationInput'
 </code></pre>
+<p>For a release candidate, use the Windows release host after signing Setup and
+the bundle payload. Set <code>version</code> to the signed release version and package
+with <code>SignedCandidate=true</code>. This checks the approved release build record,
+the signed images against the approved stage, the signing-time payload and
+Setup hashes, and the signatures.</p>
+<pre><code class="lang-bash">dotnet build build/Build.proj -t:PackageSandboxValidationInput -p:SignedCandidate=true &quot;-p:Version=$version&quot;
+</code></pre>
+<p>Both archives run the same staged-product and Sandbox checks.
+<code>ValidatesTheStagedCandidateFor&lt;year&gt;</code> accepts either archive and reads no
+signing-time record or signature. <code>AcceptsTheSignedReleaseFor&lt;year&gt;</code> rejects
+an unsigned archive, matches the archive's version, signed payload
+fingerprint and Setup hash against <code>signed-release.json</code>, and verifies the
+Authenticode signatures on Setup and both years' DLLs. Pass the
+<code>signed-release.json</code> that <code>sign-release.ps1</code> wrote on the release host, not
+one made from the ZIP. The record is unsigned: it catches a stale, mixed or
+substituted Setup or payload, and authenticates nothing against a person who
+can write the release host's <code>.artifacts</code>.</p>
 <p>Set <code>validation_archive</code> to the <code>.zip</code> path printed by the build. Run one
-year per invocation with the exact test name. For 2027 select
-<code>ValidatesTheStagedCandidateFor2027</code>.</p>
+test per invocation with the exact test name. For 2027 select
+<code>ValidatesTheStagedCandidateFor2027</code>; for a signed release select
+<code>AcceptsTheSignedReleaseFor2026</code> and <code>AcceptsTheSignedReleaseFor2027</code>.</p>
 <pre><code class="lang-bash">validation_archive='&lt;archive path from the build&gt;'
-dotnet test testing/Daemon/Pure/Distribution.Pure.Entry.csproj -p:ValidationArchive=&quot;$validation_archive&quot; --filter &quot;FullyQualifiedName=dbtools.Distribution.Windows.Tests.WindowsAcceptanceTests.ValidatesTheStagedCandidateFor2026&quot;
+dotnet test testing/dbtools.Distribution.Windows.Tests/dbtools.Distribution.Windows.Tests.csproj -p:ValidationArchive=&quot;$validation_archive&quot; --filter &quot;FullyQualifiedName=dbtools.Distribution.Windows.Tests.WindowsAcceptanceTests.ValidatesTheStagedCandidateFor2026&quot;
+</code></pre>
+<p>For signed acceptance, set <code>signed_record</code> to the signing-time record path:</p>
+<pre><code class="lang-bash">signed_record='&lt;release host signed-release.json path&gt;'
+dotnet test testing/dbtools.Distribution.Windows.Tests/dbtools.Distribution.Windows.Tests.csproj -p:ValidationArchive=&quot;$validation_archive&quot; -p:SignedReleaseRecord=&quot;$signed_record&quot; --filter &quot;FullyQualifiedName=dbtools.Distribution.Windows.Tests.WindowsAcceptanceTests.AcceptsTheSignedReleaseFor2026&quot;
 </code></pre>
 <h2 id="portable-tests">PORTABLE TESTS</h2>
 <pre><code class="lang-bash">dotnet test src/dbtools.Core/Tests/dbtools.Core.Portable.Pure.Tests.csproj
@@ -285,7 +306,7 @@ callback. It invokes the action on the dispatcher outside API context and
 supplies a real queued gate. Its result includes the call count and
 native turn summaries. <code>RevitCallGateModelessHostedTurnCertificationTests</code>
 exercises that boundary and the cost of batched reads.</p>
-<pre><code class="lang-bash">dotnet test testing/Daemon/Hosted/Core.HostedTurns.Hosted.Entry.csproj --filter &quot;FullyQualifiedName~RevitCallGateModelessHostedTurnCertificationTests&quot;
+<pre><code class="lang-bash">dotnet test src/dbtools.Core/Tests/dbtools.Core.HostedTurns.Local.Tests.csproj -p:RevitYear=2026 --filter &quot;FullyQualifiedName~RevitCallGateModelessHostedTurnCertificationTests&quot;
 </code></pre>
 <p><code>ErftContextualEditHostedTurnTests</code> selects an adjusted column or beam and invokes
 the Edit command on its Revit contextual tab. The framing case places the beam
@@ -416,18 +437,38 @@ uses the production presenter with <code>HiddenCommitReviewDialogHost</code>.</p
 native window ownership, and active-view or document behavior.
 For hosted fixtures, model inputs, and run commands, see the <a href="../tools/common/gm.html#testing">GM testing guidance</a>.</p>
 <h4 id="native-duplicate-detection">Native duplicate detection</h4>
-<pre><code class="lang-bash">dotnet test testing/Daemon/Pure/GM.Pure.Entry.csproj --filter &quot;FullyQualifiedName~dbtools.GM.Tests.Features.Duplicates.Detection.DuplicateDetectionEngineTests&quot;
+<pre><code class="lang-bash">dotnet test src/Tools/Common/GM/Tests/dbtools.GM.Pure.Tests.csproj --filter &quot;FullyQualifiedName~dbtools.GM.Tests.Features.Duplicates.Detection.DuplicateDetectionEngineTests&quot;
 </code></pre>
 <h3 id="view-template-comparer-example">View Template Comparer example</h3>
 <p>View Template Comparer (VTC) supplies <code>CategoryTabClassifierTests</code>, which opens
 the staged project and classifies real Revit categories. That fixture uses
 <code>[RevitLocal]</code> to exercise the category adapter.</p>
 <h2 id="aps-design-automation-engine-tests">APS DESIGN AUTOMATION ENGINE TESTS</h2>
-<p>The engine Entry selects <code>dbtools.DesignAutomation.Engine.DA.Tests</code>
-and Revit 2027. Mark engine fixtures with <code>[RevitDA]</code>.
-Set <code>ApsDeployment</code> and <code>ProjectId</code> in <code>&lt;dbtools-daemon&gt;</code> for the relay
-project that owns the deployment.</p>
-<pre><code class="lang-bash">dotnet test testing/Daemon/DesignAutomation/Engine.DesignAutomation.Entry.csproj \
+<p>The Design Automation project <code>testing/dbtools.DesignAutomation.Engine.DA.Tests</code>
+targets Revit 2027 and exercises dbtools DB-only production components (<code>dbtools.Core</code>
+and <code>dbtools.SGT</code> portable targets) inside a real APS Design Automation Revit
+cloud job. The example derives an SGT wall frame from a model curve and places
+a second model curve at the resulting member coordinates. Mark engine fixtures
+with <code>[RevitDA]</code>. Set <code>ApsDeployment</code> and
+<code>ProjectId</code> in <code>&lt;dbtools-daemon&gt;</code> for the relay project that owns the deployment.</p>
+<h3 id="monthly-budget-and-conservative-use">Monthly budget and conservative use</h3>
+<p>Autodesk Platform Services provides a free monthly allowance of 30 processing
+minutes. Keep APS runs short and run them only by deliberate manual request
+(never on a timer or automatic build trigger), including when requested during
+release validation.</p>
+<p>When operating within the 30-processing-minute free allocation, <code>dbtools-daemon</code>
+tracks both completed processing minutes and open reservations for the current
+month before admitting a run:</p>
+<ul>
+<li>Concurrent submissions reserve estimated minutes before admission, so with
+27 minutes used, at most one of two concurrent 2-minute requests is admitted.</li>
+<li>A request whose estimated duration exceeds the remaining budget is deferred
+or refused instead of overrunning the free allocation.</li>
+<li>Actual APS processing usage settles the reservation when the job finishes.</li>
+<li>Manually requested release runs use the same monthly budget boundary; larger
+configured allocations are not capped at 30 minutes.</li>
+</ul>
+<pre><code class="lang-bash">dotnet test testing/dbtools.DesignAutomation.Engine.DA.Tests/dbtools.DesignAutomation.Engine.DA.Tests.csproj -p:RevitYear=2027 \
   -- &quot;dbtools-daemon.ApsDeployment=&lt;deployment&gt;&quot; &quot;dbtools-daemon.ProjectId=&lt;project-guid&gt;&quot;
 </code></pre>
 <h2 id="see-also">SEE ALSO</h2>

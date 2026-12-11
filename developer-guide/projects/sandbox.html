@@ -175,29 +175,34 @@ with Revit 2026 installed. Run the commands from the checkout root.</p>
   --dist-dir .artifacts\dist\Release\2026
 </code></pre>
 <h3 id="window-captures">Window captures</h3>
-<p>Run the capture command on Windows with the selected Revit year installed.
-Pass the same staged distribution as for a preview. The command writes
-PNG images of the catalog windows and contributed cases for inspection.</p>
+<p>Generate UI review images with the Sandbox executable, not a test project.
+A Windows Pure capture job must run this executable on the daemon's hidden
+desktop without starting Revit or consuming a license, with the staged product
+and the matching Revit runtime installed. The capture command writes one <code>&lt;Tool&gt;--&lt;state&gt;.png</code> per
+catalog state. Collect the output directory as job artifacts.</p>
+<p>Collect the output PNGs, then generate a
+mobile-friendly review page with per-window comments and optional acceptance
+controls. Pass <code>--before &lt;dir&gt;</code> to pair before-and-after captures or
+<code>--mode mockups</code> for pre-redesign mockups.</p>
+<pre><code class="lang-bash">python3 tools/build_window_review_page.py \
+  --before before-captures \
+  --after after-captures \
+  --output window-review.html \
+  --title &quot;dbtools Window Review&quot;
+</code></pre>
+<p>On Windows with the selected Revit year installed, <code>--capture-windows</code> writes
+the same <code>&lt;Tool&gt;--&lt;state&gt;.png</code> files locally without moving the OS pointer:</p>
 <pre><code class="lang-powershell">dotnet .\.artifacts\bin\dbtools.Sandbox\release_2026_win-x64\dbtools.Sandbox.dll `
   --dist-dir .artifacts\dist\Release\2026 `
   --capture-windows .artifacts\sandbox-window-captures
 </code></pre>
-<p>The filename identifies the window and state. Open
-<code>Sgt--opening-segments.png</code> to inspect the opening roles and their segments.
-Before it writes an SGT capture, the command waits until every shown flyout
-and its scrim finish their fade-in; acceptance does not check opacity. Before
-each capture, the command looks at the window under the pointer. When it is the
-captured window, one of its open popups or tool tips, or one of its owned
-windows, the pointer moves to a screen corner; a move that Windows clamps
-counts when it lands outside those windows. A pointer over any other window
-stays where it is. When the pointer cannot leave, or a captured window still
-reports it, the command writes a line to the standard error and the capture
-can show a hover fill.</p>
+<p>Before it writes an SGT capture, the renderer waits until every shown flyout
+and its scrim finish their fade-in; acceptance does not check opacity.</p>
 <h2 id="data">DATA</h2>
 <p><code>BuildSandbox</code> writes to
 <code>.artifacts/bin/dbtools.Sandbox/&lt;configuration&gt;_&lt;year&gt;_win-x64/</code>.</p>
 <h2 id="tests">TESTS</h2>
-<p>Select the <code>dbtools.Sandbox.Pure.Tests</code> fixtures with the <code>SANDBOX</code> tool key.
+<p>Run the Sandbox Pure suite through <code>dotnet test src/dbtools.Sandbox/Tests/dbtools.Sandbox.Pure.Tests.csproj</code>.
 See <a href="../architecture/test-pipeline.html">Test Pipeline</a>.</p>
 <table>
 <thead>
@@ -217,7 +222,7 @@ See <a href="../architecture/test-pipeline.html">Test Pipeline</a>.</p>
 </tr>
 <tr>
 <td>Catalog</td>
-<td><code>SandboxWindowFactoryTests</code>, <code>WindowCatalogWindowViewModelTests</code>, <code>WindowCatalogRendererTests</code></td>
+<td><code>SandboxWindowFactoryTests</code>, <code>WindowCatalogWindowViewModelTests</code>, <code>WindowCatalogInteractionTests</code></td>
 </tr>
 <tr>
 <td>Validation</td>
@@ -227,21 +232,17 @@ See <a href="../architecture/test-pipeline.html">Test Pipeline</a>.</p>
 </table>
 <p><code>DistributionPathResolverTests</code> deletes its temporary directories after
 each test and removes their shared parent when empty.</p>
-<p>The Sandbox Pure test build stages the GM and VTC DLLs under
-<code>tools/&lt;lowercase-assembly&gt;/&lt;assembly&gt;.dll</code> in the test output.
-<code>WindowCatalogRendererTests</code> discovers cases from that directory and supplies
-the build's Revit API metadata from <code>revit-refs/</code> to admission. It captures
-VTC link actions with the link rows outside the viewport. It checks that a
-capture of the GM By parameter error case leaves no unobserved task exception.</p>
+<p>The Sandbox Pure test build stages the shipped tool DLLs under
+<code>tools/&lt;lowercase-assembly&gt;/&lt;assembly&gt;.dll</code> in the test output and supplies
+the build's Revit API metadata from <code>revit-refs/</code> to admission.
+<code>WindowCatalogInteractionTests</code> opens genuine Sandbox windows directly without
+rendering PNG files to test control-mechanics regressions across VTC, GM, SGT,
+Settings and the Logger (scroll routing, gestures, section navigation, reload
+binding, validation feedback, auto-scroll pause and row recycling).</p>
 <p>Run <code>SandboxCandidateTests</code> with <code>dbtools.Distribution.Tests</code> on Linux to
 check candidate manifests and assembly identities.
 See the <a href="../architecture/sandbox-validator.html#tests">headless acceptance test</a>
 for coverage of packaged candidates.</p>
-<p>The Logger auto-scroll cases check that the list follows new entries,
-that enabling auto-scroll after load allows a scroll-up pause, and that
-queued scrolling respects the pause and the Auto-scroll switch. The Logger
-details case checks entry selection. The <code>dbtools.Logger.recycled-rows</code> case
-checks that recycled rows show the group toggle only for grouped entries.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="../architecture/sandbox-validator.html">Sandbox Validator</a>,
 <a href="../developing/sandbox-integration.html">Sandbox Integration</a>,

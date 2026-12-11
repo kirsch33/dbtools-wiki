@@ -96,7 +96,9 @@
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
 <p>Install the .NET SDK 10.0.401 or a newer 10.0 patch in the 10.0.4xx feature
-band. Run the build from the repository root on Linux, native Windows or
+band. Install Git LFS before cloning and run <code>sh .githooks/install</code>
+in the clone to activate pre-push checks and the Git LFS hook.
+Run the build from the repository root on Linux, native Windows or
 WSL 2. The default <code>BuildAll</code> target builds and validates both Release
 distributions and packs their Tool SDKs. It writes the release build record when the Git checkout
 is clean and stays at the same commit throughout the build.</p>
@@ -132,15 +134,15 @@ files.</p>
 <h2 id="preflight">PREFLIGHT</h2>
 <pre><code class="lang-text">dotnet build build/Build.proj -t:Preflight
 </code></pre>
-<p><code>Preflight</code> reports Git LFS, model file hydration, Python 3.10 or later as
-<code>python3</code>, Inno Setup on Windows, the dbtools-daemon CLI and its saved relay URL,
-and the DocFX local tool. The report includes install instructions for missing
-tools. It prints <code>could not check</code> when a probe cannot finish. A Git LFS
-pointer in <code>testing/RevitTestModels/</code> gets the commands <code>git lfs install</code> and
-<code>git lfs pull</code>.</p>
-<p>Run the report to check development and test tools. The CANON gate,
-<code>build-docs.sh</code> and <code>compile-installer.ps1</code> enforce their tool requirements.
-<code>BuildInstaller</code> requires Inno Setup 6.7.1 or later in the 6.x series.</p>
+<p><code>Preflight</code> checks the build prerequisites: the .NET SDK required by
+<code>global.json</code>, Git LFS, model file hydration under <code>testing/RevitTestModels/</code>,
+Python 3.10 or later as <code>python3</code>, PowerShell (<code>pwsh</code>) on Linux and macOS, and
+Inno Setup 6.7.1 or later in the 6.x series when <code>-p:RequireInnoSetup=true</code> or
+<code>BuildInstaller</code> runs on Windows. It does not probe fleet or documentation tools.</p>
+<p>When a required prerequisite is missing, incompatible or unreadable, <code>Preflight</code>
+fails immediately with install and retry instructions and performs no automatic
+installation. <code>BuildInstaller</code> runs the Inno Setup check before compiling the
+product graph.</p>
 <h2 id="options">OPTIONS</h2>
 <table>
 <thead>
@@ -241,6 +243,14 @@ pointer in <code>testing/RevitTestModels/</code> gets the commands <code>git lfs
 <td><code>false</code> (default). Set <code>true</code> to check the <code>BuildBundle</code> inputs without writing the bundle.</td>
 </tr>
 <tr>
+<td><code>SignedCandidate</code></td>
+<td><code>false</code> (default). Set <code>true</code> on <code>PackageSandboxValidationInput</code> to verify signatures on Windows and package the signed <code>.artifacts/bundle/app/</code> payload and Setup executable. Required for release acceptance.</td>
+</tr>
+<tr>
+<td><code>RequireInnoSetup</code></td>
+<td><code>false</code> (default). Set <code>true</code> on <code>Preflight</code> to require Inno Setup (<code>BuildInstaller</code> enables it automatically).</td>
+</tr>
+<tr>
 <td><code>TestProjects</code></td>
 <td>Exact project filename stems. Use <code>%2C</code> between stems in a command-line value.</td>
 </tr>
@@ -261,7 +271,15 @@ It checks <code>PackageContents.xml</code>'s <code>AppVersion</code> against the
 embedded in staged Core for each year.
 <code>PackageSandboxValidationInput</code> checks the staged product hash when that
 record exists. In a development checkout without the record, it packages
-the current staged product.</p>
+the current staged product. The default archive declares
+<code>signedRelease: null</code>; <code>AcceptsTheSignedReleaseFor&lt;year&gt;</code> rejects it.
+With <code>SignedCandidate=true</code>, the release build record is required and the signed
+images must match its approved staged product apart from Authenticode changes.
+The signing-time record <code>.artifacts/signed-release.json</code> must match the approved
+build record's commit, version, years and payload fingerprint, the signed payload
+fingerprint and the Setup SHA-256; the archive records the approved commit.
+<code>AcceptsTheSignedReleaseFor&lt;year&gt;</code> requires that record and verifies Setup and
+both years' DLL signatures.</p>
 <h2 id="exit-status">EXIT STATUS</h2>
 <p><code>dotnet build</code> returns zero when the requested targets succeed. A failed build
 or validation target returns a nonzero exit status and a diagnostic.</p>
@@ -291,8 +309,20 @@ or validation target returns a nonzero exit status and a diagnostic.</p>
 <td>Staged product. Tool DLLs use <code>tools/&lt;lowercase-assembly&gt;/&lt;assembly&gt;.dll</code>.</td>
 </tr>
 <tr>
+<td><code>.artifacts/runs/&lt;run-id&gt;/build.log</code></td>
+<td>Plain-text build log (ANSI escapes removed) for one invocation of <code>build/Build.proj</code>.</td>
+</tr>
+<tr>
+<td><code>.artifacts/runs/&lt;run-id&gt;/run.json</code></td>
+<td>Run metadata (run ID, timestamps, options, status, last step and error) for one invocation.</td>
+</tr>
+<tr>
 <td><code>.artifacts/build.json</code></td>
 <td>Release commit, product version, Revit years and a fingerprint of the staged DLL paths and bytes.</td>
+</tr>
+<tr>
+<td><code>.artifacts/signed-release.json</code></td>
+<td>Signing-time release identity, unsigned and signed payload fingerprints, and signed Setup SHA-256.</td>
 </tr>
 <tr>
 <td><code>.artifacts/dev-mode-scenario.tar.gz</code></td>

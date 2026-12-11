@@ -165,9 +165,9 @@ Change Review, Manage Items, Revit Link Settings, and Duplicate Type Mapping
 dialogs. Manifest and contributed cases use production sessions with sample
 inputs. Modeless sessions open with <code>Show</code>. Modal sessions open with
 <code>ShowDialog</code> and run a posted validation callback inside the dialog loop
-before closing with a dialog result. Settings uses sample library file years and spot elevation
-types. The FoundationTags pack requires the active Revit project and is
-excluded from this check.
+before closing with a dialog result. Settings uses sample library file years, spot elevation
+types and the Sandbox project context, including the FoundationTags settings pack supplied
+through <code>ISandboxSettingsPackContributor</code>.
 The validator subscribes to each window's production error path. Manifest
 windows and contributed cases with an error boundary report handled errors.
 Notification banners report errors through <code>Dispatcher.UnhandledException</code>.
@@ -201,12 +201,19 @@ dotnet build build/Build.proj -t:BuildSandbox -p:RevitYear=2026
 <p><code>PackageSandboxValidationInput</code> reads both Release years from
 <code>.artifacts/dist/Release/</code> and builds the matching Sandbox executables.
 It writes <code>validate-dist-&lt;sha256&gt;.zip</code> under <code>.artifacts/sandbox/Release/</code>.
-The archive carries entries under <code>candidate/&lt;year&gt;/</code>,
+A signed release archive also carries the verified Setup executable under
+<code>installer/</code>. The archive carries entries under <code>candidate/&lt;year&gt;/</code>,
 <code>sandbox/&lt;year&gt;/net10-0-windows/</code> and <code>revit-refs/&lt;year&gt;/</code>. Its root manifest
 records the payload paths, SHA-256 hashes and <code>shippedToolAssemblies</code> from
-the candidate's <code>DBT_IsToolAssembly</code> projects. Windows acceptance checks
-every candidate year against this recorded list. The candidate fingerprint
-covers the DLLs that Setup installs in <code>app/&lt;year&gt;/</code>.</p>
+the candidate's <code>DBT_IsToolAssembly</code> projects. The required <code>signedRelease</code>
+field is null for development archives and contains Setup metadata for signed
+release archives; its Setup name must be <code>dbtools-Setup-&lt;version&gt;.exe</code> for
+the recorded source version. Both kinds check every candidate year against
+the recorded tool list. Signed release acceptance requires the
+<code>signed-release.json</code> written on the signing host, matches its version,
+signed payload fingerprint and Setup hash, and verifies Authenticode
+signatures on Setup and both years' DLLs. The candidate fingerprint covers
+the DLLs that Setup installs in <code>app/&lt;year&gt;/</code>.</p>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
 <p>Headless mode returns <code>0</code> on success and <code>1</code> on failure. Startup errors
 and the validation result go to standard error. In a <code>DIST</code> run,
@@ -239,8 +246,11 @@ and the validation result go to standard error. In a <code>DIST</code> run,
 </table>
 <h2 id="tests">TESTS</h2>
 <p><code>WindowsAcceptanceTests</code> provides <code>ValidatesTheStagedCandidateFor2026</code> and
-<code>ValidatesTheStagedCandidateFor2027</code>. Each <code>DIST</code> request runs one year in its
-own process and verifies the complete archive.</p>
+<code>ValidatesTheStagedCandidateFor2027</code>, which accept a development or signed
+release archive and read no signing-time record or signature, and
+<code>AcceptsTheSignedReleaseFor2026</code> and
+<code>AcceptsTheSignedReleaseFor2027</code>, which require a signed release and its record. Each <code>DIST</code> request runs one test in its own process and
+verifies the complete archive through <code>ValidationArchive.OpenAcceptanceCandidate</code>.</p>
 <p><code>StagedAdmissionProbe</code> measures admission with the installed Revit runtime
 and the shipped tool count declared in the archive manifest. It allows up to
 750 ms for startup with saved verdicts, 1.5 s for startup with an empty verdict

@@ -102,21 +102,46 @@ increase <code>MINOR</code> and reset <code>PATCH</code> to zero.</p>
 version. The DLL content versions identify their build inputs separately.
 Setup keeps the <a href="../../user-guide/installation.html#adding-a-tool">drop-in tree</a>.</p>
 <h2 id="prerequisites">PREREQUISITES</h2>
-<p>Use a clean checkout on WIN-DEV with Inno Setup 6.7.1 or a later 6.x and the
-OpenSSH client. Use the Windows release account that holds the dbtools code
-signing certificate and its private key in <code>CurrentUser\My</code>. SignTool comes
-from the Windows SDK. The signing script finds <code>signtool.exe</code> on <code>PATH</code> or
-under the default Windows Kits SDK directory. To use a copy extracted from
-the Microsoft SDK BuildTools package, pass <code>-SignToolPath</code> with its full path.</p>
-<p>The Windows Sandbox acceptance step needs the dbtools-daemon client with
-relay settings and credentials for the current user. Use GitHub CLI 2.48 or
-later and Python 3.10 or later on Linux.</p>
+<p>Use a clean checkout on a Windows release host with Inno Setup 6.7.1 or a later
+6.x and the OpenSSH client. Use the Windows release account that holds the
+dbtools code signing certificate and its private key in <code>CurrentUser\My</code>.
+SignTool comes from the Windows SDK. The signing script finds <code>signtool.exe</code> on
+<code>PATH</code> or under the default Windows Kits SDK directory. To use a copy extracted
+from the Microsoft SDK BuildTools package, pass <code>-SignToolPath</code> with its full
+path.</p>
+<p>The Windows acceptance step needs the dbtools-daemon client with relay settings
+and credentials for the current user. Use GitHub CLI 2.48 or later and Python
+3.10 or later on Linux.</p>
+<h2 id="validation-gates-and-evidence">VALIDATION GATES AND EVIDENCE</h2>
+<p>Govern release validation by change risk and applicable proof:</p>
+<ul>
+<li><strong>Reuse applicable evidence and repair missing records.</strong> Before running any
+gate expected to take roughly 30 minutes or more (hosted suites, Dev Mode
+scenario, Windows acceptance or APS Design Automation) or when assessing an
+incremental release change, identify what new proof the change requires.
+Reuse passing evidence whose covered dependencies, build inputs and behavior
+did not change, repair missing evidence records for already-proven steps, and
+do not run precautionary fallback checks on the same build.</li>
+<li><strong>Keep the release critical path narrow.</strong> Defer cleanup, gate tightening and
+incidental fixes to the next version unless they are required for license
+safety, release signing or truthful behavioral proof.</li>
+<li><strong>Handle pre-existing baseline findings openly.</strong> When a project-added check
+blocks a release only on a safely handled defect demonstrated on both the
+pre-change baseline and the candidate, revise the gate openly and record the
+reason. Never apply that disposition to a candidate-only failure or weaken
+license safety, signing or required behavioral proof.</li>
+<li><strong>Run APS Design Automation only by deliberate request.</strong> The APS example has
+no automatic build trigger and shares the 30-processing-minute free monthly
+allowance. Run it for a release when applicable cloud proof is missing or
+invalidated.</li>
+</ul>
 <h2 id="steps">STEPS</h2>
 <h3 id="publish-a-release">Publish a release</h3>
 <ol>
-<li><p>On WIN-DEV, set <code>$commit</code> to the approved commit SHA and <code>$version</code> to
-the approved version. Build from that commit in the repository root.
-<code>BuildInstaller</code> validates and bundles both Revit years.</p>
+<li><p>On the Windows release host, set <code>$commit</code> to the approved commit SHA and
+<code>$version</code> to the approved version. Build from that commit in the repository
+root. <code>BuildInstaller</code> runs Inno Setup preflight, validates both Revit years
+and compiles Setup.</p>
 <pre><code class="lang-powershell">$commit = '&lt;approved-commit-sha&gt;'
 $version = '1.1.0'
 git fetch origin
@@ -128,57 +153,111 @@ if ($LASTEXITCODE -ne 0) { throw 'BuildInstaller failed.' }
 </code></pre>
 </li>
 <li><p>Sign the release. The script signs the DLLs in both years of the staged
-<code>app</code> payload with SHA-256 and RFC 3161 timestamps. It recompiles Setup
-from that payload, signs Setup, and checks the signatures against the
-dbtools certificate. Stop if signing or verification fails.</p>
+<code>app</code> payload with SHA-256 and RFC 3161 timestamps. It requires the clean
+approved commit and the unsigned payload fingerprint from <code>.artifacts/build.json</code>.
+Identical DLL images are signed once and copied to both years. The script
+recompiles Setup from that payload, signs Setup, and checks all signatures
+against the dbtools certificate. It writes <code>.artifacts/signed-release.json</code>
+only after verification succeeds. This record contains the approved commit,
+version, years and unsigned fingerprint, plus the complete signed payload
+fingerprint and Setup SHA-256. Stop if signing or verification fails.</p>
 <pre><code class="lang-powershell">powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Installer/sign-release.ps1
 if ($LASTEXITCODE -ne 0) { throw 'Release signing failed.' }
 </code></pre>
-<p>To check the staged DLLs and Setup again, run the script with <code>-VerifyOnly</code>.</p>
+<p>To check the staged DLLs and Setup again against the existing record, run
+the script with <code>-VerifyOnly</code>. The record is unsigned plain JSON: checks
+against it catch a stale, mixed or substituted Setup or payload, and
+authenticate nothing against a person who can write the release host's
+<code>.artifacts</code>. Use the record <code>sign-release.ps1</code> wrote; do not reconstruct it
+from an archive or from a later build.</p>
 </li>
-<li><p>Package the staged release for Windows Sandbox acceptance.</p>
-<pre><code class="lang-powershell">dotnet build build/Build.proj -t:PackageSandboxValidationInput &quot;-p:Version=$version&quot;
+<li><p>Package the signed release payload and Setup executable for Windows
+acceptance. Passing <code>-p:SignedCandidate=true</code> reads the signed DLLs from
+<code>.artifacts/bundle/app/</code> and authenticates <code>dbtools-Setup-&lt;version&gt;.exe</code>
+against the dbtools signing certificate. Packaging checks the signing-time
+record against the commit, version, years and payload fingerprint in
+<code>.artifacts/build.json</code> and against the signed payload and Setup hashes,
+and checks that signing did not change the payload
+images apart from Authenticode. Archive validation requires the archived
+Setup name to match the source version the archive records. An archive
+packaged without <code>SignedCandidate=true</code> declares <code>signedRelease: null</code>.</p>
+<pre><code class="lang-powershell">dotnet build build/Build.proj -t:PackageSandboxValidationInput &quot;-p:Version=$version&quot; -p:SignedCandidate=true
 if ($LASTEXITCODE -ne 0) { throw 'PackageSandboxValidationInput failed.' }
 </code></pre>
-<p>Use the archive path printed by the build. Require a pass for each Revit
-year before continuing. Follow the <a href="../developing/testing-tools.html#distribution-acceptance">distribution acceptance commands</a>.</p>
+<p>Use the archive path printed by the build. Run <code>AcceptsTheSignedReleaseFor2026</code>
+and <code>AcceptsTheSignedReleaseFor2027</code> with that archive and the
+signing-time record. Require both to pass before continuing, unless
+applicable evidence from the same signed build already stands. Each checks
+the version, signed payload fingerprint and Setup hash against that record
+and verifies Authenticode signatures on Setup and both years' DLLs. Follow the
+<a href="../developing/testing-tools.html#distribution-acceptance">distribution acceptance commands</a>.</p>
 </li>
-<li><p>Check the installer on WIN-DEV. Run Setup with Revit closed.
-Confirm the version in the installer filename, installed-apps entry,
-<code>PackageContents.xml</code> and Revit <strong>Settings</strong>. Check that each selected
-<code>.addin</code> points to the absolute path of <code>%APPDATA%\dbtools\app\&lt;year&gt;\dbtools.dll</code>.</p>
+<li><p>Verify the signed Setup candidate in isolation (Windows Sandbox or a
+disposable Windows account on the release host). Confirm the SHA-256 of
+<code>.artifacts/release-assets/dbtools-Setup-$version.exe</code> matches
+<code>installerSha256</code> in the signing-time record before running it,
+and capture screenshots of every interactive wizard page to present inline
+in the verification report:</p>
+<ul>
+<li>Start Setup while Revit is open and confirm it refuses without changing
+the installation.</li>
+<li>Close Revit and run a fresh install. Confirm the version in the installer
+filename, installed-apps entry, <code>PackageContents.xml</code> and Revit
+<strong>Settings</strong>, and verify each selected <code>.addin</code> points to the absolute
+path of <code>%APPDATA%\dbtools\app\&lt;year&gt;\dbtools.dll</code>. Compare the
+complete installed DLL set and SHA-256 hashes for each selected year
+with the accepted archive's <code>candidate/&lt;year&gt;/</code> files.</li>
+<li>Run a selective-year upgrade (selecting one Revit year when both are
+installed) and confirm Setup retains prior year selection and leaves the
+unselected year's binaries and registration untouched.</li>
+<li>When the pre-rename 1.0.0 upgrade path applies, upgrade 1.0.0 with
+recognizable user settings and confirm settings are preserved, one
+installed-apps entry and the current <code>dbtools.bundle</code> remain, the legacy
+2026 <code>.addin</code> is removed, the <strong>dbtools</strong> ribbon and SGT work, and record
+which shortcuts are present.</li>
+<li>Uninstall and confirm <code>dbtools.bundle</code> and <code>%APPDATA%\dbtools\app\</code> are
+removed while settings, logs and drop-in tools remain.</li>
+<li>Remove any disposable user account created solely for verification.</li>
+</ul>
 </li>
 <li><p>Archive the bundle with its app payload. Copy the archive, installer and build record to
-the release asset directory on Linux. The build record gives the commit and
-version that the build used. Set <code>$destination</code> to the Linux account, host
+the release asset directory on Linux, together with the signing-time record.
+Run <code>sign-release.ps1 -VerifyOnly</code> before copying. The build record gives the
+commit and version that the build used. Set <code>$destination</code> to the Linux account, host
 and absolute directory.</p>
 <pre><code class="lang-powershell">$installer = &quot;.artifacts/release-assets/dbtools-Setup-$version.exe&quot;
 $bundle = &quot;.artifacts/release-assets/dbtools-$version.bundle.zip&quot;
 $record = '.artifacts/build.json'
 $destination = '&lt;account&gt;@&lt;linux-host&gt;:/absolute/path/to/release-assets/'
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Installer/sign-release.ps1 -VerifyOnly
+if ($LASTEXITCODE -ne 0) { throw 'The signed release no longer matches its signing-time record.' }
 tar.exe -a -cf $bundle -C .artifacts/bundle dbtools.bundle app
 if ($LASTEXITCODE -ne 0) { throw 'Could not archive the dbtools installer payload.' }
-scp.exe $installer $bundle $record $destination
+scp.exe $installer $bundle $record '.artifacts/signed-release.json' $destination
 if ($LASTEXITCODE -ne 0) { throw 'Could not copy release assets to Linux.' }
 </code></pre>
 </li>
-<li><p>On Linux, run the
+<li><p>If applicable APS proof does not already stand for this release candidate,
+run the
 <a href="../developing/testing-tools.html#aps-design-automation-engine-tests">Design Automation engine tests</a>
-from the approved commit. Require a pass. A run uses one to two minutes of
-the monthly Design Automation allowance.</p>
+from the approved commit and confirm a pass within the monthly free
+allowance.</p>
 </li>
 <li><p>On Linux, add <code>release-notes.md</code> to the release asset directory. From the
 repository root, set <code>release_dir</code> to that absolute directory and <code>repo</code> to
 the GitHub repository for <code>origin</code> in <code>OWNER/REPO</code> form. The commit and
 version come from the build record.
-Compute the checksums, tag that commit and publish.</p>
+Confirm Setup's SHA-256 against the transferred signing-time record before
+computing publication checksums. Tag that commit and publish.</p>
 <pre><code class="lang-bash">record=&quot;$release_dir/build.json&quot;
 commit=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[&quot;sourceCommit&quot;])' &quot;$record&quot;)
 version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[&quot;productVersion&quot;])' &quot;$record&quot;)
 tag=&quot;v$version&quot;
 installer=&quot;dbtools-Setup-$version.exe&quot;
 bundle=&quot;dbtools-$version.bundle.zip&quot;
-(cd &quot;$release_dir&quot; &amp;&amp; sha256sum -- &quot;$installer&quot; &quot;$bundle&quot; &gt; SHA256SUMS) &amp;&amp;
+expected=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[&quot;installerSha256&quot;])' &quot;$release_dir/signed-release.json&quot;)
+(cd &quot;$release_dir&quot; &amp;&amp; printf '%s  %s\n' &quot;$expected&quot; &quot;$installer&quot; | sha256sum --check --strict) &amp;&amp;
+  (cd &quot;$release_dir&quot; &amp;&amp; sha256sum -- &quot;$installer&quot; &quot;$bundle&quot; &gt; SHA256SUMS) &amp;&amp;
   git fetch origin &amp;&amp;
   git tag -a &quot;$tag&quot; &quot;$commit&quot; -m &quot;dbtools $version&quot; &amp;&amp;
   git push origin &quot;refs/tags/$tag&quot; &amp;&amp;
