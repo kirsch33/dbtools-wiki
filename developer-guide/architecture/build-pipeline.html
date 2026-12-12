@@ -148,8 +148,7 @@ selected assembly names for Windows acceptance.</li>
 <li>Product and test staging share one directory scan. Staging removes
 obsolete tool directories and directories with incorrect casing before it
 copies tool files.</li>
-<li><code>Directory.Packages.props</code> pins DevMode.Testing.
-<code>testing/Daemon/Directory.Build.props</code> pins the Revit test adapter.
+<li><code>testing/Daemon/Directory.Build.props</code> pins the Revit test adapter.
 <code>ValidateDaemonPackagePin</code> checks the vendored and restored archives
 against both pins.</li>
 <li>In the runtime inputs, <code>dbtools.dll</code> retains its mapped CodeView path,
@@ -172,7 +171,7 @@ To trace a version change, compare the input lists
 under <code>.artifacts/obj/content-version/</code>.</p>
 <h3 id="product-version">Product version</h3>
 <p><code>Version.props</code> supplies the default. <code>-p:Version</code> overrides it at the build
-entrypoint. Product, Sandbox, Dev Mode scenario and test builds pass it as
+entrypoint. Product, Sandbox and test builds pass it as
 <code>DBT_ProductVersion</code>. Desktop Core records it in <code>dbtools.ProductVersion</code>
 assembly metadata. Direct desktop builds use the default from <code>Version.props</code>.</p>
 <p><code>BuildBundle</code> checks the <code>PackageContents.xml</code> version against staged Core
@@ -212,6 +211,14 @@ staged year. The scanner starts from <code>DistributionContract.HostAssemblies</
 checks their references and staged ownership, then checks the tool assemblies.
 Both targets report the stable files and require zero findings per year.
 See the <a href="reloadable-addin-contract.html">Reloadable Add-In Contract</a>.</p>
+<p>The Linux Distribution tests use the staged app for both years. They match
+the loaded tool assemblies against the MSBuild packaging inputs and use the
+production loader and registry to check registration, retirement, collection
+and a fresh load. Stage both years with <code>BuildAll</code> before running the tests.</p>
+<pre><code class="lang-bash">dotnet test testing/dbtools.Distribution.Tests/dbtools.Distribution.Tests.csproj
+</code></pre>
+<p>The daemon owns the on-demand whole-add-in reload test in Revit. Use the
+<a href="../projects/sandbox.html#window-captures">Sandbox capture command</a> for UI images.</p>
 <h2 id="data">DATA</h2>
 <table>
 <thead>
@@ -262,7 +269,7 @@ See the <a href="reloadable-addin-contract.html">Reloadable Add-In Contract</a>.
 <tr>
 <td><code>obj/revit-stubs/</code></td>
 <td><code>RevitStubImages.proj</code></td>
-<td>Windows Pure test builds</td>
+<td>Windows Pure test builds, Linux shipped tool lifecycle tests</td>
 <td>Package-versioned images until <code>Clean</code>.</td>
 </tr>
 <tr>
@@ -274,7 +281,7 @@ See the <a href="reloadable-addin-contract.html">Reloadable Add-In Contract</a>.
 <tr>
 <td><code>dist/&lt;Configuration&gt;/&lt;year&gt;/</code></td>
 <td><code>ProductOutput.proj</code></td>
-<td>Validation, bundle, Sandbox, hosted tests and Dev Mode</td>
+<td>Validation, bundle, Sandbox, hosted tests and tool lifecycle tests</td>
 <td>Current stage per configuration and year.</td>
 </tr>
 <tr>
@@ -288,12 +295,6 @@ See the <a href="reloadable-addin-contract.html">Reloadable Add-In Contract</a>.
 <td><code>BuildAll</code></td>
 <td>Bundle and release procedure</td>
 <td>Written after a successful two-year build from a clean checkout.</td>
-</tr>
-<tr>
-<td><code>dev-mode-scenario.tar.gz</code></td>
-<td><code>BuildDevModeScenario</code></td>
-<td>Dev Mode fleet job</td>
-<td>Replaced at the next successful package.</td>
 </tr>
 <tr>
 <td><code>bundle/</code>, <code>release-assets/</code></td>
@@ -319,82 +320,6 @@ builds use <code>&lt;project&gt;.Designer</code> in <code>obj/</code>. They read
 <code>.artifacts/bin/dbtools.Sandbox/release_2026_win-x64/</code> for Revit 2026.</p>
 <p>Use <code>Clean</code> once when switching from a checkout with an older artifact
 layout.</p>
-<h3 id="dev-mode-scenario">Dev Mode scenario</h3>
-<p><code>testing/dbtools.DevMode.Scenario/</code> owns the on-demand Revit load, reload
-and window-open checks. Use the <a href="../projects/sandbox.html#window-captures">Sandbox capture command</a>
-for UI review images.
-It compiles against <code>dbtools-daemon.DevMode.Testing.Scenario</code> from the
-<code>dbtools-daemon.DevMode.Testing</code> package. The daemon supplies bridge
-assembly version <code>2.0.0.0</code> at runtime.</p>
-<p><code>BuildDevModeScenario</code> writes <code>.artifacts/dev-mode-scenario.tar.gz</code>. Its
-root <code>dev-mode-scenario.json</code> uses schema 2. For each selected year it
-binds the add-in entry DLL, scenario DLL, payload files and host model by
-SHA-256. <code>DevModeScenarioManifestWriter</code> reads the bridge contract version
-from the scenario's assembly reference and the data directory variable from
-the staged add-in. The manifest includes the source commit when the build
-starts and finishes at the same clean Git commit.</p>
-<p><code>WriteDevModeToolRoutesTask</code> reads the staged manifests and uses App's
-<code>RibbonCommandSlots</code> startup allocation to embed each native entry class, its
-ribbon label and the routed tool command. Settings has a fixed entry class.
-The scenario matches verified proxies by their native entry classes and checks
-their labels and availability classes.
-During each route, including Global Mapper, the scenario checks unhandled Revit
-dispatcher exceptions and their inner exceptions for dbtools stack frames.
-The first matching dispatcher exception fails the route and is reported
-alongside any interaction or verification failure.</p>
-<p><code>testing/dbtools.DevMode.Scenario/Tests/</code> tests the route dispatcher check
-with the Windows dispatcher. Run the fixture without Revit through its Pure
-test project.</p>
-<pre><code class="lang-bash">dotnet test testing/dbtools.DevMode.Scenario/Tests/dbtools.DevMode.Scenario.Pure.Tests.csproj
-</code></pre>
-<p>The archive uses a fixed entry timestamp and ordinal path order within each
-year's distribution and scenario payload. Identical inputs produce identical
-archive bytes. The daemon checks archive paths, entry count and sizes before
-upload.</p>
-<p>Use a daemon release that supports manifest schema 2. Pass each selected
-year's model directory from a checkout with Git LFS content.</p>
-<pre><code class="lang-bash">dotnet build build/Build.proj -t:BuildDevModeScenario
-dbtools-daemon-cli devmode-submit \
-  --archive .artifacts/dev-mode-scenario.tar.gz \
-  --model 2026=testing/RevitTestModels/2026 \
-  --model 2027=testing/RevitTestModels/2027
-</code></pre>
-<p>Each directory contains one top-level <code>.rvt</code>, <code>dbtools_test_model.rvt</code>.
-Its SHA-256 matches <code>years[].model_sha256</code> in the manifest. The daemon stages
-every other file as an <code>executor.model_companions</code> entry with a path relative
-to the year directory. Revit opens the working copy and loads
-<code>_LinkedModels/sgt_test_linked_model.rvt</code> relative to it.</p>
-<p>The scenario declares allowed modal windows before invoking each command.
-Settings checks Save, stored Alias and auto-update, validation feedback,
-pending library removal and Reload Changed Tools, including Settings
-reopening on Tools and duplicate reload notification detection.
-Record Set Preview and Manage Items require a target folder and host
-files selected through the native pickers. TDV declares its library
-selection and transfer windows.</p>
-<p>GM checks Families and Duplicates in generation 1; Line Styles, Object
-Styles, Materials and both Shared Parameters views in generation 2; and
-Commit Review when a mapping is available in generation 3. It restores
-the original shared parameter file. GM interactions run outside the
-Revit API turn and check the startup log, Idle status and enabled
-workspace controls. Failure cleanup closes Commit Review before
-draining GM; successful retirement checks leave GM open for reload.</p>
-<p>Selectors, retry rules, wait deadlines and cleanup budgets belong to
-the scenario code in <code>testing/dbtools.DevMode.Scenario/</code>. Failure
-diagnostics identify the step, selector or window state, underlying
-error and cleanup result.</p>
-<h3 id="tool-contract">Tool contract</h3>
-<p><code>WriteDevModeToolRoutesTask</code> reads the staged manifests and embeds their
-ribbon commands in the scenario assembly. The proxy check compares the
-complete set of verified command types with that inventory.</p>
-<p>Put a <code>dev-mode.json</code> beside the manifest of each shipped tool with
-ribbon commands. Key each interaction by the command class name without
-<code>Command</code>. A missing entry fails the scenario build with the tool and command names.
-Use <code>window</code>, <code>pick</code>, <code>logic</code> or <code>selection</code> for <code>interaction</code>. For
-<code>window</code>, set <code>window</code> to the manifest window ID. The display name supplies
-the expected caption.
-Use <code>title</code> when the runtime caption differs. <code>source_files</code> lists
-repository-relative paths that define the expected text.</p>
-<p>Commands that require a Revit pick participate in the proxy check.</p>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
 <p><code>BuildAll</code> and <code>CheckReloadContract</code> report the reload contract summary
 for each selected year.</p>
@@ -449,16 +374,8 @@ records the outer MSBuild graph as well.</p>
 <td>An image input change changes the version.</td>
 </tr>
 <tr>
-<td><code>DevModeScenarioManifestWriterTests</code></td>
-<td>The manifest binds the scenario and each year's inputs by hash. Identical inputs produce identical archive bytes.</td>
-</tr>
-<tr>
 <td><code>ResourceAssemblyVersionContractTests.AppAndCorePdbCodeViewPathsMatchDistributionAndKeepSourceDocuments</code></td>
 <td>Checks App and Core CodeView records and mapped PDB source documents for both years.</td>
-</tr>
-<tr>
-<td><code>ToolContractsTests</code></td>
-<td>The contract matches ribbon command types and source strings.</td>
 </tr>
 </tbody>
 </table>
