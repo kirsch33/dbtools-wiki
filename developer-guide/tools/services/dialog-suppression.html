@@ -130,10 +130,10 @@ stopping token is canceled. Settings opens <code>services.dialog_suppression</co
 </tr>
 </tbody>
 </table>
-<p>The adapter looks up <code>DialogBoxShowing</code> and builds its delegate with
-reflection. Its handler takes the event arguments as <code>object</code>. See the
-comment on <code>DialogBoxShowingEventAdapter.OnDialogBoxShowing</code> for the
-Revit event-argument type rationale.</p>
+<p>The adapter attaches a typed <code>DialogBoxShowingEventArgs</code> handler to
+<code>UIControlledApplication.DialogBoxShowing</code> through Core's
+<code>DialogBoxShowingSubscription</code> and disposes it at detach. It passes the
+dialog text, <code>DialogId</code> and <code>OverrideResult</code> to the policy.</p>
 <h2 id="contracts">CONTRACTS</h2>
 <p>The policy reads the host's <code>SettingsFlags</code> through <code>ISettingsProvider</code>.</p>
 <ol>
@@ -151,11 +151,12 @@ expression or an empty list of nonblank patterns.
 </ol>
 <h2 id="flow">FLOW</h2>
 <ol>
-<li><code>DialogSuppressionPolicy.GetDialogMessage</code> reads the first non-null string
-in <code>Message</code>, <code>MainInstruction</code> and <code>Title</code>, in that order.</li>
-<li>On the first match, the policy calls <code>OverrideResult(1)</code> if the event
-arguments expose that method. <code>DialogSuppressionPolicyTests</code> checks the
-value with test event arguments.</li>
+<li>The adapter reads <code>Message</code> from <code>TaskDialogShowingEventArgs</code> or
+<code>MessageBoxShowingEventArgs</code>. Other dialogs raise the base
+<code>DialogBoxShowingEventArgs</code>, which has no text, so the policy matches an
+empty message.</li>
+<li>On the first match, the policy calls <code>OverrideResult(1)</code>.
+<code>DialogSuppressionPolicyTests</code> checks the value with test dialog inputs.</li>
 </ol>
 <h2 id="data">DATA</h2>
 <p>The <code>services.dialog_suppression</code> pack uses <code>Tools.DialogSuppression</code>.
@@ -183,14 +184,15 @@ dotnet test src/Tools/Services/DialogSuppression/Tests/dbtools.DialogSuppression
 <code>SuppressedDialogPatterns</code>.
 <code>DialogSuppressionSettingsViewTests</code> checks the view, its data context, and the
 pattern list bindings.
-<code>DialogSuppressionHookErrorBoundaryTests</code> publishes an event through the
-registered <code>DialogBoxShowingEventAdapter</code>. It checks that the adapter logs
-an override failure and ignores events during retirement and after detach. The hook and
+<code>DialogSuppressionHookErrorBoundaryTests</code> passes a dialog to the registered
+<code>DialogBoxShowingEventAdapter</code>. It checks that the adapter logs an override
+failure and ignores dialogs during retirement. The hook and
 policy fixtures read a temporary file through <code>SettingsProvider</code>.
 <code>DialogSuppressionEventBindingTests</code> resolves the hook through <code>ToolRegistry</code>.
 It attaches, detaches, and reattaches the hook to Revit's <code>DialogBoxShowing</code> event. The modal probe
-aborts a hosted case when an unexpected modal opens. Pure tests supply the
-dialog arguments through a test event source.</p>
+aborts a hosted case when an unexpected modal opens. Revit's event argument
+constructors are internal, so Pure tests supply the dialog text, ID and
+override directly.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="../../developing/hooks.html">Hooks</a>,
 <a href="../../developing/settings-packs.html">Settings Packs</a>,
