@@ -120,12 +120,11 @@ Raw XAML is embedded as <code>dbtools.ToolViews.SGT.&lt;file&gt;</code> and uses
 <h3 id="session-and-plan-ownership">Session and plan ownership</h3>
 <ul>
 <li><code>SgtWindowSession</code> refuses a noninline gate or a modifiable document.
-One <code>Super Girt Tool</code> transaction group contains startup purge and all
-writes. Commands use ordinary transactions inside the session group, not their own groups.
+One <code>Super Girt Tool</code> transaction group contains all writes. Commands use ordinary transactions inside the session group, not their own groups.
 Probe transactions roll back with ClearAfterRollback set before work so Revit clears posted failures silently.
 Only a successful startup, healthy group, commit
 request and no recorded failure permit assimilation. Cancel, X, UI
-errors, failed command and retirement roll back. Cleanup uses the owned
+errors, failed command and forced session retirement roll back. Cleanup uses the owned
 run scope after admission stops. See <code>SgtWindowSessionTests</code> and
 <code>WindowSessionLifecycleTests</code>.</li>
 <li>PlanSynchronizationCoordinator sends grid edits to PlanStore. PlanStore validates detached candidates before replacing the plan.
@@ -174,8 +173,9 @@ preview and refreshes the accepted plan.</li>
 <li>A girt merge records bypassed openings so recompute preserves the merged member. Anchor repair captures inner grids before merging rows. Recompute tries saved inner
 grid anchors closest to the opening edge within the solid span. An
 anchor must leave 6&quot; of span and clear the jamb by the default gap;
-overrides adjust the end from the grid. Invalid saved anchors are
-reported and replaced by the opening edge. Omitted short piers
+overrides adjust the end from the grid. Invalid inner anchors are
+reported and replaced by the opening edge unless the grid no longer crosses
+the wall; noncrossing grid anchors remain for row preflight. Omitted short piers
 preserve parent anchors and gaps. Drag and snap offers remain within
 the current solid span, including wall-bounded spans.</li>
 <li>Framing type analysis groups symbols by family and section shape,
@@ -258,11 +258,13 @@ with the member ID and failure. The session group owns Undo.</p>
 <p>New shows a prompt banner and asks for a linked wall, then on Esc a host foundation wall.
 Contextual Edit selects only owned Structural Framing and resolves the
 system in the admitted Revit turn. Both use the same modal runner.
-The startup purge runs inside the group. Relink resolves against the
-verified session document. Retiring the tool context removes the Edit SGT Wall button.
+After successful analysis, SGT checks for orphaned unsupported storage before
+enabling editing. It also checks after recovery. The discard belongs to the
+session transaction group and is kept only when the group commits. Relink resolves
+against the verified session document. Retiring the tool context removes the Edit SGT Wall button.
 Opening row and parent editors share the session's role options.
-Role warnings belong to the SGT window; placement warnings use the host notifier. If stored analysis cannot load, Edit falls
-back to a wall pick. New seeds girts at whole 5'-0&quot; intervals from the base through the band; Edit analyzes a detached stored baseline.</p>
+Role warnings belong to the SGT window; placement warnings use the host notifier. An unsupported saved format opens the recovery prompt without an editable plan.
+Explicit Delete System or Deconstruct retires the selected system in the group; Cancel rolls back. New seeds girts at whole 5'-0&quot; intervals from the base through the band; Edit analyzes a detached stored baseline.</p>
 <p>With Live Preview on, startup waits for the elevation refresh and paint
 inside the progress overlay; off keeps the selected preview mode and
 does not await paint. Waiting longer than 10 seconds for the elevation logs one Debug entry.
@@ -278,17 +280,26 @@ the session records the failure and rolls back.</p>
 of a manual draft with no items needing attention returns Unchanged only if editable rows, settings and ledger are unchanged.
 Other accepted drafts
 are analyzed; Confirm saves only the decision ledger, publishes the draft,
-clears Undo history and reports success in an information banner. Unreadable wall observations retain their read exception as the reason.
-Refused Relink shows the reason. Commands wait for the processed review/retirement outcome.
+clears Undo history and reports success in an information banner. A refused ledger write
+rolls back its transaction and returns to the same detached review. A changed source
+invalidates an earlier Accept decision; a valid Keep remains selected. Unreadable wall
+observations retain their read exception as the reason.
+Relink is available on the wall row. Refused Relink shows the reason. An unresolved
+layer requires selection before analysis. Commands wait for the processed review/retirement outcome.
 A temporary empty selection in a recycled decision editor preserves the opening's <strong>Ignore</strong> decision;
 selecting <strong>Keep</strong> writes that decision.</p>
-<p>Spacing suggestions use the most frequent initial gap of at least 6&quot;;
-additional height offers Add at the next whole intervals. Move preserves
+<p>Spacing suggestions use the most frequent initial gap of at least 6&quot;, or
+MemberRules.AutoSeedSpacing when no gap qualifies. Additional height offers Add at
+the next whole intervals, including while Move is available. Add and Remove counts
+reflect the proposed rows. Move preserves
 draft heights above the accepted base; Returning to Accept on the same wall
 reapplies the move. Add retains its chosen height above the base after
 Relink. Preflight checks grid anchors at the proposed elevations on a copy, preserving the original anchors and leaving the accepted
 draft to normal segmentation and offering Remove for rejected rows,
-including above-wall rows. Relink clears the applied move and derives
+including above-wall rows. Height-only failures block Update but do not block
+Confirm. Noncrossing grid anchors remain unchanged for row preflight. Held opening
+definitions inform segmentation but are not added to the placement wall.
+Relink clears the applied move and derives
 suggestions from its wall.</p>
 <h3 id="reference-level">Reference Level</h3>
 <p>Use Level.ProjectElevation for wall, link transform and curve coordinates.
@@ -348,7 +359,7 @@ settling the group. UI-state saving runs independently and cannot gate the model
 </tr>
 <tr>
 <td>Mode</td>
-<td>Standard uses linked wall bottom; Foundation uses host foundation wall top and a 20'-0&quot; band. Stored as placementMode.</td>
+<td>Standard uses wall bottom; Foundation uses host or linked foundation wall top and a 20'-0&quot; band. Stored as placementMode.</td>
 </tr>
 <tr>
 <td>MemberRules</td>
@@ -362,15 +373,38 @@ settling the group. UI-state saving runs independently and cannot gate the model
 </table>
 <p>IDs are signed 64-bit. SystemStorageMapper accepts format v4 only. All storage transport fields are required;
 unknown fields, numeric enum tokens and payloads above 4,000,000 characters refuse.
-There is no migration. Unsupported system formats (including v3), their tags and orphan system tags are purged,
-preserving framing and the project pick. Retired system
-counts feed the startup warning. Schema ownership ignores case; Revit
-stores the vendor ID in uppercase (vendor input dbtools).</p>
+There is no migration. Unsupported system formats with tagged framing retain
+storage and tags until explicit recovery. Current tags identify the system by ID;
+older tags identify SGT ownership by schema identity only. Recovery from older
+tags, incompatible SGT tag schemas or invalid system IDs affects the selected
+members. Selected-member recovery offers Deconstruct only when the tag schema
+grants write access. SGT logs Revit tag read exceptions and skips the affected
+members.
+SGT discards unsupported storage when no recoverable framing can belong to it,
+provided all user worksets are open and the framing inventory can be read.
+It leaves entities whose schema denies SGT write access.
+The session keeps the discard only when it commits. A cleanup failure leaves
+the storage intact, logs the cause and allows editing or recovery to continue.
+Load and save require the canonical storage name. Retirement accepts a
+case-variant name on a unique current storage row whose entity identifies
+the same system; Load reports that row as
+<code>SystemRepository/StorageNameCaseMismatch</code>, and Edit offers recovery.
+Duplicate rows, an entity that declares another system, an invalid current
+schema and a row with an SGT schema that denies SGT write access report
+<code>SystemRepository/IdentityMismatch</code>, which offers no recovery.
+Retirement removes only SGT storage entities
+and deletes the carrier only if no schemas remain.
+The project pick and other tools' entities remain intact. Schema name and
+vendor comparisons ignore case. Current storage and tag schemas require public
+read and write access; framing whose current tag schema fails validation is a
+selected-member recovery target.</p>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
 <p>Logs use prefixes including <code>[SGT]</code> and <code>[SGT.Preflight]</code>. Plan rejection uses <code>[SpecFail/&lt;area&gt;/&lt;rule&gt;] &lt;detail&gt;</code>; UI errors use <code>&lt;action&gt;: [SGT.UI.&lt;area&gt;.&lt;name&gt;] &lt;detail&gt;</code>.
 The <strong>Update Summary</strong> dialog reports counts and warnings. Its <strong>Member</strong> labels are captured before member modification/deletion
 and at creation for an unmatched member. Orientation refusals use family/type names when known;
-warning counts cover girt families and opening role/family groups with failed or missing eligible orientations.
+analysis warning counts cover girt families and opening role/family groups with
+failed or missing eligible orientations. Submitted opening assignments and Bulk Apply
+count rejected ineligible role/type pairs separately from orientation failures.
 A type missing its girt orientation is identified by name in the girt type list.
 Foreign-copy warnings name the element left unchanged. Unreadable opening geometry
 includes the insert and link context. Unexpected Change Review read faults log at Error; typed refusals log at Debug.
