@@ -143,8 +143,10 @@ rejects use after disposal (ObjectDisposedException). Disposal is terminal and i
 resolve the owner. The attachment check includes CancelRequested; disposal also forbids Attach.
 Opening Commit Review hides any pending planning overlay.
 The modal review disables GM input only while open.
-Review banners and cancelable overlays belong to that dialog; after
-close they belong to GM.</li>
+Review banners and cancelable overlays belong to that dialog; before it
+attaches they belong to GM. Once the review is disposed, overlay status
+updates and cancellation requests are dropped and other overlay calls
+throw ObjectDisposedException.</li>
 </ul>
 <h3 id="operation-admission-and-shutdown">Operation admission and shutdown</h3>
 <p>Session operations serialize and cannot reacquire admission from within an operation.
@@ -315,10 +317,12 @@ during publication and rebuilds once, retaining the keep target. Usage
 selection and preview mutation belong to the pane. Family selection performs one family lookup, then hydrates names and populates rows. Visiting Usage does not
 discard mapping intent. Threshold controls automatic target selection in
 Similarity mode, not explicit choices or exclusions.</p>
-<p>Text Types has independent index validity. Activation or planning with
-text-type intent loads it without style/material reads. Style/material
-refresh does not invalidate it; full refresh does. Duplicate detection
-uses text-type previews without usage discovery.</p>
+<p>Text Types and Filled Region Types are the project definition kinds. Each
+has independent index validity. Activation or planning with intent of the
+kind loads it without style/material reads. Style/material refresh does
+not invalidate it; full refresh does. Duplicate detection uses the kind's
+previews without usage discovery. A kept mapping of either kind is saved
+when GM closes and restored without Apply when GM opens again.</p>
 <h3 id="shared-parameters">Shared Parameters</h3>
 <p>By Family and By Parameter share one mapping intent store keyed by family
 type. The view starts By Family and is not persisted.
@@ -473,7 +477,8 @@ Planning logs faults and shows one GM banner: <code>Commit Review could not buil
 The planning overlay shows Preparing Usage, Reading the project state, Reading shared parameters, Reading element names and Building the operations.
 GM is dimmed only during Commit Review, not planning. GM centers on Revit; Commit Review and Duplicate Type Mapping center on GM.
 Each stays inside the owner's monitor work area. Review banners fit the review width; other banners stay on GM.
-Apply and cleanup overlays use the review while open, otherwise GM, with reachable <strong>Cancel</strong>.
+Apply and cleanup overlays use the review while open, before it attaches GM, with reachable <strong>Cancel</strong>.
+Apply cancellation and rollback continue after the review is disposed, without a window.
 Commit Review preserves its content inset when the vertical scrollbar appears.</p>
 <h2 id="flow">FLOW</h2>
 <h3 id="mapping-execution">Mapping execution</h3>
@@ -548,8 +553,13 @@ generated IfcGUID is not treated as type-bound.</p>
 <p>Text Type replacement requires a nonnull TextType intent key matching the source ID. Capture project slots before host mutation:
 notes, schedules, stair text, analysis display settings, spatial field legends and the document text type default.
 Host replacement refuses deleting captured slot owners or dependents with <code>HostReplacementConflictsWithCapturedSlot</code>.
-Writes compose per owner; grouped notes and transient spatial field slots are skipped with warnings because the latter do not roll back.
+Writes compose per owner; grouped notes, grouped stair paths and transient spatial field slots are skipped with warnings because the latter do not roll back.
 <code>ReplacementSlotLedger</code> verifies each slot, including skipped transient slots by view ID.</p>
+<p>Filled Region Type replacement requires a nonnull FilledRegionType intent key matching the source ID. Project slots are
+non-masking filled regions and the document filled region type default. A masking region has no filled region type, is
+not a slot and keeps its type ID through Keep and Roll Back. Writes check the type against <code>FilledRegion</code>; grouped
+regions are skipped with one warning per operation that counts them by owner. Its own <code>ReplacementSlotLedger</code> verifies
+each slot.</p>
 <h3 id="results-verification-and-settlement">Results, verification and settlement</h3>
 <p>Result snapshots are immutable. All root totals derive from the same
 snapshot; failed-rule totals agree with fatal diagnostics. Succeeded
