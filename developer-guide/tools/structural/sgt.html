@@ -202,57 +202,43 @@ Grid angles are 0, 90, 180, 270 degrees. Regeneration precedes endpoint recordin
 <p>Preview length tooltips round to one decimal place in inches, carrying
 12.0 inches to the next foot. Wall layer labels show inches alone below
 one foot. Display scale adjusts stroke thickness; elevation dashes and gaps use stroke-thickness units.</p>
-<h3 id="update-and-recreation">Update and recreation</h3>
+<h3 id="update">Update</h3>
 <p>Ownership requires Structural Framing, the SGT tag marker and a system ID.
 Selection, Update, retirement and deconstruction use this contract.
 Update matches members by role and tag identity. Two owned members with
-one identity fail with <code>Update/DuplicateIdentity</code>. Straight matches
-change and report <code>Moved</code> only if live curve, type, orientation, offsets, joins or girt
-extensions differ. Unmatched targets create members; unused owned
-members are deleted.</p>
-<p>Matched bound arcs may be recreated only with the same family type.
-Unsupported locations (including splines, ellipses and unbound lines)
-fail with <code>Update/LocationMissing</code>. Recreation refuses:</p>
-<ul>
-<li>Read-only element or location; pinned, grouped, assembled, another user's
-ownership or stale central model.</li>
-<li>Host other than level, host face, parent/child component or dependent
-other than a verified stored duplicate Mark warning. A dependent
-refusal identifies its ID, category and class.</li>
-<li>Enabled joins, incoming framing/slanted-column joins or base/top column
-attachments. Check nearby ends within 0.01 ft of the member curve or its model bounding box expanded by 0.01 ft.
-Unreadable joins identify the member and end; a missing framing join list is safe only for a disallowed join.
-For each nearby slanted-column end, check joins on both sides and attachment targets where ColumnAttachment permits.
-An unknown target with a set attachment flag refuses even when joins fail, are empty or name only other elements.
-An unreadable flag refuses; a failed join lookup with no flag also refuses.
-Revit exposes slanted-column beam relationships as joins, not beam targets of ColumnAttachment.</li>
-<li>Geometry joins, coping, solid/void cuts, structural connections, beam
-systems, analytical associations, local or linked Copy/Monitor, tags, dimensions,
-saved selections, displacement sets, per-element view settings.</li>
-<li>Non-SGT extensible storage or a global-parameter association.</li>
-</ul>
-<p>Relationship checks cover the current model, not incoming references from
-other models or external ElementId or UniqueId consumers.</p>
-<p>The normal placement writer creates the straight replacement. Its system Reference Level and planned endpoints set level and end offsets.
-It verifies placement and refuses changes to workset, phases, design option, structural type,
-hand flip, mirror state, Y/Z offsets and opening member extensions.
-It compares writable instance values and existing shared values by GUID, including hidden or read-only ones.
-Other read-only fields outside explicit constraints are not compared; Revit recalculates measurements such as Exact Weight.
-Rotation, justification, facing, girt extensions and tag identity follow the plan.
-Arc-only Keep Concentric, radius, range and start/end angle values are excluded from the straight replacement.</p>
-<p>A stored duplicate Mark warning dependent must be an unnamed, untyped,
-category-less, view-independent element. Before placement, a subtransaction rollback probe compares source dependent IDs and Document.GetWarnings.
-Probe deletion must remove only that dependent and exactly one stored duplicate Mark warning naming the source.
-Final deletion must remove the source and may remove only verified dependents. Revit may retain warnings for other members.
-After deletion the writer copies and verifies Mark, Comments and IfcGUID;
-IfcGUID preserves IFC export identity. It records replacement UniqueId
-and reports Recreated with names, IDs and reason.</p>
-<p>With recreation, Update suppresses only native DuplicateValue warnings whose localized message names Mark and whose failing elements
-are marked framing including the replacement. Revit determines which Marks are duplicates. Every other warning anywhere in the
-transaction rolls back Update with native text, member identities and cause, including the members being recreated.
-Warning rollback retains TransactionFailureException as the cause. Without recreation, default warning handling applies.
-A failed check, write or commit rolls back Update; a failed probe rollback refuses with <code>Transaction/NotCommitted</code>
-with the member ID and failure. The session group owns Undo.</p>
+one identity fail with <code>Update/DuplicateIdentity</code>.</p>
+<p>A matched member keeps its ElementId, UniqueId and instance values such as
+Mark and Comments. Update sets its type, straight curve, rotation, Flip,
+Y/Z justification, zero Y/Z offsets, disallowed end joins, girt extensions
+and tag, and reports <code>Moved</code>. A straight match changes only if live curve,
+type, orientation, offsets, joins or girt extensions differ. A bound arc on
+an editable location curve always takes the straight curve; Revit changes
+the cross-section rotation for the new curve, so Update regenerates before
+it writes the rotation. Other locations (splines, ellipses, unbound
+curves, read-only location curves) fail with <code>Update/LocationMissing</code>.</p>
+<p>Revit orients a jamb's section from a direction stored in the instance and
+carried through curve changes, so a curve change can turn the section while
+Cross-Section Rotation keeps its value. A jamb straightened from an arc on a
+wall at angle β to the internal X/Y axes turns by about
+½·sin 2β·(1 − cos φ), where φ is the angle between the arc's end tangent and
+its chord.
+VerticalSectionTurn reads the turn from the solid: the largest planar side
+face against the wall direction, modulo a quarter turn, with a tolerance of
+1e-6 rad, so a turn beyond 45° reads as its complement and a quarter turn
+reads as square; the turn passes 45° only for an arc sweeping more than
+about 250°. A solid with no planar side face has no measured turn. A fresh
+placement leaves this face square to the wall. After Update writes a jamb,
+it corrects Cross-Section Rotation by the measured turn once and fails with
+<code>Writer/OrientationApplyFailed</code> if the section is still turned or has no
+planar side face. The match check compares a jamb's rotation as the measured
+section: the parameter's quarter turns from the target rotation, less the
+turn, or the parameter alone without a measured turn. A turned jamb is
+therefore <code>Moved</code>, and a corrected jamb whose Cross-Section Rotation differs
+from a fresh placement's value matches.</p>
+<p>Update never replaces a matched member. A target without a matching
+owned member, such as a new segment after a segment count change, creates
+a member, reported <code>Recreated</code>; unused owned members are deleted. A failed check, write
+or commit rolls back Update. The session group owns Undo.</p>
 <h2 id="flow">FLOW</h2>
 <h3 id="startup-and-editing">Startup and editing</h3>
 <p>New shows a prompt banner and asks for a linked wall, then on Esc a host foundation wall.
