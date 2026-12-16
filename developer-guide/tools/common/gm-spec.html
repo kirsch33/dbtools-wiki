@@ -317,11 +317,11 @@ during publication and rebuilds once, retaining the keep target. Usage
 selection and preview mutation belong to the pane. Family selection performs one family lookup, then hydrates names and populates rows. Visiting Usage does not
 discard mapping intent. Threshold controls automatic target selection in
 Similarity mode, not explicit choices or exclusions.</p>
-<p>Text Types and Filled Region Types are the project definition kinds. Each
+<p>Text Types, Filled Region Types and Dimension Types are the project definition kinds. Each
 has independent index validity. Activation or planning with intent of the
 kind loads it without style/material reads. Style/material refresh does
 not invalidate it; full refresh does. Duplicate detection uses the kind's
-previews without usage discovery. A kept mapping of either kind is saved
+previews without usage discovery. A kept mapping of any of these kinds is saved
 when GM closes and restored without Apply when GM opens again.</p>
 <h3 id="shared-parameters">Shared Parameters</h3>
 <p>By Family and By Parameter share one mapping intent store keyed by family
@@ -560,6 +560,33 @@ non-masking filled regions and the document filled region type default. A maskin
 not a slot and keeps its type ID through Keep and Roll Back. Writes check the type against <code>FilledRegion</code>; grouped
 regions are skipped with one warning per operation that counts them by owner. Its own <code>ReplacementSlotLedger</code> verifies
 each slot.</p>
+<p>Dimension Type replacement requires a nonnull DimensionType intent key matching the source ID. One <code>DimensionType</code>
+collector lists the 8 allow-listed <code>DimensionStyleType</code>s: Linear, LinearFixed, Angular, Radial, Diameter, ArcLength,
+SpotElevation and SpotCoordinate. It leaves out a Linear-style type that <code>IsDefaultElementTypeIdValid</code> refuses for
+<code>LinearDimensionType</code>; Revit refuses such a type as a multi-reference annotation style and a bending-detail segment
+length type too. Each style type is its own partition; a source maps only within its partition, so
+Linear and LinearFixed never cross. Project slots are standalone <code>Dimension</code> and <code>SpotDimension</code> instances,
+<code>MultiReferenceAnnotationType.DimensionStyleId</code>, the four dimension types of each <code>RebarBendingDetailType</code>, schedule
+bending-detail columns keyed by schedule, definition (main or embedded) and <code>ScheduleFieldId</code>, and the 7 document
+defaults. Constraints, sketch dimensions and dimensions that a <code>MultiReferenceAnnotation</code> owns are no slots. Grouped
+dimensions are skipped with one warning per operation; a locked dimension is skipped with its own warning and is not
+counted. The children of an annotation come from <code>MultiReferenceAnnotation.DimensionId</code>. They are <code>Linked</code> ledger
+entries of the annotation type's slot; the read-back checks them like written slots, and they stay out of the affected
+count. A schedule column is written with <code>CustomFieldData.SetCustomFieldProperties</code> after
+<code>ValidateCustomFieldProperties</code> returns no message.</p>
+<p>Type replacement also moves the <code>SPOT_ELEV_SYMBOL</code> and <code>DIM_STYLE_CENTERLINE_SYMBOL</code> slots of project dimension types
+from the source symbol to the target, inside the pair's own transaction and only when the pair's instance move has no
+failure. The slots are captured once at the start of TypeReplacements and are kept in the TypeReplacements
+<code>ReplacementSlotLedger</code> under the pair's operation id, the recorder's runtime id for a created type. Each written slot
+counts as affected, so a pair that moves only slots succeeds; verification subtracts the written slots from a receipt's
+affected count before it compares incoming symbol instances. The remaining-reference sweep covers every planned type
+source, captured or not. A read-only slot, such as the spot symbol of a type with in-line text, or a target of another
+category keeps its symbol with a nonfatal <code>SlotReferenceSkipped</code> warning.</p>
+<p>A multi-reference annotation type slot lists its annotations and their child dimensions as linked elements. Apply
+registers them with the slot owners, so a host replacement that would delete either is blocked. A rebar bending detail
+or schedule bending-detail slot that Revit rejects keeps its type with a <code>SlotReferenceSkipped</code> warning. A schedule
+column whose custom field data Revit refuses to read with <code>InvalidOperationException</code> is neither captured nor swept;
+GM does not test the custom field server itself.</p>
 <h3 id="results-verification-and-settlement">Results, verification and settlement</h3>
 <p>Result snapshots are immutable. All root totals derive from the same
 snapshot; failed-rule totals agree with fatal diagnostics. Succeeded
@@ -596,7 +623,8 @@ the command checks CanApplyPlan again at entry. The first attempt clears it; <st
 Each Apply or Retry runs and verifies within an inner attempt group. Failure or cancellation rolls back the attempt;
 Retry rereads the document and uses a fresh context with the reviewed plan. Family reload deletes warnings;
 blocking failure rolls back and retains the native reason. Active-view refresh follows successful verification; a warning does not prevent Keep.</p>
-<p><strong>Keep + Continue</strong> and <strong>Keep + Close GM</strong> assimilate one Undo entry per kept Apply before recording mappings.
+<p><strong>Keep + Continue</strong> and <strong>Keep + Close GM</strong> assimilate one Undo entry per kept Apply before recording mappings;
+Revit keeps no entry for a kept Apply that changed nothing.
 <strong>Roll Back</strong>, X's rollback answer, cancellation, loss of document authority and abnormal exit roll back the group.
 X prompts only for a successful unkept apply; an unsuccessful or empty group rolls back without a prompt.
 An uncertain rollback reports failure, never a claim that nothing was kept.</p>
