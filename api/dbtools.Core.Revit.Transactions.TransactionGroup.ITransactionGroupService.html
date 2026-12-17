@@ -120,13 +120,11 @@ finalize calls.</p>
 
   <h2 id="dbtools_Core_Revit_Transactions_TransactionGroup_ITransactionGroupService_remarks">Remarks</h2>
   <div class="markdown level0 remarks"><p>
-An open group and its committed inner writes can survive the API callback that starts it.
 The owner explicitly finalizes the group inside the opening callback. Queued modeless work uses
 <a class="xref" href="dbtools.Core.Revit.Transactions.TransactionGroup.IAtomicTransactionGroup.html#dbtools_Core_Revit_Transactions_TransactionGroup_IAtomicTransactionGroup_RunAsync__1_System_String_System_Func_System_Threading_CancellationToken_System_Threading_Tasks_Task___0___System_Func___0_System_Boolean__System_Threading_CancellationToken_">RunAsync&lt;T&gt;(string, Func&lt;CancellationToken, Task&lt;T&gt;&gt;, Func&lt;T, bool&gt;, CancellationToken)</a> to begin, write, and finalize in one callback.
 </p>
 <p>
-On a document that is already modifiable, <a class="xref" href="dbtools.Core.Revit.Transactions.TransactionGroup.ITransactionGroupService.html#dbtools_Core_Revit_Transactions_TransactionGroup_ITransactionGroupService_BeginAsync_System_String_System_Threading_CancellationToken_">BeginAsync(string, CancellationToken)</a> creates no owned group but sets
-<a class="xref" href="dbtools.Core.Revit.Transactions.TransactionGroup.ITransactionGroupService.html#dbtools_Core_Revit_Transactions_TransactionGroup_ITransactionGroupService_IsActive">IsActive</a>, and finalization only resets that state.
+On a document that is already modifiable, <a class="xref" href="dbtools.Core.Revit.Transactions.TransactionGroup.ITransactionGroupService.html#dbtools_Core_Revit_Transactions_TransactionGroup_ITransactionGroupService_BeginAsync_System_String_System_Threading_CancellationToken_">BeginAsync(string, CancellationToken)</a> refuses to start.
 </p>
 <p>
 Failures arrive through the returned task, and cancellation cancels it. When cleanup also fails, an
@@ -146,8 +144,7 @@ Failures arrive through the returned task, and cancellation cancels it. When cle
   
   </h3>
 
-  <div class="markdown level1 summary"><p>Gets whether a group session is active, including the session without an owned group on a
-modifiable document. A supported finalization clears this state once it reaches the session.</p>
+  <div class="markdown level1 summary"><p>Gets whether an owned group is active. A supported finalization clears this state once it reaches the session.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
 
@@ -245,9 +242,11 @@ Beginning a new session resets it to <a class="xref" href="dbtools.Core.Revit.Tr
 
 
   <h4 class="section" id="dbtools_Core_Revit_Transactions_TransactionGroup_ITransactionGroupService_BeginAsync_System_String_System_Threading_CancellationToken__remarks">Remarks</h4>
-  <div class="markdown level1 remarks"><p>The task faults with <span class="xref">InvalidOperationException</span> when there is no active document
-or a session is already active, and with <a class="xref" href="dbtools.Core.Revit.Transactions.TransactionFailureException.html">TransactionFailureException</a> when an owned
-group fails to start.</p>
+  <div class="markdown level1 remarks"><p>Requires a writable Revit API callback; finalize the group before the callback returns.
+Use <a class="xref" href="dbtools.Core.Revit.Transactions.TransactionGroup.IAtomicTransactionGroup.html#dbtools_Core_Revit_Transactions_TransactionGroup_IAtomicTransactionGroup_RunAsync__1_System_String_System_Func_System_Threading_CancellationToken_System_Threading_Tasks_Task___0___System_Func___0_System_Boolean__System_Threading_CancellationToken_">RunAsync&lt;T&gt;(string, Func&lt;CancellationToken, Task&lt;T&gt;&gt;, Func&lt;T, bool&gt;, CancellationToken)</a> for work submitted from outside that callback.
+The task faults with <span class="xref">InvalidOperationException</span> when there is no writable callback
+or active document, a session is already active, or the document is modifiable, and with
+<a class="xref" href="dbtools.Core.Revit.Transactions.TransactionFailureException.html">TransactionFailureException</a> when an owned group fails to start.</p>
 </div>
 
 
@@ -291,7 +290,8 @@ group fails to start.</p>
   <h4 class="section" id="dbtools_Core_Revit_Transactions_TransactionGroup_ITransactionGroupService_FinalizeAsync_dbtools_Core_Revit_Transactions_TransactionGroup_TransactionGroupFinalization_System_Threading_CancellationToken__remarks">Remarks</h4>
   <div class="markdown level1 remarks"><p>An unsupported <code class="paramref">finalization</code> value faults the task with
 <span class="xref">ArgumentOutOfRangeException</span> and leaves the session and its group unchanged. A
-supported value does nothing when no session is active.
+supported value faults the task with <span class="xref">InvalidOperationException</span> when no session is active.
+A second explicit finalization is refused while the first resolution is in progress.
 <a class="xref" href="dbtools.Core.Revit.Transactions.TransactionGroup.TransactionGroupFinalization.html#dbtools_Core_Revit_Transactions_TransactionGroup_TransactionGroupFinalization_Commit">Commit</a> expects a confirmed commit and
 <a class="xref" href="dbtools.Core.Revit.Transactions.TransactionGroup.TransactionGroupFinalization.html#dbtools_Core_Revit_Transactions_TransactionGroup_TransactionGroupFinalization_Rollback">Rollback</a> expects a confirmed rollback. Another result raises
 <a class="xref" href="dbtools.Core.Revit.Transactions.TransactionFailureException.html">TransactionFailureException</a>, unless a Revit exception from the assimilation or

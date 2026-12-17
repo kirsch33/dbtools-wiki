@@ -171,7 +171,9 @@ Restart Revit if the validator reports
 <li><code>ToolRegistry.RetireAsync</code> withdraws the selected tool's routes and closes
 admission before canceling <code>ToolContext.Stopping</code>. The context withdraws
 contributions, closes its windows and notifications, and runs hook cleanup
-on a checked Revit turn. App logs a cleanup failure when it occurs.
+on a checked Revit turn. The context reports no failure itself.
+Whoever awaits the retirement reports it once: Reload Tools or the
+caller that discards the tool.
 The retirement task faults after cleanup attempts settle and before
 it waits for admitted work. The failed context remains quiesced.
 Its assembly stays loaded and its ID stays reserved while retirement is
@@ -248,7 +250,13 @@ dispatcher thread it releases cache entries for active, staged and retiring
 tool assemblies before requesting unload. A caller off the dispatcher
 requests unload without queuing cache cleanup. Tool cleanup and admitted
 work can finish draining after the host services are disposed.
-Retirement faults that arrive after shutdown reach the fallback log.
+The <strong>Tool contexts</strong> step counts every held retirement that has failed,
+including one Reload Tools or startup rejection already reported, which it
+logs again. A retirement still running, including one Reload Tools
+started, logs its failure when it ends, unless the shutdown drain already
+logged every cause. <code>AppLoggingRuntimeFactory</code> routes each error logged
+after logging teardown to <code>dbtools.Fallback.log</code>; an error logged while
+teardown starts can reach both logs.
 <code>AppRuntimeHostLifecycle.ShutdownHost</code> disposes the runtime before
 <code>WindowStaticRuntime.Reset</code> retires dispatcher work. Shutdown then releases
 cache entries for App and Core in the collectible add-in context on the

@@ -162,10 +162,38 @@ resolve the unkeyed gate or transaction runner from the run scope. For
 work that can run after a command ends, inject <code>IRevitCallGate</code> with the
 <code>AppRunScopeProfile.QueuedModeless</code> service key. The tool gate combines the
 caller token and <code>ToolContext.Stopping</code> for each call. Per-item cancellation
-removes waiting work and completes its task as canceled.</p>
+removes waiting work and completes its task as canceled. Retirement cancels
+all ordinary calls that have not started.</p>
 <p><code>IRevitRunScope.RunCleanupAsync</code> releases native resources acquired by that
 run after ordinary work stops. It uses the run's checked Revit call gate.
-Await the cleanup before disposing the run scope.</p>
+A read-only API callback queues cleanup for a writable turn. Use
+<code>ForceQueue</code> to run cleanup after work already queued. Await cleanup
+before disposing the run scope. Shutdown runs cleanup already queued at the
+final cleanup step if that callback permits writes; otherwise it faults those
+requests before unloading the tool contexts. Cleanup submitted to the retired
+Revit task faults without reaching Revit. Shutdown does not pump the
+dispatcher to wait for later cleanup requests. Every cleanup failure, inline,
+queued, unreachable after retirement or raised at shutdown, completes the
+returned task, and is logged once:</p>
+<ul>
+<li>Inline, queued or retired before shutdown: the call gate does not log it.
+The awaiting owner reports it through its own logger.</li>
+<li>Settled by the shutdown drain: the drain claims and logs the failure
+before the owner's task completes. It throws all such failures together
+to the <strong>Tool contexts</strong> shutdown step, which counts them, and
+<code>OnShutdown</code> returns <code>Failed</code>.</li>
+</ul>
+<p>A handler that can meet a failure another handler logged calls
+<code>FailureReport.TryClaimLog</code> and logs only when the claim succeeds. A claim
+covers the failure and every aggregate branch. A wrapper of a covered
+failure, or an aggregate whose every branch is covered, is not logged
+again. An aggregate with an uncovered branch is logged whole, repeating
+the covered branches. A claim does not cover a failure's inner exception:
+two cleanups that never ran share one retirement reason and are still
+logged separately. An error logged after logging teardown goes to the fallback log
+(see <a href="../projects/app.html">App</a>), so a late owner report is kept.</p>
+<p>A failure for cleanup that never ran names the cleanup and keeps the
+retirement reason as its inner exception.</p>
 <p>A dispatcher callback alone does not grant Revit API access. Progress
 paint frames also suppress the enclosing callback's API scope.
 <code>CallGateDelegateValidator</code> rejects asynchronous callbacks and awaitable
@@ -188,14 +216,42 @@ turn. An open transaction or a group creation boundary ends the turn.</p>
 sets rollback cleanup options before commit and reports captured Revit
 failures. <code>TransactionFailureProcessingTests</code> checks native processing.
 The staged build rejects native group creation outside
-<code>RevitTransactionGroups.Begin</code>. Finalize an owned group in the callback that
-opened it. Use
-<code>TransactionGroupFinalization.Commit</code> to assimilate one Undo entry or
-<code>Rollback</code> to discard the group's writes.
+<code>RevitTransactionGroups.Begin</code>. An active-document group begun in one queued
+callback can report a status other than <code>Started</code> in the next callback (hosted
+run 286, Revit 2026 and 2027). <code>BeginAsync</code> requires a writable Revit API
+callback. Finalize the group before that callback returns. An inactive
+document's group and committed inner write can survive across queued native
+turns until rollback.
+Use <code>TransactionGroupFinalization.Commit</code> to
+assimilate one Undo entry or <code>Rollback</code> to discard the group's writes.
 <code>ITransactionGroupService</code> from the run scope uses the cleanup route for
-rollback. Rollback requires an active Revit API context.
-<code>AppRunScopeTests</code> checks rollback after a tool stops.
-<code>TransactionGroupServiceTests</code> checks refusal outside the API context.</p>
+rollback. Rollback requires an active Revit API context. An explicit
+<code>FinalizeAsync</code> that reaches the session ends it, so <code>IsActive</code> is false
+afterwards and an unconfirmed rollback reads <code>TransactionGroupOutcome.Unconfirmed</code>.
+Explicit finalization fails if no group is active.</p>
+<p>Disposing a run scope rolls back a group the tool left unfinished: inside a
+Revit API callback directly, otherwise in a queued <code>RevitCallGateTask</code> turn
+through the cleanup route. The scope's services and tool lease are released
+only afterwards, so ordinary tool retirement waits for the rollback.
+Disposal queues its rollback behind a pending explicit finalization,
+even in a writable API callback. If retirement refuses that request and the
+current callback permits writes, disposal rolls back directly. Synchronous
+disposal refuses while a resolution is pending. The queued rollback runs only
+if the group is still active when cleanup reaches it. If finalization ended
+ownership, disposal does not report its failure again. If Revit cannot confirm the disposal rollback,
+disposal raises <code>TransactionGroupOutcomeUnknownException</code>.
+The outcome reads <code>Unconfirmed</code> if Revit did not establish a terminal result.
+The session attempts to dispose the native group handle even if rollback fails.
+When no Revit API callback can run the rollback, for example after the queued
+task retires at shutdown outside a writable callback, the group is not touched.
+<code>AppRunScopeTests</code> checks rollback after a tool stops, a simulated rollback
+refusal and the native rollback outcome with an empty open transaction.
+<code>RevitCallGateNativeBoundaryTests</code> checks queued rollback of an inactive
+document's native group before its run releases the tool, and atomic commit
+and rollback on the active document.
+<code>TransactionGroupServiceTests</code> checks refusal outside the API context,
+overlapping finalization and disposal outcomes, and an unconfirmed
+rollback when the native group status cannot be read.</p>
 <p>Queued work uses <code>IAtomicTransactionGroup.RunAsync</code> to begin, write and
 finalize in one callback. Finish the work within that callback. A false
 <code>keep</code> result, exception or cancellation rolls the group back before the

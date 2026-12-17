@@ -160,7 +160,8 @@ Class RevitCallGateTask
 Each native Execute runs the work that was queued when it started, in order, until the
 <span class="xref">dbtools.Core.Revit.Execution.CallGate.RevitCallGateTask.s_drainBudget</span> is used. Work queued during the turn, or left by the budget, waits
 for the next raise, which is posted to the dispatcher and so runs after Execute returns.
-Revit discards what a callback leaves open only when the callback returns. A call ends the turn
+An active-document group begun in one queued callback can report a status other than <code>Started</code>
+in the next callback (hosted run 286, Revit 2026 and 2027). A call ends the turn
 when it leaves a transaction open in any document, or when it creates a transaction group, which
 every production group owner reports through <span class="xref">dbtools.Core.Revit.Execution.CallGate.RevitCallGateTurnBoundary</span>. No later
 call of the turn then runs inside state that an earlier call left open.
@@ -173,10 +174,12 @@ also records its queue and execute times into the <span class="xref">dbtools.Pre
 where it was made.
 </p>
 <p>
-Retirement drops queued delegates and registrations without completing their tasks.
-Such tasks never finish: a worker synchronously waiting on one would remain blocked.
-Callers must use asynchronous lifetimes and must not wait for retired work during shutdown.
-Failed-startup cleanup uses CancelPending instead, so callers in the live process observe cancellation.
+Retirement cancels ordinary queued work and releases its delegates and registrations.
+Owned cleanup that no final writable callback reaches faults with <span class="xref">dbtools.Core.Revit.Execution.CallGate.RevitCallGateRetiredException</span>.
+The gate completes the returned task with an owned cleanup failure, and the awaiting owner reports it. The shutdown
+drain, <span class="xref">dbtools.Core.Revit.Execution.CallGate.RevitCallGateTask.FinishCleanupForShutdown()</span>, claims and logs each failure it settles before the owner's task
+completes, so the owner does not log it again (<a class="xref" href="dbtools.Core.Failure.FailureReport.html#dbtools_Core_Failure_FailureReport_TryClaimLog_System_Exception_">TryClaimLog(Exception)</a>).
+Callers must use asynchronous lifetimes and must not block the API thread waiting for queued work.
 </p>
 </div>
 
@@ -284,32 +287,6 @@ Failed-startup cleanup uses CancelPending instead, so callers in the live proces
 
   <h2 class="section" id="methods">Methods
 </h2>
-
-
-  <a id="dbtools_Core_Revit_Execution_CallGate_RevitCallGateTask_CancelPending_" data-uid="dbtools.Core.Revit.Execution.CallGate.RevitCallGateTask.CancelPending*"></a>
-
-  <h3 id="dbtools_Core_Revit_Execution_CallGate_RevitCallGateTask_CancelPending" data-uid="dbtools.Core.Revit.Execution.CallGate.RevitCallGateTask.CancelPending">
-  CancelPending()
-  
-  </h3>
-
-  <div class="markdown level1 summary"></div>
-  <div class="markdown level1 conceptual"></div>
-
-  <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public void CancelPending()</code></pre>
-  </div>
-
-
-
-
-
-
-
-
-
-
-
 
 
   <a id="dbtools_Core_Revit_Execution_CallGate_RevitCallGateTask_Dispose_" data-uid="dbtools.Core.Revit.Execution.CallGate.RevitCallGateTask.Dispose*"></a>
@@ -424,7 +401,7 @@ public ValueTask DisposeAsync()</code></pre>
   
   </h3>
 
-  <div class="markdown level1 summary"><p>Drops queued work without completing tasks; never synchronously wait on those tasks.</p>
+  <div class="markdown level1 summary"><p>Cancels ordinary queued work and faults unreachable owned cleanup.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
 
@@ -489,9 +466,7 @@ public ValueTask DisposeAsync()</code></pre>
   <h4 class="section" id="dbtools_Core_Revit_Execution_CallGate_RevitCallGateTask_Run__1_System_Func_Autodesk_Revit_UI_UIApplication___0__System_Threading_CancellationToken_dbtools_Core_Revit_Execution_CallGate_RevitCallGateMode__remarks">Remarks</h4>
   <div class="markdown level1 remarks"><p>This host primitive applies none of the synchronous-delegate admission rules from
 <a class="xref" href="dbtools.Core.Revit.Execution.CallGate.IRevitCallGate.html">IRevitCallGate</a>. Queued work that has not started when the owning
-call-gate task retires is dropped, and its task never completes, even if its
-cancellation token is canceled later. Callers must not await or block on such a
-task during shutdown. Failed-startup cleanup cancels pending work instead.</p>
+call-gate task retires completes as canceled without running its callback.</p>
 </div>
 
 
