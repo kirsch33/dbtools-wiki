@@ -156,6 +156,21 @@ The portable target compiles the explicit source list in the project file.</p>
 <p><code>SettingsFlags.RecordingLevel</code> sets the minimum severity for kept files
 and the Log window. Each Revit session loads the saved level at startup and
 when Settings opens. Saving applies the level to that session.</p>
+<p><code>DebugModeState</code> holds Debug Mode for the session and is the only writer of
+its saved value, the <code>Core.DebugMode</code> section. Startup reads it with
+<code>LoadSaved</code>. <code>SetAsync</code> changes the state at once and saves it off the calling
+thread; saves run in order and each writes the state current when it runs, so
+the saved value ends as the last one set. A Settings save, a General settings
+reset, Reset All and settings recovery call <code>SetAsync</code>.
+<code>LoggerWindowSurfaceSession.Show</code> calls <code>TurnOnAsync</code>, which logs a failed save
+as a Warning. The Settings Debug Mode switch follows a change made while the
+window is open unless it holds an unsaved edit. Turning the state off closes an
+open Log window. Settings shows <strong>Open Log</strong> only while the state is on.</p>
+<p><code>LogRetention.CleanupOldLogFiles</code> runs after the session log is created and
+after a manual log switch. It keeps the current session log and files that
+another writer holds open, counts both toward the limits, and returns each
+deletion failure and each open file a limit would remove. <code>LoggingRuntime</code>
+logs each one as a Warning once its logger exists.</p>
 <p>The trace receives Debug and higher events. Writers open distinct segments
 of up to 20 MB. Trace retention shares the 100 MB and 2-day limits across
 all processes that use the log directory. Retention reserves the full size
@@ -288,10 +303,27 @@ synchronously on the calling thread. It returns zero when no handle is available
 Retirement closes registered child windows before their owners. It also closes
 alerts that use the tool's body templates and cancels queued banner deliveries.
 Reload Tools keeps open rows that have actions and replaces those actions with
-Core callbacks that report the retirement. It removes closing rows and rows
+Core callbacks that report the retirement; a kept row takes a new report ID
+and no key, so no later request merges into it. It removes closing rows and rows
 without actions. Host shutdown removes the tool's banner rows.
 Banner keys identify rows within the tool and
-owner window. <code>AlertServiceFactory</code> uses a lazy window registry and queries
+owner window. A <code>NotificationBannerOccasion</code> is one tool invocation or one host
+event: the outermost <code>SafeExecutor</code> run of an asynchronous flow. Nested runs,
+such as the admission and execution runs of each view-activation task in one
+model open, and Revit call-gate callbacks queued from it belong to the same
+occasion. Input in a modal tool window starts its own occasions.
+<code>NotificationBannerHostRegistry.Show</code> captures the current occasion on the
+calling thread. Ordinary reports match by tool, kind, title and message.
+Exception reports use the exception instance as their identity. Refusals
+match by their warning content. Supply the same <code>reportId</code> for a report
+shared by Tool and Core. <code>ShowToastActions</code> requires a key or a report ID.
+Use a new ID for each operation result so that each row keeps its own actions.
+The registry reserves an identity before delivery and remembers it only
+after a strip shows the report. Competing deliveries wait and retry if the
+reservation fails. Repeats of a shown report in the same occasion are
+suppressed, also after its row closes. Keyed, immediate and prompt requests
+are not deduplicated by occasion. Within a strip, the same report identity
+or key from the same tool updates the open row. <code>AlertServiceFactory</code> uses a lazy window registry and queries
 template providers when the alert needs them. Use the
 <code>NotificationBannerService</code> instance to show prompts and toasts. A tool window
 resolves <code>NotificationBannerNotifierFactory</code>
