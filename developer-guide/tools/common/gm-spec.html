@@ -317,8 +317,8 @@ during publication and rebuilds once, retaining the keep target. Usage
 selection and preview mutation belong to the pane. Family selection performs one family lookup, then hydrates names and populates rows. Visiting Usage does not
 discard mapping intent. Threshold controls automatic target selection in
 Similarity mode, not explicit choices or exclusions.</p>
-<p>Text Types, Filled Region Types, Dimension Types and Fill Patterns are the project definition kinds. Each
-has independent index validity. Activation or planning with intent of the
+<p>Text Types, Filled Region Types, Dimension Types, Fill Patterns and Line Patterns
+are the project definition kinds. Each has independent index validity. Activation or planning with intent of the
 kind loads it without style/material reads. Style/material refresh does
 not invalidate it; full refresh does. Duplicate detection uses the kind's
 previews without usage discovery. A kept mapping of any of these kinds is saved
@@ -595,37 +595,47 @@ filter and element overrides in each view and view template that allows graphic 
 only the slots that hold a valid operation's source pattern, and the post-apply read-back only those that hold a mapped
 source or target pattern, reading no names; a slot left out reads back as missing. Both report each view they read as
 an overlay status line. The Usage page reads every drafting pattern's slots, without the overlay.</p>
-<p>Each skip keeps the slot's pattern and adds a nonfatal <code>SlotReferenceSkipped</code> warning; each failure fails the
-operation and rolls back the attempt. An owner gone when the writer runs fails with <code>CapturedSlotOwnerMissing</code>.</p>
+<p>A skipped slot keeps its pattern and adds a <code>SlotReferenceSkipped</code> warning. A missing fill slot owner fails
+with <code>CapturedSlotOwnerMissing</code>.</p>
 <ul>
 <li>A filled region type slot whose <code>IsValidForegroundPatternId</code> or <code>IsValidBackgroundPatternId</code> rejects the target is
 skipped.</li>
 <li>A coarse scale fill that is read-only at capture is skipped. One that is missing or read-only when the writer runs
 fails with <code>CapturedReferenceChanged</code>. One that already holds the target is not set. A <code>Parameter.Set</code> that returns
-false while the parameter holds another value fails with <code>CoarseScaleFillWriteRefused</code>, as Revit's refusal.</li>
+false while the parameter holds another value fails with <code>CoarseScaleFillWriteRefused</code>.</li>
 <li>A color fill entry is keyed by its storage type and exact value (<code>ColorFillEntryValueKey</code>), never by position. The
 writer reads each scheme once, finds the entry by key and calls <code>UpdateEntry</code>. An entry <code>CanUpdateEntry</code> refuses is
 skipped. A key that several entries of a scheme share is one slot, which fails with <code>ColorFillEntryAmbiguous</code>. An
 entry that is gone, or holds another pattern than the captured one, fails with <code>CapturedReferenceChanged</code>.</li>
-<li>An exception from a material, filled region type, coarse scale fill or MEP system type setter ends the writer's
-transaction, which rolls back. Each operation that found an error before it keeps that error; every other operation
-fails with the exception's Revit text, or with <code>Mapping writer 'FillPatternReplacements' failed. The dbtools log has the cause.</code> when it has none.</li>
+<li>A captured line pattern category, MEP system type or parameter that is missing, or a parameter that becomes
+read-only, fails with <code>CapturedReferenceChanged</code>. A Revit setter exception or a <code>Parameter.Set</code> that refuses
+the line pattern fails with <code>RevitRejectedChange</code>.</li>
+<li>The line pattern query reads Projection and Cut from categories and subcategories. A dimension type uses its
+centerline pattern. A grid type uses its end and center segment patterns. GM reports read-only parameters as
+skipped. An MEP system type uses <code>MEPSystemType.LinePatternId</code>. Other element types use <code>LINE_PATTERN</code>.</li>
 </ul>
+<p>Fill and line pattern writes run in separate transactions. Each writer reads the live overrides for an owner and
+stores its changed slots together. The line pattern writer reads the settings left by the fill pattern writer
+when both change the same owner. A write refusal rolls back that kind's writes. Commit Review can keep the
+verified changes when the other pattern kind succeeds and the refusal is the only failure. When a slot write
+is refused, the affected operation keeps its diagnostic. Other mappings whose writes rolled back report
+<code>PatternStageRolledBack</code>. Mappings with no writes or failures are skipped. A missing reference or an unconfirmed
+rollback fails the attempt.</p>
 <p><code>ViewOverridePatternCapture</code> decides override ownership from a template's <code>GetTemplateParameterIds</code> and
 <code>GetNonControlledTemplateParameterIds</code> (<code>ViewOverrideOwnership</code>). A tab is the Visibility/Graphics parameter of the
 category type; filters use <code>VIS_GRAPHICS_FILTERS</code>. A view's slot for a tab its template controls belongs to the
 template and is not captured; a category the view cannot override is not captured. Element overrides are probed in
 every non-template view for the elements the view owns and every view-independent model, analytical or annotation
 element, hidden or not; the probe uses no view-scoped collector and reads a target's name only when one of its slots
-matches. The writer reads each owner's overrides once, sets every planned slot and stores them once. A fill pattern
-apply adds a coverage warning that phase graphic overrides, linked-model overrides and elements outside the project are
-out of reach.</p>
-<p><code>ViewOverridePatternWriter</code> checks each owner before it writes:</p>
+matches. Fill and line pattern mappings warn that Revit does not expose Phase Graphic Overrides, linked-model
+overrides or elements outside the host project.</p>
+<p>The pattern writer checks the target of each operation with a valid source before it writes. A fill slot requires a drafting
+fill pattern. A line slot accepts a project line pattern or Solid. An invalid or missing target fails its
+operation with <code>CapturedReferenceChanged</code>. <code>ViewOverridePatternWriter</code> checks each owner:</p>
 <ul>
-<li>A view, filter or element that is gone, and a filter no longer applied to the view, fail with
+<li>A view, category, filter or element that is gone, and a filter no longer applied to the view, fail with
 <code>OverrideOwnerMissing</code>. GM does not let <code>SetFilterOverrides</code> add a filter again.</li>
-<li>A view that no longer allows graphic overrides, a category that can no longer be overridden, and a target that is
-not a drafting pattern fail with <code>OverrideWriteRefused</code>.</li>
+<li>A view or category that no longer allows graphic overrides fails with <code>OverrideWriteRefused</code>.</li>
 </ul>
 <p>The writer does not check worksharing and calls no <code>CheckoutElements</code>. When a view is owned by another user or changed
 in central, Revit's commit posts an error, <code>TransactionFailurePreprocessor</code> rolls the writer's transaction back without
@@ -651,9 +661,11 @@ that instance as a dependent. A rolled-back operation records nothing. An instan
 since only instances of the population captured before the first writer are replaced, so a rebind takes one lookup. Every host replacement copies each non-default element override of the replaced instance to the replacement
 instance in every view that allows graphic overrides and fails the pair if Revit refuses the copy.
 <code>ElementOverrideTransfer</code> collects those views and reads the default overrides once per stage. The writer rebinds a
-captured element slot through <code>ReplacedHostInstanceIds</code> and writes the replacement instance. The Fill Patterns consumer
-list reads the captured slots of the selected source and marks a consumer whose slots are all unwritable
-<code>(not changed)</code>, since <code>Qty</code> does not count it.</p>
+captured element slot through <code>ReplacedHostInstanceIds</code> and writes the replacement instance. The consumer lists
+show the slots of the selected fill or line pattern. A consumer whose slots are all unwritable appears as <code>(not changed)</code>
+and contributes zero to <code>Qty</code>.</p>
+<p>Line pattern sources are project <code>LinePatternElement</code> IDs. Solid is a line pattern target with a local name
+and preview. The Revit line pattern boundary translates its identity using <code>LinePatternElement.GetSolidPatternId()</code>.</p>
 <h3 id="results-verification-and-settlement">Results, verification and settlement</h3>
 <p>Result snapshots are immutable. All root totals derive from the same
 snapshot; failed-rule totals agree with fatal diagnostics. Succeeded
@@ -691,13 +703,14 @@ identities unchanged.</p>
 <p>One outer <code>Global Mapper: Apply</code> transaction group stays open through
 Commit Review. Apply is available only with a nonempty valid plan and positive owners for nested replacements and type creation;
 the command checks CanApplyPlan again at entry. The first attempt clears it; <strong>Retry Apply</strong> requires CanRetry.
-Each Apply or Retry runs and verifies within an inner attempt group. Failure or cancellation rolls back the attempt;
+Each Apply or Retry runs and verifies within an inner attempt group. A refused pattern transaction with a successful
+sibling pattern kind leaves the verified changes available to keep. Other failures and cancellation roll back the attempt.
 Retry rereads the document and uses a fresh context with the reviewed plan. Family reload deletes warnings;
 blocking failure rolls back and retains the native reason. Active-view refresh follows successful verification; a warning does not prevent Keep.</p>
 <p><strong>Keep + Continue</strong> and <strong>Keep + Close GM</strong> assimilate one Undo entry per kept Apply before recording mappings;
 Revit keeps no entry for a kept Apply that changed nothing.
 <strong>Roll Back</strong>, X's rollback answer, cancellation, loss of document authority and abnormal exit roll back the group.
-X prompts only for a successful unkept apply; an unsuccessful or empty group rolls back without a prompt.
+X prompts when the group has verified changes ready to keep. An unsuccessful or empty group rolls back without a prompt.
 An uncertain rollback reports failure, never a claim that nothing was kept.</p>
 <p>Finalization acquires exclusive settlement admission before assimilating the session group.
 Confirmed assimilation latches the result, mode and close permission even if settlement fails after assimilation.
@@ -824,6 +837,9 @@ Copy Report starts with Outcome and Problems. Details is collapsed and includes 
 with a per-operation table and the Shared Parameters summary before Apply and timing and stage summaries after Apply.
 Nonfatal host parameter diagnostics open operation diagnostics and count toward the successful Apply warning total.
 The heading is <strong>Apply Succeeded with Warnings</strong>, with a count in the outcome report.
+<strong>Apply Partially Succeeded</strong> identifies the rolled-back pattern stage and shows refusal reasons first.
+Problems lists its failed mappings.
+Keep saves the verified changes in one Undo entry. Roll Back discards them.
 Host parameter warnings preserve distinct messages in first-seen order
 within each code. Code groups sort by descending count, then code
 ignoring case. Failure banners repeat the outcome title and first line.
