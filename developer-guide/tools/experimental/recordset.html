@@ -209,13 +209,22 @@ owner cancellation, and the window passes <code>CancellationToken.None</code>.
 <code>AggregateException</code> of all failures, the first one first.
 <code>ExecutionPlanExecutorTests</code> checks this.</li>
 <li><strong>Bind All.</strong> The preview plans <code>CadBindAllItem</code> only when
-<code>CadXrefDiscovery.BindRefusals</code> is empty for the whole Xref graph. Before
-each bind, the executor lists the graph again and throws on a refusal.
+<code>CadXrefDiscovery.Refusals</code> is empty for the whole Xref graph. Before
+each bind, the executor lists the graph again. Direct Xrefs use the
+source paths from the preview. Nested Xrefs resolve from their parent
+drawings. A policy refusal or a change in names, saved paths or resolved
+files stops the bind. The plan fingerprint includes the nested paths.
 <code>PreviewPlanBuilderTests</code> and <code>PlanExecutionWorkflowTests</code> check this.</li>
 <li><strong>Core Console results.</strong> <code>CoreConsoleRuntime.RunScriptAsync</code> accepts a
 run only with exit code 0 and a result file whose JSON has <code>&quot;ok&quot;: true</code>.
 <code>CadExecutor</code> also requires <code>changed</code> to name every planned Xref, and
-<code>unbound</code> to be empty. <code>CadExecutorTests</code> checks this.</li>
+<code>unbound</code> to be empty. <code>CadExecutorTests</code> checks this. With CAD repath
+enabled, discovery must admit every direct and nested drawing. The
+executor reopens the copies after all writes. An empty <code>CadRepathItem</code>
+verifies a drawing without Xrefs. Core Console checks the resolved
+flag on each Xref block. The stored path must match the relative path
+in the plan and resolve to its intended copy. A missing, extra or
+misdirected Xref fails the run before the <code>ok</code> manifest.</li>
 <li><strong>Revit repath.</strong> <code>RevitOperations</code> reads desired reference data when the
 file is transmitted, else last-saved data. It skips <code>PathType.Content</code>.
 It resolves a relative path from the host folder, or from the central
@@ -306,16 +315,21 @@ The <code>testing.record_set</code> Settings pack edits this path.</p>
 <p><code>CoreConsoleRunner</code> writes <code>&lt;stem&gt;.scr</code>, <code>&lt;stem&gt;.input.txt</code> and
 <code>&lt;stem&gt;.result.json</code> in <code>%TEMP%\dbtools\recordset\</code>. The <code>.scr</code> file holds the
 script lines and then one call of an entry function. It does not <code>load</code>
-the script, because <code>SECURELOAD</code> refuses a file from the temporary folder. After
-<code>accoreconsole.exe</code> exits, the runner stops the Autodesk helper processes
-that remain in its process tree.</p>
+the script, because <code>SECURELOAD</code> refuses a file from the temporary folder. The
+runner starts <code>accoreconsole.exe</code> on the caller's desktop in a Windows job.
+On exit, cancellation or timeout, it stops the remaining processes in the job
+and checks the active process count before removing the script. It drains both
+output streams without waiting for another process to close its handles.</p>
 <pre><code class="lang-text">accoreconsole.exe /i &quot;&lt;dwg&gt;&quot; /s &quot;&lt;stem&gt;.scr&quot;
 rs-list-xrefs       result: xrefs (name, path, found, overlay, inserted, inblock)
+rs-verify-xrefs     result: xrefs after reloading references in memory
 rs-repath-xrefs     input: name, stored path, new path; result: changed, unmatched, failed
 rs-bind-all-xrefs   input as above, argument BIND or INSERT; result adds bound, unbound
 </code></pre>
 <p>The script writes its result with <code>(open result &quot;w&quot; &quot;utf8&quot;)</code>, which needs
-the Unicode AutoLISP engine (<code>LISPSYS</code> 1 or 2).</p>
+the Unicode AutoLISP engine (<code>LISPSYS</code> 1 or 2). A damaged DWG can cancel
+<code>-XREF</code> with exit code zero. Verification records the requested names and
+reports failure if the command stops before AutoCAD resolves the references.</p>
 <h2 id="data">DATA</h2>
 <table>
 <thead>
@@ -379,11 +393,22 @@ number formatting.
 token stop before the Revit call.
 The shell composition, CAD selection
 and retirement cases use the production modal session with window activation
-disabled. The CAD adapter tests run a command script in place of
-<code>accoreconsole.exe</code>.
+disabled. The CAD adapter tests run <code>CoreConsoleFixture.exe</code> in place
+of <code>accoreconsole.exe</code>. The fixture reports the root and child desktops and
+process IDs, and can hold both streams open after the root exits.
 <code>CadLiveTests</code> is in its own project in the pure scope, so the default run
 skips it. It runs <code>rs_xrefs.lsp</code> in a real Core Console on generated
-drawings, and it is ignored unless the NUnit test parameter <code>CoreConsoleExecutable</code> names an existing file.
+drawings. The NUnit parameter <code>CoreConsoleExecutable</code> must give the full
+path to <code>accoreconsole.exe</code>. The fixture sets that path in temporary settings.
+It moves the archive away from the sources, checks direct and nested paths
+and checks for geometry from each bound reference. A missing nested drawing
+blocks both Repath and Bind All. Removing a direct or nested source
+after preview blocks Bind All even with a same-named replacement beside
+the referencing drawing. An unloaded reference reloads without changing the
+saved DWG. An unreadable copy fails verification and the manifest records
+the failure.
+<a href="https://help.autodesk.com/view/ACD/2027/ENU/?guid=GUID-CCC90130-7575-4901-8905-FBB4553DAA3F">REFPATHTYPE</a>
+is 1 for the relative references and 2 for absolute references.
 On a worker without the Core Console every test is ignored, so the run fails
 with &quot;no selected test ran&quot;.
 <code>TransmissionDataAdapterTests</code> checks the read and write
@@ -394,9 +419,9 @@ closed host's <code>CADLink</code> entry and absolute path, then checks that Rec
 returns the drawing's path as <code>LinkType.Dwg</code>. See
 <a href="../../developing/testing-tools.html#model-paths">Model paths</a>.</p>
 <p>Sandbox opens the preview states and the Manage Items dialog.
-<code>dbtools.RecordSet.link-right-click</code> checks that a click on a CAD link selects
-the matching node in the tree and the model. <code>dbtools.RecordSet.link-reselection</code>
-checks that selecting a CAD link node in the model restores the tree's selection.</p>
+<code>WindowCatalogInteractionTests</code> checks that a right-click on a CAD link selects
+the matching node in the tree and the model, and that selecting a CAD link node
+in the model restores the tree's selection.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="../../architecture/revit-execution-and-progress-overlay.html">Revit Execution</a>,
 <a href="../../architecture/overview.html">Architecture overview</a></p>

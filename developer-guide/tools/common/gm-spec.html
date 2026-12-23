@@ -168,7 +168,7 @@ A failing state subscriber cannot skip other resets.</p>
 Option rendering waits for and disposes its predecessor even if the replacement is canceled.
 Errors are reported once, including during close; option refresh errors use <code>GM Option Rendering</code>.
 Close reports only fresh drain, disposal or unexpected task failures.
-Ordinary close refuses while Commit Review or Type Mapping owns an interaction.
+Ordinary close refuses while Commit Review owns an interaction.
 The first admitted close stops admission, cancels startup and Mapping work, observes startup,
 and drains prewarm, option rendering, preference clears and session operations before persistence
 and graph disposal. Collaborators stay alive until work drains. Repeated closes join the terminal task.
@@ -195,8 +195,13 @@ all; other signed IDs select exactly that category. Explicit included
 family IDs extend the scope, not filter it.</li>
 <li>Family/type targets stay in the source category. Incompatible placement
 types (including different curve placement variants) are disabled with the reason and
-refused by planning with <code>Incompatible family placement</code>. Type creation rejects names used
-by that family or another planned type. Zero-instance families remain mappable.</li>
+refused by planning with <code>Incompatible family placement</code>. Zero-instance families remain mappable.</li>
+<li>A new type is created in the target family of the source family's mapping, or in the source family when the mapping has no
+target or is excluded. <strong>Create new type…</strong>, Duplicates and Review Plan use this one rule. Review Plan names the family. It refuses
+a typed name that the family holds or that another planned type of it uses, and a family that is missing or has no type.</li>
+<li>A type that Duplicates creates by default belongs to the family it was picked for. It waits, outside the plan, while the source
+family has another target or none, and returns with the original target. When the plan is built, it becomes a mapping to the
+family's type of the same name, or takes the next free name when another planned type has its name. A typed name does not change.</li>
 <li>Purge is session-only. Planning and Apply both require Revit to report
 the family unused. The writer verifies deletion of the family and types;
 failure or rollback preserves the family and its dependent elements.
@@ -212,7 +217,9 @@ in one Revit turn. Type selection reads instance examples once for the selected 
 <li>Family Apply stages child type intents without a Revit call, toggles
 them together and displays a mixed state. Target and Apply changes retain
 the existing child rows while the same types remain. A family target scopes child
-targets. A checked type counts only with an owner family and a valid target or create name.
+targets. Changing families suspends an explicit choice outside the selected family and retains its Apply
+setting. Switching back restores it. Included automatic choices follow the target family.
+A checked type counts only with an owner family and a valid target or create name.
 A parameter copy counts only with a replacement in its own family.
 The family intent supplies the target family and type-parameter policy.</li>
 <li>Expanded target changes batch parameter discovery, usage previews and instance examples
@@ -233,8 +240,10 @@ preserves explicit exclusions and unavailable saved targets (disabled).
 Only explicit edits change these choices. Row projection sets the target and origin before ApplySelection;
 a refused inclusion is written back to the intent store. Cached rows restore current intents
 under suppression after filtering.</li>
-<li><code>MappingIntentKey</code> validates its nine-field identity, including persisted keys,
-rejecting invalid zero identities but retaining signed category IDs.
+<li><code>MappingIntentKey</code> validates persisted and in-memory keys, rejecting invalid zero identities
+and retaining signed category IDs. A shared parameter key includes its definition GUID.
+Two definitions of the same name and data type on one symbol retain independent choices.
+The saved document stores the GUID on the mapping beside the key.
 Parameter and shared parameter keys require their respective snapshot types; other keys require element snapshots.
 A wrong snapshot type throws ArgumentException before the update callback or mutation.
 Style/material source and target IDs must be positive. AffectedFamilyResolver returns no families for nonpositive IDs.
@@ -294,13 +303,22 @@ reading only missing or expired sections. Detect and Refresh Cache read fresh fu
 Shared Parameters authoring loads from its own page. Detection runs stages in stable order and publishes only completed results. Failure or cancellation retains prior results.
 Unavailable previews never match; style/material candidates match only equal preview signatures.
 Threshold filters Duplicates candidates.</p>
-<p>Accepting a family duplicate stages type replacements when its keep target becomes the applied family target. The accepted intent refreshes loaded Families rows. It prefers an exact
-case name, then case-insensitive match, then the highest score at or above
-Threshold. Unavailable type names do not participate. <strong>Edit Type Mapping…</strong>
-takes precedence. Manual mapping survives until the duplicate side of the
-conflict is chosen. Accept includes mapped excluded types; exclusion after
-Accept survives refresh and Use Duplicate until another Accept.
-Cached duplicate rebuild waits on the window dispatcher. Reentrant requests coalesce to the last request,
+<p>Picking a candidate applies and saves the mapping immediately, projecting onto loaded Families and Usage rows.
+<strong>Keep separate</strong> records a source skip, counts the source as decided, and folds the source under <code>&lt;n&gt; kept separate</code> at the end of its kind; expanding that row allows choosing a target and returning the source to the active list.
+Removing a candidate (<strong>Not a duplicate</strong>) skips that pair persistently (session-only for shared parameters without a stable group key); removing the picked candidate reopens the source. <code>&lt;n&gt; removed</code> restores all removed candidates for the source permanently and stays visible when all candidates are removed.
+<strong>Reset</strong> (source row context menu) clears the pick, saved choice, skip, and previous-choice mark. A renamed group keeps that reset when a pair from the row identifies one group. An incomplete scan retains a rejected choice until GM can check it. On publication, Duplicates checks line styles before the loaded Usage rows and their locks read the mappings.
+A manual edit on a row replaces its inherited choice.
+A clock mark identifies a candidate from a restored saved mapping and stays on that candidate across switches until <strong>Reset</strong> or <strong>Not a duplicate</strong> for that pair.
+A chain mark identifies a matching saved or inherited project target, including a family target selected before any types. A competing target shows a warning. Both tooltips name the source and its target. A nested mapping has its own family key.
+Each kind header displays a progress gauge (<code>&lt;decided&gt; of &lt;total&gt; decided</code>) and shows open count, a check when all sources are decided without conflicts, or a warning beside the open count when conflicts exist.</p>
+<p>For families, picking a candidate projects type rules onto the loaded Families rows and displays inline type pairs under the picked candidate.
+Review Plan counts type operations, including manual mappings into the target family and existing new-type intents. A family target with no included types stays open: its row shows <code>source → target</code> with a warning mark, and its tooltip names the missing type mapping.
+The tab badge and the ready count include every row. The status text counts the rows that the search and filters show.
+By default a source type maps to the target type with the same name, by exact case, then without case. Outer spaces are ignored and unavailable names do not participate. Any other type defaults to a new type in the target family, because similar names often differ in size, shape or handing. The drop-down ranks the target types by similarity.
+The new type takes the source name. If another planned type of that family has the name, it takes the first free one of <code>&lt;name&gt; (2)</code>, <code>&lt;name&gt; (3)</code> and so on.
+A name that the family holds is a match, not a new type. A source type without a readable name defaults to <strong>Leave unchanged</strong>.
+Changing a type pair updates intent immediately and survives refresh. A manual mapping survives until the user chooses the duplicate in a conflict. Picking a family candidate includes matching types even when excluded, but creates no type for an excluded one; later exclusions survive refresh and <strong>Use Duplicate</strong> until the next pick.</p>
+<p>Cached duplicate rebuild waits on the window dispatcher. Reentrant requests coalesce to the last request,
 including its failure, before the outer refresh returns. Debounced rebuild uses the pane's safe-execution boundary.
 Failure reports one <code>GM Duplicates Rebuild</code> banner and does not restore cleared rows.
 Every request ends pending state regardless of outcome. Cancellation logs at Debug without an error banner.</p>
@@ -312,8 +330,8 @@ Detection and its Usage refresh share the sample; other Usage builds read a fres
 Concurrent family hydration
 shares the read; publication invalidates older hydration. Publication is
 synchronous on its caller's thread; row mutation dispatches to the window
-and uses the publication version. Detect suppresses duplicate rebuilding
-during publication and rebuilds once, retaining the keep target. Usage
+and uses the publication version. Detect rebuilds Duplicates once after
+the index is ready, before notifying subscribers. It retains the keep target. Usage
 selection and preview mutation belong to the pane. Family selection performs one family lookup, then hydrates names and populates rows. Visiting Usage does not
 discard mapping intent. Threshold controls automatic target selection in
 Similarity mode, not explicit choices or exclusions.</p>
@@ -344,8 +362,12 @@ For nested instances it reads all child slots of the requested symbol in one par
 Other parent placements can hide slot-specific names. Coverage counts every placement, including those beyond the sample limit.
 Authoring reads one full project state, batches names and missing discovery, and builds category rows in memory under admission and progress.</p>
 <p>Definition GUID comes from the shared parameter file; an empty GUID means it was not read from that file.
-Same-name different-GUID project definitions drive GUID warnings, repair hints and the By Parameter status
-<code>Two GUIDs in this project</code>. The conflict query batches family hints without opening families.
+By Parameter flags same-name definitions without the company GUID. The project report shows
+<code>Two GUIDs in this project</code> or <code>Project parameter without a GUID</code>. The conflict query batches family hints without opening families.
+An ordinary project binding has an element ID. Global parameters are outside the repair.
+After a full scan, Commit Review can replace one binding with the company definition, retaining values, categories
+and the type or instance binding. It lists the ordinary parameter ID, any unbound definitions to remove
+and any schedule fields to recreate. Multiple bound sources require manual consolidation.
 Parameter use reports
 match definition name and GUID, scan depth, document and project revision, and shared
 parameter file path, modification time and size. Authoring writes and Keep
@@ -357,6 +379,11 @@ and families with unknown categories. If a known old GUID has no family paramete
 it scans the remaining editable families. A scoped scan can hide a nested use until <strong>Scan Again</strong> after the listed uses move;
 the report warns when editable families remain unscanned. Moving a project binding requires all editable loadable families
 and checks bindings, values, schedules and filters across the project.
+A single old binding can move with same-name unbound definitions after all their family uses move.
+Commit Review lists those GUIDs, the schedule fields it moves and the schedule fields to recreate.
+Unbound filter rules block the move.
+A second old binding or an existing bound target blocks the move.
+When the old binding cannot move, its schedule fields are blocked with the reason, which <strong>Move project binding</strong> lists once.
 Scan Again removes cached reports for the selected definition without clearing the group.
 Scan progress advances after each family closes and checks cancellation before opening another.
 Cancellation discards the unfinished report, shows the information banner <code>Shared parameter use scan canceled.</code>
@@ -364,10 +391,19 @@ and keeps the previous report and ticks. The report counts each opened project f
 Latest repair scans feed hand-fix and wrong-GUID hints to the category trim and GUID warnings.</p>
 <p>Repair selections are session-only and clear on Keep or Refresh. A checked
 repair counts as pending and enters the plan; its details list checked family label uses. <strong>Move project binding</strong> shows
-required selection changes separately from refusals. <strong>Copy stored values</strong>, <strong>Move schedule uses</strong> and <strong>View filters</strong> follow the binding tick.
-Eligibility checks binding movement with all families selected. A blocked binding disables family moves sharing an old GUID
-with a movable label that requires the binding. Independent repairs can apply
-together; overlapping families, schedules, view filters or GUIDs refuse
+required selection changes separately from refusals. <strong>Copy stored values</strong>, <strong>Move schedule fields</strong> and <strong>View filters</strong>
+follow the binding tick. The binding move carries each schedule field with its heading, format, sorting, grouping and
+filters, and reads it back (<code>SharedParameterScheduleSnapshot</code>). The schedules of the old binding and of each moved
+unbound definition are captured before the family reloads; Apply refuses when a reviewed carried field cannot be
+captured or restored, and reports as moved only the fields it restored. A schedule with a combined field, a calculated
+field, an unsupported filter value, fields of more than one old definition or a field of the company parameter cannot
+be carried, nor can the field of an unbound definition whose data type differs from the company parameter's; its fields are <code>Recreate</code> uses in <strong>Recreate schedule fields by hand</strong>.
+Before Apply starts a group, the repair prompt lists those fields and their reasons for all selected bindings. Continue
+permits their removal; Cancel, the default, leaves the plan open. Apply names each moved field and reports each field that
+needs manual recreation.
+Eligibility checks binding movement with all families selected. A blocked binding disables the movable labels
+that require it and the families those labels can read. Independent repairs can apply
+together. Overlapping families, schedules, view filters or GUIDs refuse
 and identify the shared input. Overlap includes families with reviewed
 binding values on types or placements. Repair must run separately from all other
 mapping operations. A mixed plan stays closed with the banner <code>Apply the repair on its own: clear the other mappings, or apply them first.</code>
@@ -382,15 +418,15 @@ project bindings block a grouped label move. Family-parameter
 labels move through ReplaceParameter without that direct-write capability.
 On Revit 2027, movable labels share the <strong>Move family parameter</strong> tick. A label-only family offers <strong>Move labels</strong>. Both select the family ID for phase 1.
 Selected direct labels require the matching binding move when present and
-all families with values of the old GUID. Selected family parameters
-require all movable direct labels for that GUID. A valued family parameter
-with a hand-fix label, or a selected tag on a linked host with an old-GUID
-value, refuses. Unticked label families block the binding move. Unticked
+all families whose old values they can display. A selected family parameter
+requires its movable labels. An unreadable label holds its valued hosts and
+their binding for manual repair. A tag that reads values from a link requires
+repair of the linked model first. Unticked label families block the binding move. Unticked
 rows do not change. The reviewed label list includes family, group, position
 and formatting.</p>
 <p>Direct label capability resolves once and logs missing members once. Direct writes validate before writing and retain the entry objects.
 Readback checks entry order, group ID and type, each public formatting property and leading-parameter state. A source or existing target GUID with a mismatched spec refuses.
-Measurable label specs refuse because unit format cannot be read.
+A direct write requires every field in the affected label to be nonmeasurable. Revit writes the full field list and does not expose the unit format.
 Only reviewed label entries change, and readback checks the target GUID and spec.
 A grouped label requires <strong>Ungroup
 and repair</strong>; every placement of the affected detail group type is
@@ -398,7 +434,11 @@ ungrouped and the type removed, with its members left in place. Commit
 Review reports <code>Group '&lt;group&gt;' in '&lt;family&gt;' is ungrouped. Its elements stay in place.</code> for each removed group.
 Attached, nested, pinned or non-detail groups, groups containing another group, unreadable member locations,
 sketches or sketch planes not owned by another member, assigned group type or placement values
-(including zero and No, except Revit-derived fields), and unplaced detail group types refuse.
+(including zero and No, except Revit-derived fields) refuse.
+Repair checks unplaced detail group types by temporarily placing them in the unsaved family copy.
+Revit 2027 can report <strong>Exchange Entity ID</strong> for several distinct shared fields after a family reload.
+GM cannot identify those fields by their sample text. Place the group in the family and check the label references.
+An affected or unverifiable type requires manual repair. Other types stay unplaced.
 The hand-fix reason names family and groups and says what to change. Deleting a group type cannot delete another listed family element.
 Ungrouping cannot delete other elements or create anything except the allowed automatic dimensions.
 Only affected groups and their types, old-GUID records, and recorded member sketches and sketch planes may disappear.
@@ -416,7 +456,9 @@ After commit it compares every label and former member by ID and checks the enti
 Reload compares labels by place and counts every member of the same kinds at each place, including existing members.
 Unexpected deletion, addition or a surviving old definition or removed group type refuses.
 The family transaction and reload suppress no Revit warnings. Any warning or error rolls back and refuses with its description.
-Both repair phases run in a transaction group inside the Commit Review apply group and roll back on failure.
+A refusal rolls back related family and binding changes. Commit Review lists the remaining work
+and keeps independent changes in the apply group until <strong>Keep</strong> or <strong>Roll Back</strong>.
+Cancellation or failed cleanup rolls back the entire repair.
 Remaining hand-fix uses produce operation warnings; a failure fails the operation and rolls back the attempt.
 Core rechecks linked hosts before starting the repair group.
 On placed instances with a shared family/project GUID, phase 1 moves the
@@ -475,7 +517,7 @@ in Problems and disables Apply. Saved mappings use the same checks; Apply rechec
 rejections, then plan warnings, otherwise <code>No operations selected. Tip: check the Apply column on families, or map materials/styles on the Usage tabs.</code>
 Planning logs faults and shows one GM banner: <code>Commit Review could not build the plan: &lt;reason&gt;</code>. No review opens. Cancellation is not a fault.
 The planning overlay shows Preparing Usage, Reading the project state, Reading shared parameters, Reading element names and Building the operations.
-GM is dimmed only during Commit Review, not planning. GM centers on Revit; Commit Review and Duplicate Type Mapping center on GM.
+GM is dimmed only during Commit Review, not planning. GM centers on Revit; Commit Review centers on GM.
 Each stays inside the owner's monitor work area. Review banners fit the review width; other banners stay on GM.
 Apply and cleanup overlays use the review while open, before it attaches GM, with reachable <strong>Cancel</strong>.
 Apply cancellation and rollback continue after the review is disposed, without a window.
@@ -550,6 +592,20 @@ after successful subtransaction commit. Setter exceptions remain failures.
 A failed instance replacement becomes an item error only after confirmed rollback.
 A thrown or unconfirmed subtransaction rollback aborts the enclosing transaction with both errors. Writable instance Phase Created remains instance-owned;
 generated IfcGUID is not treated as type-bound.</p>
+<p><code>FamilyTypeCreator</code> duplicates a template type. In the source family, the template is the source type. In another family, it is
+the first type by name, ignoring case, then by lowest ID (<code>TypeTemplateRule</code>). Every creation in a family uses the same template,
+which is never a planned type. The source type's values then go to the new type. A shared parameter matches by GUID first, then, like any other,
+by name and data type, a writable one first. A type-parameter mapping replaces the same-name copy for its source and target. In the
+project, the type replacement writes the mapped values under the mapping's write policy; in a family document, the creator writes them.
+Names and IDs are not copied. The copy does not write an unset number as 0; a mapped value follows the type replacement. A parameter
+that only the target family has keeps the template type's value. After regeneration, one nonfatal <code>CreatedTypeValueNotCarried</code>
+warning lists each value that the new type does not hold, and each template value that stays where the source has none.
+A read-only built-in value without a writable target is not listed, because Revit does not tell a calculated value from a formula's.
+Host, nested and type replacements then use the new type as the target. A type created in its own source family replaces only the
+uses in the project. Nested uses are planned for the scanned owner families of the source family, as for other type mappings.
+Inside a family document, the template is the loaded type with the template's name, else the first by the same rule. A created
+nested type that no instance takes is deleted. Review Plan warns when an owner family does not hold the target family;
+a nested use there fails the commit. Creation is part of the commit's transaction group, so a failed or canceled run removes the type.</p>
 <p>Text Type replacement requires a nonnull TextType intent key matching the source ID. Capture project slots before host mutation:
 notes, schedules, stair text, analysis display settings, spatial field legends and the document text type default.
 Host replacement refuses deleting captured slot owners or dependents with <code>HostReplacementConflictsWithCapturedSlot</code>.
@@ -792,7 +848,7 @@ Saved mappings use <code>AppPaths.GetToolDataDir(&quot;GM&quot;)</code>, normall
 the captured <code>title|path|hash</code> session key for unsaved documents. Unsaved
 data loads only for its captured key. Startup restores search, sort,
 threshold, Applied Only, Hide Unscanned, Hide Unused, available Shared
-Parameters category/type and duplicate selections/exclusions. It ignores
+Parameters category/type, saved duplicate mappings and duplicate skips. It ignores
 stored tab, Families category and expansion at startup; scan refresh
 preserves expansion within the session.</p>
 <p>UI-state and saved-mapping stores create their directories when writing.
@@ -800,9 +856,17 @@ UI-state saving preserves the supplied SavedAt.
 JSON writes flush a unique sibling temporary file and replace atomically.
 Cancellation or I/O fault preserves the last good snapshot. Only confirmed
 absence counts as missing; access/sharing and other I/O faults propagate.
-Invalid UI/Deep Scan snapshots warn and are ignored. Saved mappings validate nullable input, exact document identity
+A UI-state file that is not valid JSON of the state is removed with a
+warning. A readable file loads with unknown members ignored and invalid
+values or repeated entries skipped with a warning; the <code>duplicateSelections</code>
+and <code>duplicateExclusions</code> of the earlier format load as saved duplicate
+mappings and skips, except shared parameter entries, and the next save writes
+the current format. Invalid Deep Scan snapshots warn and are ignored. Saved mappings validate nullable input, exact document identity
 and every key strictly, leaving failed reads intact. Excluded mappings coexist with last committed intent; clearing an
 exclusion retains the committed entry. A saved entry without a target marks its mapping excluded.
+A saved shared parameter without a GUID resolves only when the entire file identifies
+one definition by name and data type. Otherwise it stays inactive. An exact saved
+choice takes precedence. A matching exclusion stays separate from the committed choice.
 Persisted parameter mappings retain scope. Cache hits are immutable and always contain data.
 Unhandled storage errors propagate. Deep Scan hydration failures log at Warning; key preparation and optional cache write failures log at Debug.</p>
 <p>Document operations and cache mutations serialize across scopes. Separate clear generations stop an older

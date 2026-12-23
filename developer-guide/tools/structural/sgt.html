@@ -203,10 +203,15 @@ Grid angles are 0, 90, 180, 270 degrees. Regeneration precedes endpoint recordin
 12.0 inches to the next foot. Wall layer labels show inches alone below
 one foot. Display scale adjusts stroke thickness; elevation dashes and gaps use stroke-thickness units.</p>
 <h3 id="update">Update</h3>
-<p>Ownership requires Structural Framing, the SGT tag marker and a system ID.
-Selection, Update, retirement and deconstruction use this contract.
-Update matches members by role and tag identity. Two owned members with
-one identity fail with <code>Update/DuplicateIdentity</code>.</p>
+<p>Selection requires Structural Framing, the SGT tag marker and a system ID.
+Update matches the role and tag identity to the last placed member's
+<code>UniqueId</code>. Update refuses to create a member if an unrecorded tag
+already occupies that identity and the saved list has no owner for it.
+A held opening keeps the saved geometry and owner IDs, even if its framing
+moves or disappears. A missing owner can be recreated when the hold ends.
+Update leaves unrecorded framing unchanged and stops if a saved owner
+exists without a matching system tag. A new member enters the record
+with its own <code>UniqueId</code>. Update deletes obsolete recorded members.</p>
 <p>A matched member keeps its ElementId, UniqueId and instance values such as
 Mark and Comments. Update sets its type, straight curve, rotation, Flip,
 Y/Z justification, zero Y/Z offsets, disallowed end joins, girt extensions
@@ -241,7 +246,9 @@ a member, reported <code>Recreated</code>; unused owned members are deleted. A f
 or commit rolls back Update. The session group owns Undo.</p>
 <h2 id="flow">FLOW</h2>
 <h3 id="startup-and-editing">Startup and editing</h3>
-<p>New shows a prompt banner and asks for a linked wall, then on Esc a host foundation wall.
+<p>New and Relink show the same instructions in the banner and the Revit status bar.
+Pick a straight linked wall or press Esc to pick a straight foundation wall in
+the host. The second prompt replaces the first. Press Esc again to cancel.
 Contextual Edit selects only owned Structural Framing and resolves the
 system in the admitted Revit turn. Both use the same modal runner.
 After successful analysis, SGT checks for orphaned unsupported storage before
@@ -318,9 +325,17 @@ transaction. Analysis reports progress inline to the active overlay; placement r
 Success closes with commit; a failed or canceled write closes with rollback.
 Writes wait for the progress paint frame to exit. A write refused or aborted by the dispatcher without caller cancellation reports <code>Transaction/NotCommitted</code> with the transaction name.
 The checked gate rejects writes after retirement begins.</p>
-<p>Retirement prompts use the analyzed or stored wall type; confirmation and write use the same ownership selection.
-The transaction refuses with <code>Retirement/TargetsChanged</code> if confirmed
-IDs changed. Session finalization releases preview/window before
+<p>Retirement prompts use the analyzed or stored wall type. Delete System
+removes tagged members recorded by <code>UniqueId</code> and detaches unrecorded members.
+The confirmation counts existing owners without a matching tag separately.
+These elements remain unchanged. Deconstruct removes the system's tags.
+A missing or unreadable system record permits only Deconstruct because
+Delete System requires the saved member list to distinguish originals from
+Revit copies. A storage name that differs only in capitalization permits
+Delete System when its saved member list is readable. A dependent deletion
+of other structural framing rolls back the transaction.
+The transaction refuses with <code>Retirement/TargetsChanged</code> if the members,
+their actions or the recovery mode change after confirmation. Session finalization releases preview/window before
 settling the group. UI-state saving runs independently and cannot gate the model commit.</p>
 <h2 id="data">DATA</h2>
 <table>
@@ -392,7 +407,7 @@ analysis warning counts cover girt families and opening role/family groups with
 failed or missing eligible orientations. Submitted opening assignments and Bulk Apply
 count rejected ineligible role/type pairs separately from orientation failures.
 A type missing its girt orientation is identified by name in the girt type list.
-Foreign-copy warnings name the element left unchanged. Unreadable opening geometry
+Unrecorded framing warnings name the element left unchanged. Unreadable opening geometry
 includes the insert and link context. Unexpected Change Review read faults log at Error; typed refusals log at Debug.
 Preflight logs orientation counts and samples up to five girt and opening-role failures each at Debug.
 Profile warming samples up to five failures with their exception at Debug. Opening profile-loop ambiguity samples include link status and selection coordinates.

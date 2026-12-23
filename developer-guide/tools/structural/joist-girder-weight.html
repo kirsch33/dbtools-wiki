@@ -127,7 +127,7 @@ the Core types.</p>
 </tr>
 <tr>
 <td><code>Features/AutoUpdate/</code></td>
-<td><code>AutoUpdateTask</code> is the view-activation task.</td>
+<td><code>AutoUpdateTask</code> checks weights on view activation. <code>AutoUpdateChangeHook</code> updates affected girders during a framing edit and reports skips after commit.</td>
 </tr>
 <tr>
 <td><code>Features/JoistGirder/</code></td>
@@ -146,7 +146,8 @@ the Core types.</p>
 <h2 id="contracts">CONTRACTS</h2>
 <ol>
 <li><strong>One transaction.</strong> <code>UpdateAll</code> checks every candidate and writes changed
-<code>Wt</code> values in one transaction named <code>Auto Update Joist Girder Weights</code>.
+<code>Wt</code> values in one transaction named <code>Update Joist Girder Weights</code> for
+the ribbon command or <code>Auto Update Joist Girder Weights</code> for a view activation.
 A type parameter shared by several candidates is written once.</li>
 <li><strong>Bad pattern.</strong> An invalid pattern in any selection stops the update before it reads or
 writes model elements. <code>WeightUpdateWorkflow</code> reports the
@@ -158,6 +159,18 @@ that the error leaves <code>Wt</code> unchanged.</li>
 <li><strong>Other auto-update failures.</strong> <code>ViewActivationHook</code> skips the task for
 the rest of the document session, keyed by <code>DocumentSessionKey</code>. Core's
 <code>ViewActivationHookTests</code> check the mechanism.
+<code>AutoUpdateChangeHook</code> registers an optional <code>IUpdater</code> through Core's
+<code>DynamicModelSubscription</code>. A framing edit updates the affected instances
+in a subtransaction of the edit. A type change includes its instances.
+Each full scan records which girders share a type weight. Deleting or
+reassigning one of them also checks the remaining instances of the old type.
+An inactive, family or tool-held document receives no writes. Automatic
+writes skip group members outside the edit. An unowned target outside
+the edit waits for the next view activation. <code>WeightEditSession</code>
+excludes the tool's own transactions. <code>DocumentChanged</code> publishes the
+issues after commit. If any other writable weight is stale, the next
+view activation checks it. Undo and redo restore
+both the input and the weight. Hook retirement removes both subscriptions.
 <code>AutoUpdateTask</code> admits the first run for a document, then compares its
 injected <code>DocumentChangeStamp</code> and the saved selections with the last
 successful run. It takes the stamp after any weight writes commit.
@@ -224,14 +237,13 @@ fails the transaction.</li>
 the same classifier and updater with an inline run scope. Any view type
 can trigger admission. The task checks the stamp and saved selections
 before scanning the document and records the stamp and issues afterward.</li>
-<li><code>AutoUpdateTask.BuildSkipWarning</code> compares the issues with
-<code>IssueKeys</code> recorded for the <code>Document</code> object by
-<code>JoistGirderWeightUpdateSummary.NewIssues</code>. A <code>JoistGirderSkip</code> key is
+<li><code>AutoUpdateTask.BuildSkipWarning</code> compares the full set of <code>IssueKeys</code>
+with the previous set for the document. A <code>JoistGirderSkip</code> key is
 the element ID and the <code>JoistGirderSkipCause</code> that the failing check in
 <code>TryBuildUpdate</code>, <code>ElementLoadReader.TryResolveLoadKips</code> or
 <code>LoadResolutionEvaluator.TryResolve</code> sets. The issue text varies with
 parameter names, load text and Revit messages, so it stays in
-<code>Description</code>, which goes to the log and the command banner. When a key is new, the task
+<code>Description</code>, which goes to the log and the command banner. When the set changes and issues remain, the task
 shows one Warning banner with the skipped count. The record ends when
 the model closes, so the first run after reopening warns again.</li>
 </ol>

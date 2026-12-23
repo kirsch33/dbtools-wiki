@@ -93,8 +93,7 @@
 <p>build pipeline - build and validate a staged dbtools product</p>
 <h2 id="synopsis">SYNOPSIS</h2>
 <pre><code class="lang-text">Graph     build/Build.proj
-Task      dbtools.Build.Tasks.Pipeline.BuildPipelineStep
-Source    build/Tasks/Pipeline/
+Tasks     build/Tasks/Product/
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
 <p><code>BuildApp</code> stages the product for each selected Revit year. <code>BuildAll</code>
@@ -117,7 +116,15 @@ compilation. The product tree excludes their runtime assets.</p>
 <tbody>
 <tr>
 <td><code>build/Build.proj</code></td>
-<td>Orders the targets and launches the child builds.</td>
+<td>Orders the targets, reports settings and launches child builds.</td>
+</tr>
+<tr>
+<td><code>build/Tasks/Product/</code></td>
+<td>Checks build inputs, reads staged files, validates release hashes and packages the bundle and Sandbox input.</td>
+</tr>
+<tr>
+<td><code>build/Tasks/BuildLoggedCommand.cs</code></td>
+<td>Runs each child tool through MSBuild and appends its output to the run log.</td>
 </tr>
 <tr>
 <td><code>build/MSBuild/ProductOutput.proj</code></td>
@@ -191,9 +198,9 @@ to the stage.</li>
 <li><code>ValidateStagedProduct</code> checks versioned resource URIs, content versions, assembly metadata and
 <a href="../reference/manifest-yml.html">tool manifests</a> in each staged year. It
 checks manifest coverage against the checkout and validates the resources
-and type metadata in the staged image bytes. The reload contract check
-scans each year's staged assemblies. A single-year <code>BuildAll</code> runs
-<code>ValidateStagedYears</code> and <code>CheckReloadContract</code>.</li>
+and type metadata in the staged image bytes. The reload contract scanner
+reads the same images with the same reference inventory. A single-year
+<code>BuildAll</code> runs these checks through <code>ValidateStagedYears</code>.</li>
 <li>The release build writes <code>build.json</code> after validation. The
 <code>productSha256</code> field uses <code>DistributionContract.FingerprintAlgorithm</code>,
 which covers the relative path, byte length and SHA-256 of each staged DLL.</li>
@@ -206,10 +213,9 @@ The bundle requires the stage hash and requested version to match
 and writes each absolute <code>Assembly</code> path before activating both directories.</li>
 </ol>
 <h3 id="reload-contract">Reload contract</h3>
-<p><code>BuildAll</code> and <code>CheckReloadContract</code> use <code>ReloadContractScanner</code> on each
-staged year. The scanner starts from <code>DistributionContract.HostAssemblies</code>,
+<p><code>ValidateStagedYears</code> runs <code>ReloadContractScanner</code> on each staged year. The scanner starts from <code>DistributionContract.HostAssemblies</code>,
 checks their references and staged ownership, then checks the tool assemblies.
-Both targets report the stable files and require zero findings per year.
+Each year must have zero findings.
 See the <a href="reloadable-addin-contract.html">Reloadable Add-In Contract</a>.</p>
 <p>The Linux Distribution tests use the staged app for both years. They match
 the loaded tool assemblies against the MSBuild packaging inputs and use the
@@ -321,7 +327,7 @@ builds use <code>&lt;project&gt;.Designer</code> in <code>obj/</code>. They read
 <p>Use <code>Clean</code> once when switching from a checkout with an older artifact
 layout.</p>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
-<p><code>BuildAll</code> and <code>CheckReloadContract</code> report the reload contract summary
+<p><code>BuildAll</code> and <code>ValidateStagedYears</code> report the reload contract summary
 for each selected year.</p>
 <pre><code class="lang-text">Revit &lt;year&gt; reload contract: stable [&lt;assemblies&gt;], &lt;n&gt; findings
 </code></pre>
@@ -348,9 +354,8 @@ for each selected year.</p>
 </tbody>
 </table>
 <p>Each invocation of <code>build/Build.proj</code> writes a plain-text log with ANSI escapes
-removed to <code>.artifacts/runs/&lt;run-id&gt;/build.log</code> and run metadata to
-<code>.artifacts/runs/&lt;run-id&gt;/run.json</code>, capturing both <code>BuildPipelineStep</code>
-diagnostics and child command output. On <code>build/Build.proj</code>, <code>-bl:&lt;path&gt;</code>
+removed to <code>.artifacts/runs/&lt;run-id&gt;/build.log</code>. It contains build diagnostics
+and child command output. On <code>build/Build.proj</code>, <code>-bl:&lt;path&gt;</code>
 records the outer MSBuild graph as well. Each child <code>dotnet</code> build runs with the
 node count (<code>-m</code>) of <code>build/Build.proj</code>.</p>
 <h2 id="tests">TESTS</h2>

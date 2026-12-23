@@ -151,7 +151,7 @@ Class SharedParameterFamilyMigration
 A loaded family keeps its own definition of a shared parameter. Its formulas, dimension labels and annotation
 labels refer to the parameter by GUID, so a project that replaces its own parameter leaves them on the old GUID.
 Deleting that parameter from the project also removes it from the labels of loaded families. Callers therefore run
-this migration before <a class="xref" href="dbtools.Core.Revit.SharedParameters.SharedParameterMigration.html#dbtools_Core_Revit_SharedParameters_SharedParameterMigration_Migrate_Autodesk_Revit_DB_Document_Autodesk_Revit_DB_ParameterElement_Autodesk_Revit_DB_ExternalDefinition_System_Collections_Generic_IReadOnlyCollection_Autodesk_Revit_DB_Category__dbtools_Core_Revit_SharedParameters_SharedParameterUseHandling_">Migrate(Document, ParameterElement, ExternalDefinition, IReadOnlyCollection&lt;Category&gt;, SharedParameterUseHandling)</a> or any delete of the old parameter.
+this migration before <a class="xref" href="dbtools.Core.Revit.SharedParameters.SharedParameterMigration.html#dbtools_Core_Revit_SharedParameters_SharedParameterMigration_Migrate_Autodesk_Revit_DB_Document_Autodesk_Revit_DB_ParameterElement_Autodesk_Revit_DB_ExternalDefinition_System_Collections_Generic_IReadOnlyCollection_Autodesk_Revit_DB_Category__dbtools_Core_Revit_SharedParameters_SharedParameterUseHandling_System_Boolean_">Migrate(Document, ParameterElement, ExternalDefinition, IReadOnlyCollection&lt;Category&gt;, SharedParameterUseHandling, bool)</a> or any delete of the old parameter.
 </p>
 <p>
 <a class="xref" href="dbtools.Core.Revit.SharedParameters.SharedParameterFamilyMigration.html#dbtools_Core_Revit_SharedParameters_SharedParameterFamilyMigration_Plan_Autodesk_Revit_DB_Document_System_Collections_Generic_IReadOnlyList_dbtools_Core_Revit_SharedParameters_SharedParameterFamilyTarget__System_Action_System_Int32_System_Int32__System_Threading_CancellationToken_">Plan(Document, IReadOnlyList&lt;SharedParameterFamilyTarget&gt;, Action&lt;int, int&gt;?, CancellationToken)</a> changes nothing. It opens each editable loadable family that may use a target and closes it
@@ -163,7 +163,7 @@ GUID with another spec, no detail group type without placements, and no nested o
 a plain detail group moves after the change ungroups the group; an attached, nested or pinned group, a group with a
 member whose location cannot be read, or one with an assigned value that ungrouping would delete, refuses. It trials all changes
 for one family together, in apply order, in a transaction that commits with the failure handling of
-<a class="xref" href="dbtools.Core.Revit.SharedParameters.SharedParameterFamilyMigration.html#dbtools_Core_Revit_SharedParameters_SharedParameterFamilyMigration_Migrate_Autodesk_Revit_DB_Document_dbtools_Core_Revit_SharedParameters_SharedParameterFamilyPlan_">Migrate(Document, SharedParameterFamilyPlan)</a> inside a transaction group that always rolls back. A family parameter still uses
+<a class="xref" href="dbtools.Core.Revit.SharedParameters.SharedParameterFamilyMigration.html#dbtools_Core_Revit_SharedParameters_SharedParameterFamilyMigration_Migrate_Autodesk_Revit_DB_Document_dbtools_Core_Revit_SharedParameters_SharedParameterFamilyPlan_System_Threading_CancellationToken_">Migrate(Document, SharedParameterFamilyPlan, CancellationToken)</a> inside a transaction group that always rolls back. A family parameter still uses
 <code>FamilyManager.ReplaceParameter(FamilyParameter, string, ForgeTypeId, bool)</code> and Revit moves its label
 entries. This path does not require <span class="xref">dbtools.Core.Revit.SharedParameters.SharedParameterLabels.WriteAvailability</span>. A failed
 family-parameter trial is a family refusal. A failed direct-label trial remains a hand-fix label row. Revit 2026
@@ -175,7 +175,8 @@ and a project binding could explain that, the plan rebinds the project parameter
 transaction that always rolls back and reads the elements again.
 </p>
 <p>
-<a class="xref" href="dbtools.Core.Revit.SharedParameters.SharedParameterFamilyMigration.html#dbtools_Core_Revit_SharedParameters_SharedParameterFamilyMigration_Migrate_Autodesk_Revit_DB_Document_dbtools_Core_Revit_SharedParameters_SharedParameterFamilyPlan_">Migrate(Document, SharedParameterFamilyPlan)</a> runs in one transaction group. A family that was reloaded or deleted after the plan refuses.
+<a class="xref" href="dbtools.Core.Revit.SharedParameters.SharedParameterFamilyMigration.html#dbtools_Core_Revit_SharedParameters_SharedParameterFamilyMigration_Repair__1_Autodesk_Revit_DB_Document_System_String_dbtools_Core_Revit_SharedParameters_SharedParameterRepairBatch_System_Func_System_Collections_Generic_IReadOnlySet_System_Guid____0__System_Threading_CancellationToken_">Repair&lt;T&gt;(Document, string, SharedParameterRepairBatch, Func&lt;IReadOnlySet&lt;Guid&gt;, T&gt;, CancellationToken)</a> groups each set of dependent families and project parameters separately.
+<a class="xref" href="dbtools.Core.Revit.SharedParameters.SharedParameterFamilyMigration.html#dbtools_Core_Revit_SharedParameters_SharedParameterFamilyMigration_Migrate_Autodesk_Revit_DB_Document_dbtools_Core_Revit_SharedParameters_SharedParameterFamilyPlan_System_Threading_CancellationToken_">Migrate(Document, SharedParameterFamilyPlan, CancellationToken)</a> runs the whole plan in one transaction group. A family that was reloaded or deleted after the plan refuses.
 Before writing, it opens each family and compares the planned label state, including label IDs, group membership and
 group type. A changed label refuses before the family write.
 For each family it records the old values of its types or elements, opens the family, replaces the parameter through a temporary family parameter
@@ -193,8 +194,9 @@ every element of the family after an ungroup, and, by owner view, detail group n
 family, where it also counts every element of the former group members' kinds at each place.
 An unused <span class="xref">Autodesk.Revit.DB.SharedParameterElement</span> may remain after replacement. In Revit 2026 it refuses an annotation family
 when that element remains because the family may use the GUID in a label that dbtools cannot read. It reloads the
-family over the loaded one, writes each recorded value that the reload did not keep and reads every value back. Any
-refusal or failure rolls the group back; the project keeps its families and values.
+family over the loaded one, writes each recorded value that the reload did not keep and reads every value back.
+A refusal rolls back the dependent changes. Repair keeps independent changes. Cancellation, cleanup failures
+and unexpected errors roll back the whole repair.
 </p>
 <p>
 Family files on disk do not change. A family loaded again from such a file brings the old GUID back.
@@ -413,8 +415,8 @@ repair does not change a linked model, so after a label move such a tag no longe
 
   <a id="dbtools_Core_Revit_SharedParameters_SharedParameterFamilyMigration_Migrate_" data-uid="dbtools.Core.Revit.SharedParameters.SharedParameterFamilyMigration.Migrate*"></a>
 
-  <h3 id="dbtools_Core_Revit_SharedParameters_SharedParameterFamilyMigration_Migrate_Autodesk_Revit_DB_Document_dbtools_Core_Revit_SharedParameters_SharedParameterFamilyPlan_" data-uid="dbtools.Core.Revit.SharedParameters.SharedParameterFamilyMigration.Migrate(Autodesk.Revit.DB.Document,dbtools.Core.Revit.SharedParameters.SharedParameterFamilyPlan)">
-  Migrate(Document, SharedParameterFamilyPlan)
+  <h3 id="dbtools_Core_Revit_SharedParameters_SharedParameterFamilyMigration_Migrate_Autodesk_Revit_DB_Document_dbtools_Core_Revit_SharedParameters_SharedParameterFamilyPlan_System_Threading_CancellationToken_" data-uid="dbtools.Core.Revit.SharedParameters.SharedParameterFamilyMigration.Migrate(Autodesk.Revit.DB.Document,dbtools.Core.Revit.SharedParameters.SharedParameterFamilyPlan,System.Threading.CancellationToken)">
+  Migrate(Document, SharedParameterFamilyPlan, CancellationToken)
   
   </h3>
 
@@ -423,7 +425,7 @@ repair does not change a linked model, so after a label move such a tag no longe
   <div class="markdown level1 conceptual"></div>
 
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public IReadOnlyList&lt;SharedParameterFamilyReport&gt; Migrate(Document project, SharedParameterFamilyPlan plan)</code></pre>
+    <pre><code class="lang-csharp hljs">public IReadOnlyList&lt;SharedParameterFamilyReport&gt; Migrate(Document project, SharedParameterFamilyPlan plan, CancellationToken ct = default)</code></pre>
   </div>
 
   <h4 class="section">Parameters</h4>
@@ -431,6 +433,8 @@ repair does not change a linked model, so after a label move such a tag no longe
     <dt><code>project</code> <span class="xref">Document</span></dt>
     <dd></dd>
     <dt><code>plan</code> <a class="xref" href="dbtools.Core.Revit.SharedParameters.SharedParameterFamilyPlan.html">SharedParameterFamilyPlan</a></dt>
+    <dd></dd>
+    <dt><code>ct</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></dt>
     <dd></dd>
   </dl>
 
@@ -447,7 +451,7 @@ repair does not change a linked model, so after a label move such a tag no longe
 
 
 
-  <h4 class="section" id="dbtools_Core_Revit_SharedParameters_SharedParameterFamilyMigration_Migrate_Autodesk_Revit_DB_Document_dbtools_Core_Revit_SharedParameters_SharedParameterFamilyPlan__remarks">Remarks</h4>
+  <h4 class="section" id="dbtools_Core_Revit_SharedParameters_SharedParameterFamilyMigration_Migrate_Autodesk_Revit_DB_Document_dbtools_Core_Revit_SharedParameters_SharedParameterFamilyPlan_System_Threading_CancellationToken__remarks">Remarks</h4>
   <div class="markdown level1 remarks"><p>The project must not be modifiable: Revit opens and reloads families only between transactions. Every target
 definition of the plan must come from the shared parameter file that is still open.</p>
 </div>
@@ -471,7 +475,7 @@ definition of the plan must come from the shared parameter file that is still op
   
   </h3>
 
-  <div class="markdown level1 summary"><p>Works out every change and refusal of <a class="xref" href="dbtools.Core.Revit.SharedParameters.SharedParameterFamilyMigration.html#dbtools_Core_Revit_SharedParameters_SharedParameterFamilyMigration_Migrate_Autodesk_Revit_DB_Document_dbtools_Core_Revit_SharedParameters_SharedParameterFamilyPlan_">Migrate(Document, SharedParameterFamilyPlan)</a> without changing the project. The ownership check of
+  <div class="markdown level1 summary"><p>Works out every change and refusal of <a class="xref" href="dbtools.Core.Revit.SharedParameters.SharedParameterFamilyMigration.html#dbtools_Core_Revit_SharedParameters_SharedParameterFamilyMigration_Migrate_Autodesk_Revit_DB_Document_dbtools_Core_Revit_SharedParameters_SharedParameterFamilyPlan_System_Threading_CancellationToken_">Migrate(Document, SharedParameterFamilyPlan, CancellationToken)</a> without changing the project. The ownership check of
 an in-place or non-editable top-level family opens a transaction that always rolls back.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
@@ -515,6 +519,58 @@ an in-place or non-editable top-level family opens a transaction that always rol
     <dd><p>The document is a family, or two targets have one name.</p>
 </dd>
   </dl>
+
+
+
+  <a id="dbtools_Core_Revit_SharedParameters_SharedParameterFamilyMigration_Repair_" data-uid="dbtools.Core.Revit.SharedParameters.SharedParameterFamilyMigration.Repair*"></a>
+
+  <h3 id="dbtools_Core_Revit_SharedParameters_SharedParameterFamilyMigration_Repair__1_Autodesk_Revit_DB_Document_System_String_dbtools_Core_Revit_SharedParameters_SharedParameterRepairBatch_System_Func_System_Collections_Generic_IReadOnlySet_System_Guid____0__System_Threading_CancellationToken_" data-uid="dbtools.Core.Revit.SharedParameters.SharedParameterFamilyMigration.Repair``1(Autodesk.Revit.DB.Document,System.String,dbtools.Core.Revit.SharedParameters.SharedParameterRepairBatch,System.Func{System.Collections.Generic.IReadOnlySet{System.Guid},``0},System.Threading.CancellationToken)">
+  Repair&lt;T&gt;(Document, string, SharedParameterRepairBatch, Func&lt;IReadOnlySet&lt;Guid&gt;, T&gt;, CancellationToken)
+  
+  </h3>
+
+  <div class="markdown level1 summary"><p>Applies each set of related family and binding changes together. A refusal, failed label check
+or rejected commit leaves that set intact. Cancellation, cleanup failure or an unexpected error
+undoes all sets.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public SharedParameterRepairResult&lt;T&gt; Repair&lt;T&gt;(Document project, string groupName, SharedParameterRepairBatch batch, Func&lt;IReadOnlySet&lt;Guid&gt;, T&gt; moveBindings, CancellationToken ct)</code></pre>
+  </div>
+
+  <h4 class="section">Parameters</h4>
+  <dl class="parameters">
+    <dt><code>project</code> <span class="xref">Document</span></dt>
+    <dd></dd>
+    <dt><code>groupName</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></dt>
+    <dd></dd>
+    <dt><code>batch</code> <a class="xref" href="dbtools.Core.Revit.SharedParameters.SharedParameterRepairBatch.html">SharedParameterRepairBatch</a></dt>
+    <dd></dd>
+    <dt><code>moveBindings</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlyset-1">IReadOnlySet</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.guid">Guid</a>&gt;, T&gt;</dt>
+    <dd></dd>
+    <dt><code>ct</code> <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></dt>
+    <dd></dd>
+  </dl>
+
+  <h4 class="section">Returns</h4>
+  <dl class="parameters">
+    <dt><a class="xref" href="dbtools.Core.Revit.SharedParameters.SharedParameterRepairResult-1.html">SharedParameterRepairResult</a>&lt;T&gt;</dt>
+    <dd></dd>
+  </dl>
+
+  <h4 class="section">Type Parameters</h4>
+  <dl class="parameters">
+    <dt><code>T</code></dt>
+    <dd></dd>
+  </dl>
+
+
+
+
+
+
+
 
 
 

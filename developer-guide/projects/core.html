@@ -166,11 +166,17 @@ reset, Reset All and settings recovery call <code>SetAsync</code>.
 as a Warning. The Settings Debug Mode switch follows a change made while the
 window is open unless it holds an unsaved edit. Turning the state off closes an
 open Log window. Settings shows <strong>Open Log</strong> only while the state is on.</p>
-<p><code>LogRetention.CleanupOldLogFiles</code> runs after the session log is created and
-after a manual log switch. It keeps the current session log and files that
-another writer holds open, counts both toward the limits, and returns each
-deletion failure and each open file a limit would remove. <code>LoggingRuntime</code>
-logs each one as a Warning once its logger exists.</p>
+<p><code>LogRetention.CleanupOldLogFilesAsync</code> runs in the background after session
+log creation and manual log switches. A pass covers all switches before it
+starts. Cleanup holds <code>logs/retention.lock</code> exclusively during the scan and
+deletions. It retries a busy lock for up to one second. After a sharing
+violation it records the retry at Information and tries once more while the
+session is open. The current log and other open files count toward the limits and stay
+on disk. <code>LoggingRuntime</code> records a Warning for a failed scan or deletion
+and for each open file a limit would remove, at any recording level.</p>
+<p>Trace capture and flush run independently of session cleanup. On exit the
+runtime waits up to 1.5 seconds for cleanup and its final warnings, then
+up to two seconds for the trace writer.</p>
 <p>The trace receives Debug and higher events. Writers open distinct segments
 of up to 20 MB. Trace retention shares the 100 MB and 2-day limits across
 all processes that use the log directory. Retention reserves the full size
@@ -268,10 +274,10 @@ If a private member changes shape, it skips that cache and logs a warning.
 within ten seconds. Each round collects, waits for finalizers and collects
 again. When the caller supplies a dispatcher step, the proof refreshes type
 descriptors and releases cache entries before each round. The third and later
-rounds allow deferred dispatcher work time to finish. On Windows a proof with a
-dispatcher step disconnects UI Automation providers from round three while
-references remain alive. A collection round keeps its slot until it finishes,
-even if the proof times out.</p>
+rounds allow deferred dispatcher work time to finish. UI Automation clients
+remain connected. A live reference to the retiring context or any of its
+assemblies prevents replacement. A collection round keeps its slot until it
+finishes, even if the proof times out.</p>
 <p><code>ToolRegistry.Dispose</code> withdraws all registrations and unloads each tool context
 even if retirement is unfinished. Assembly collection runs outside shutdown.</p>
 <h3 id="dispatcher-operation-retirement">Dispatcher operation retirement</h3>
@@ -343,8 +349,11 @@ client area. If the area below the ribbon has room for a row, the banner
 stays there even when the visible client area is narrow.
 <code>OverRibbonClearOnHover</code> uses the owner's client area. <code>NotificationBannerHoverGlass</code>
 checks the pointer as the strip shows and polls every 40 ms while visible.
-Within 24 DIP of the strip (40 DIP while clear), the strip fades to nearly
-clear and takes <code>WS_EX_TRANSPARENT</code> so clicks reach the ribbon. A poll with
+Within 24 DIP of the strip (40 DIP while clear), the strip takes
+<code>WS_EX_TRANSPARENT</code> so clicks reach the ribbon. Results and the overflow
+button fade to 12% opacity. <code>ShowPrompt</code> keeps the current pick instruction
+opaque, brings it into view and closes it when the last caller releases it,
+even during hover. The Revit pick starts without waiting for layout. A poll with
 Ctrl held restores the strip's input and starts its fade back to solid. It
 stays solid after you release Ctrl while the pointer is on it. The pointer
 pauses lifetimes over the strip even when clicks pass through. A Win32 failure
@@ -392,15 +401,30 @@ removes observers registered through the tool provider.
 <code>DocumentChangeStampTests</code> checks delivery after a failure and after retirement.</p>
 <h3 id="shared-parameter-migration">Shared parameter migration</h3>
 <p><code>SharedParameterMigration.Migrate</code> replaces a project parameter and carries
-its values into the replacement. <code>CarryToTarget</code> carries supported schedule
-fields and view filter rules. With <code>RemoveWithParameter</code>, Revit deletes them
-with the source. <code>CheckMigrate</code> rolls back its trial changes.
+its values into the replacement. A GUID correction keeps the binding kind
+and categories, including values on unplaced types. Foundation Tags sets
+<code>requireInstanceBinding</code> to copy type values to instances. Conversion
+refuses a type value without a placement. <code>CarryToTarget</code> carries the
+schedule fields and view filter rules to the target and reads them back
+(<code>SharedParameterScheduleSnapshot</code>, <code>SharedParameterFilterSnapshot</code>). It
+refuses a filter it cannot carry. Revit removes the source's fields from a
+schedule with a combined field, a calculated field or an unsupported filter
+value; <code>SharedParameterUseScan</code> marks those fields <code>Recreate</code> and sets
+<code>SharedParameterScheduleField.CarryBlockReason</code>. <code>SharedParameterRepairPrompt</code>
+lists them before the user confirms; Cancel is the default button. With
+<code>RemoveWithParameter</code>, Revit deletes the schedule fields and the affected
+rule sets with the source. <code>CheckMigrate</code> rolls back its trial changes.
 <code>RemoveWithParameter</code> can use a bound target. It keeps the target definition
 and combines the binding categories. <code>Migrate</code> deletes specified empty
 duplicates in the same transaction as the source.</p>
-<p>Use <code>SharedParameterFamilyMigration</code> on the project before <code>Migrate</code> when
-its loaded families use the source GUID. It updates the family definitions
-in that project and rejects a family document as input.
+<p><code>SharedParameterRepairBatch.Plan</code> groups changes that share a family,
+a label and its possible hosts, a nested definition, a project binding or
+a schedule or filter dependency. <code>SharedParameterFamilyMigration.Repair</code>
+opens one transaction group per set inside a group for the whole repair.
+A migration refusal leaves that set intact and names the retained project
+parameters. Cancellation, unexpected errors and cleanup failures roll back
+the whole repair. <code>SharedParameterFamilyMigration.Migrate</code> requires every
+family in its plan to pass.
 <code>LinkedHostsWithValues</code> reports the linked hosts whose values a label move
 could lose, including hosts Revit cannot read. Use
 <code>SharedParameterTagSnapshot.Capture</code> before a repair and <code>FindDifference</code>
