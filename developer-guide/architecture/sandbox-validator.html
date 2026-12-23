@@ -196,22 +196,16 @@ dotnet build build/Build.proj -t:BuildSandbox -p:RevitYear=2026
   --revit-reference-dir 'C:\Program Files\Autodesk\Revit 2026'
 </code></pre>
 <h2 id="data">DATA</h2>
-<p><code>PackageSandboxValidationInput</code> reads both Release years from
-<code>.artifacts/dist/Release/</code> and builds the matching Sandbox executables.
-It writes <code>validate-dist-&lt;sha256&gt;.zip</code> under <code>.artifacts/sandbox/Release/</code>.
-A signed release archive also carries the verified Setup executable under
-<code>installer/</code>. The archive carries entries under <code>candidate/&lt;year&gt;/</code>,
-<code>sandbox/&lt;year&gt;/net10-0-windows/</code> and <code>revit-refs/&lt;year&gt;/</code>. Its root manifest
-records the payload paths, SHA-256 hashes and <code>shippedToolAssemblies</code> from
-the candidate's <code>DBT_IsToolAssembly</code> projects. The required <code>signedRelease</code>
-field is null for development archives and contains Setup metadata for signed
-release archives; its Setup name must be <code>dbtools-Setup-&lt;version&gt;.exe</code> for
-the recorded source version. Both kinds check every candidate year against
-the recorded tool list. Signed release acceptance requires the
-<code>signed-release.json</code> written on the signing host, matches its version,
-signed payload fingerprint and Setup hash, and verifies Authenticode
-signatures on Setup and both years' DLLs. The candidate fingerprint covers
-the DLLs that Setup installs in <code>app/&lt;year&gt;/</code>.</p>
+<p><code>testing/dbtools.Distribution.Windows.Tests</code> validates the selected year's
+candidate, Sandbox output and Revit metadata references before daemon
+submission and stages them under its output directory as <code>candidate/&lt;year&gt;/</code>,
+<code>sandbox/</code> and <code>revit-refs/</code>. Each rerun removes those directories before
+copying so files from an earlier year or candidate do not carry over. The
+candidate root defaults to <code>.artifacts/dist/Release</code>; setting
+<code>-p:CandidateRoot=&lt;dir&gt;</code> replaces that root, such as an extracted release ZIP's
+<code>app</code> directory. Sandbox comes from
+<code>.artifacts/bin/dbtools.Sandbox/release_&lt;year&gt;_win-x64</code> and Revit references
+from <code>.artifacts/obj/revit-refs/Release/&lt;year&gt;</code>.</p>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
 <p>Headless mode returns <code>0</code> on success and <code>1</code> on failure. Startup errors
 and the validation result go to standard error. In a <code>DIST</code> run,
@@ -244,19 +238,18 @@ and the validation result go to standard error. In a <code>DIST</code> run,
 </table>
 <h2 id="tests">TESTS</h2>
 <p><code>WindowsAcceptanceTests</code> provides <code>ValidatesTheStagedCandidateFor2026</code> and
-<code>ValidatesTheStagedCandidateFor2027</code>, which accept a development or signed
-release archive and read no signing-time record or signature, and
-<code>AcceptsTheSignedReleaseFor2026</code> and
-<code>AcceptsTheSignedReleaseFor2027</code>, which require a signed release and its record. Each <code>DIST</code> request runs one test in its own process and
-verifies the complete archive through <code>ValidationArchive.OpenAcceptanceCandidate</code>.</p>
+<code>ValidatesTheStagedCandidateFor2027</code>. Each run selects one test by its exact
+<code>FullyQualifiedName</code> and reads the staged <code>candidate/&lt;year&gt;/</code>, <code>sandbox/</code> and
+<code>revit-refs/</code> directories without writing into them.</p>
 <p><code>StagedAdmissionProbe</code> measures admission with the installed Revit runtime
-and the shipped tool count declared in the archive manifest. Each case runs
+and the shipped tool count discovered from the tool folders under
+<code>candidate/&lt;year&gt;/tools</code>. Each case runs
 three times; the run with the least allocation must stay within its budget:
 190 MB for startup with an empty verdict store, 15 MB for startup with saved
 verdicts, and 52 MB (TDV) or 112 MB (GM) to admit one changed tool. Elapsed
 time is reported only.</p>
 <p><code>StagedGenerationProbe</code> loads App and Core from a separate stage. Presentation
-stays in the stable context. The probe loads throwing IL images of the archive's
+stays in the stable context. The probe loads throwing IL images of the staged
 Revit references into Default. It composes the shipped catalog with
 <code>AppToolModuleRegistrar</code>. For each tool, it opens its manifest windows and a peer
 window. It retires the tool through the registry, checks that its sessions close,
@@ -279,9 +272,10 @@ rounds and ten seconds. Test output records the round count and elapsed time.
 A failure includes the last error for each file that could not be deleted.
 Read the test output with <code>dbtools-daemon-cli report --job &lt;job-id&gt; --json</code>.</p>
 <p>The test then runs the staged Sandbox with <code>--headless</code>. That process loads
-the original candidate DLLs and authenticates the archived Revit references.</p>
-<p>Each run extracts the archive into a new folder under
-<code>%TEMP%\dbtools-windows-acceptance</code>. The daemon gives each job its own
+the candidate DLLs outside the Sandbox directory and authenticates the staged
+Revit references.</p>
+<p>Each run writes its disposable staging copy under
+<code>%TEMP%\dbtools-windows-acceptance-*</code>. The daemon gives each job its own
 <code>%TEMP%</code> and removes it with the job.</p>
 <p>See <a href="../developing/testing-tools.html#distribution-acceptance">Distribution acceptance</a>.</p>
 <h2 id="see-also">SEE ALSO</h2>

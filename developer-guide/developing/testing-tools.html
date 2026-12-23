@@ -119,7 +119,7 @@ for project and input boundaries.</p>
 <tr>
 <td>Sandbox acceptance</td>
 <td>Opens each catalog window and contributed case with the staged product. Checks XAML, bindings, resources and exceptions. A case can also reproduce a control defect that requires the real window.</td>
-<td>Run <code>dbtools.Distribution.Windows.Tests.csproj</code> with the staged validation archive and the year filter below.</td>
+<td>Run <code>dbtools.Distribution.Windows.Tests.csproj</code> with the year filter below.</td>
 </tr>
 <tr>
 <td>Design Automation</td>
@@ -245,38 +245,22 @@ dotnet test src/dbtools.Core/Tests/dbtools.Core.Local.Tests.csproj -p:RevitYear=
 <p>VSTest reports the outcome. Use <code>--logger trx</code> and <code>--results-directory</code>
 to keep a TRX report. Use <code>Label</code> to find the associated jobs.</p>
 <h3 id="distribution-acceptance">Distribution acceptance</h3>
-<p>For a development candidate, build and stage both Release years, then
-validate the stage and package the validation archive. This archive declares
-<code>signedRelease: null</code> in its manifest and requires no release signatures.</p>
-<pre><code class="lang-bash">dotnet build build/Build.proj -t:'ValidateStagedProduct;PackageSandboxValidationInput'
+<p>Build and validate the staged product, then build Sandbox:</p>
+<pre><code class="lang-bash">dotnet build build/Build.proj
+dotnet build build/Build.proj -t:BuildSandbox
 </code></pre>
-<p>For a release candidate, use the Windows release host after signing Setup and
-the bundle payload. Set <code>version</code> to the signed release version and package
-with <code>SignedCandidate=true</code>. This checks the approved release build record,
-the signed images against the approved stage, the signing-time payload and
-Setup hashes, and the signatures.</p>
-<pre><code class="lang-bash">dotnet build build/Build.proj -t:PackageSandboxValidationInput -p:SignedCandidate=true &quot;-p:Version=$version&quot;
+<p>Run one test per invocation with the exact test name
+(<code>ValidatesTheStagedCandidateFor2026</code> or <code>ValidatesTheStagedCandidateFor2027</code>).
+The test project stages the selected year's candidate from
+<code>.artifacts/dist/Release/&lt;year&gt;</code>, the matching Sandbox output and the Revit
+metadata references under <code>.artifacts/obj/revit-refs/Release/&lt;year&gt;</code> as plain
+directories for the daemon, and fails before submission if any folder is missing
+or empty.</p>
+<pre><code class="lang-bash">dotnet test testing/dbtools.Distribution.Windows.Tests/dbtools.Distribution.Windows.Tests.csproj --filter &quot;FullyQualifiedName=dbtools.Distribution.Windows.Tests.WindowsAcceptanceTests.ValidatesTheStagedCandidateFor2026&quot;
 </code></pre>
-<p>Both archives run the same staged-product and Sandbox checks.
-<code>ValidatesTheStagedCandidateFor&lt;year&gt;</code> accepts either archive and reads no
-signing-time record or signature. <code>AcceptsTheSignedReleaseFor&lt;year&gt;</code> rejects
-an unsigned archive, matches the archive's version, signed payload
-fingerprint and Setup hash against <code>signed-release.json</code>, and verifies the
-Authenticode signatures on Setup and both years' DLLs. Pass the
-<code>signed-release.json</code> that <code>sign-release.ps1</code> wrote on the release host, not
-one made from the ZIP. The record is unsigned: it catches a stale, mixed or
-substituted Setup or payload, and authenticates nothing against a person who
-can write the release host's <code>.artifacts</code>.</p>
-<p>Set <code>validation_archive</code> to the <code>.zip</code> path printed by the build. Run one
-test per invocation with the exact test name. For 2027 select
-<code>ValidatesTheStagedCandidateFor2027</code>; for a signed release select
-<code>AcceptsTheSignedReleaseFor2026</code> and <code>AcceptsTheSignedReleaseFor2027</code>.</p>
-<pre><code class="lang-bash">validation_archive='&lt;archive path from the build&gt;'
-dotnet test testing/dbtools.Distribution.Windows.Tests/dbtools.Distribution.Windows.Tests.csproj -p:ValidationArchive=&quot;$validation_archive&quot; --filter &quot;FullyQualifiedName=dbtools.Distribution.Windows.Tests.WindowsAcceptanceTests.ValidatesTheStagedCandidateFor2026&quot;
-</code></pre>
-<p>For signed acceptance, set <code>signed_record</code> to the signing-time record path:</p>
-<pre><code class="lang-bash">signed_record='&lt;release host signed-release.json path&gt;'
-dotnet test testing/dbtools.Distribution.Windows.Tests/dbtools.Distribution.Windows.Tests.csproj -p:ValidationArchive=&quot;$validation_archive&quot; -p:SignedReleaseRecord=&quot;$signed_record&quot; --filter &quot;FullyQualifiedName=dbtools.Distribution.Windows.Tests.WindowsAcceptanceTests.AcceptsTheSignedReleaseFor2026&quot;
+<p>To accept a signed release, extract <code>.artifacts/release-assets/dbtools-&lt;version&gt;.bundle.zip</code>
+and pass <code>-p:CandidateRoot=&lt;extracted&gt;/app</code>:</p>
+<pre><code class="lang-bash">dotnet test testing/dbtools.Distribution.Windows.Tests/dbtools.Distribution.Windows.Tests.csproj -p:CandidateRoot=&quot;&lt;extracted&gt;/app&quot; --filter &quot;FullyQualifiedName=dbtools.Distribution.Windows.Tests.WindowsAcceptanceTests.ValidatesTheStagedCandidateFor2026&quot;
 </code></pre>
 <h2 id="portable-tests">PORTABLE TESTS</h2>
 <pre><code class="lang-bash">dotnet test src/dbtools.Core/Tests/dbtools.Core.Portable.Pure.Tests.csproj

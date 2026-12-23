@@ -161,65 +161,50 @@ dotnet build build/Build.proj -t:BuildInstaller &quot;-p:Version=$version&quot;
 if ($LASTEXITCODE -ne 0) { throw 'BuildInstaller failed.' }
 </code></pre>
 </li>
-<li><p>Sign the release. The script requires the clean approved commit and the
-unsigned payload fingerprint from <code>.artifacts/build.json</code>. The unsigned
+<li><p>Sign the release. The script requires a clean checkout whose <code>HEAD</code> matches
+<code>sourceCommit</code> in <code>.artifacts/bundle/installer-defines.json</code>. The unsigned
 <code>.artifacts/bundle/app/</code> tree stays intact. The script signs working copies
 of the DLLs for both years with SHA-256 and RFC 3161 timestamps. Identical
 images share one signature. Inno Setup packages these signed copies and
 uses the same signing command for Setup and Uninstall.
-Both signing and <code>-VerifyOnly</code> check all three packages in
-<code>.artifacts/nuget/</code> against <code>.artifacts/build.json</code>.
-The script signs the two reference DLLs, analyzer and admission checker
-in each SDK copy.
-The template package stays byte-identical. Verification reads the DLLs
-back from the release packages and checks the signer and timestamp.
-The script archives the signed <code>app/</code> tree and the Revit registration
-files in <code>dbtools-&lt;version&gt;.bundle.zip</code>. It checks the ZIP's file list,
-registration fingerprint and DLL signatures. After verification, it
-places the ZIP, Setup and three packages in <code>.artifacts/release-assets/</code>
-and writes
-<code>.artifacts/signed-release.json</code>. This record contains the approved commit,
-version, years and unsigned fingerprint, plus the complete signed payload
-fingerprint and SHA-256 hashes of the ZIP, Setup and three packages.
+The script copies all three packages from <code>.artifacts/nuget/</code>, signs the two
+reference DLLs, analyzer and admission checker in each Tool SDK copy, and
+leaves <code>dbtools.ToolTemplates</code> unchanged.
+It archives the signed <code>app/</code> tree and the Revit registration files in
+<code>dbtools-&lt;version&gt;.bundle.zip</code>, checks the ZIP's file list, and reads the
+DLLs back from the ZIP and Tool SDK packages to verify their signatures,
+signer and timestamp alongside Setup. After verification, it removes any
+prior <code>SHA256SUMS</code>, moves the ZIP, Setup, <code>dbtools-codesign.cer</code> and three
+packages into <code>.artifacts/release-assets/</code>, and writes <code>SHA256SUMS</code> last
+over those six files.
 If signing or verification fails, stop the release. After a timestamp
 or compiler failure, correct the cause and rerun the signing command.
 The approved inputs remain available without rebuilding.</p>
 <pre><code class="lang-powershell">powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Installer/sign-release.ps1
 if ($LASTEXITCODE -ne 0) { throw 'Release signing failed.' }
 </code></pre>
-<p>To check the bundle ZIP, packages and Setup against the existing record, run
-the script with <code>-VerifyOnly</code>. The record is unsigned plain JSON: checks
-against it catch a stale, mixed or substituted Setup or payload, and
-authenticate nothing against a person who can write the release host's
-<code>.artifacts</code>. Use the record <code>sign-release.ps1</code> wrote; do not reconstruct it
-from an archive or from a later build.</p>
+<p>To verify <code>SHA256SUMS</code>, the copied <code>dbtools-codesign.cer</code> and the
+Authenticode signatures of Setup and the DLLs in the bundle ZIP and Tool SDK
+packages in <code>.artifacts/release-assets/</code>, run the script with <code>-VerifyOnly</code>.</p>
 </li>
-<li><p>Package the signed release payload and Setup executable for Windows
-acceptance. Passing <code>-p:SignedCandidate=true</code> reads the signed DLLs from
-<code>.artifacts/release-assets/dbtools-&lt;version&gt;.bundle.zip</code> and authenticates
-<code>dbtools-Setup-&lt;version&gt;.exe</code>
-against the dbtools signing certificate. Packaging checks the signing-time
-record against the commit, version, years and payload fingerprint in
-<code>.artifacts/build.json</code> and against the ZIP, signed payload, Setup and package
-hashes. It verifies the SDK signatures and compares the signed copies to
-the approved inputs. Only Authenticode changes to DLLs are allowed. Archive validation requires the archived
-Setup name to match the source version the archive records. An archive
-packaged without <code>SignedCandidate=true</code> declares <code>signedRelease: null</code>.</p>
-<pre><code class="lang-powershell">dotnet build build/Build.proj -t:PackageSandboxValidationInput &quot;-p:Version=$version&quot; -p:SignedCandidate=true
-if ($LASTEXITCODE -ne 0) { throw 'PackageSandboxValidationInput failed.' }
+<li><p>Build the standalone Sandbox and extract the signed bundle ZIP for Windows
+acceptance.</p>
+<pre><code class="lang-powershell">dotnet build build/Build.proj -t:BuildSandbox &quot;-p:Version=$version&quot;
+if ($LASTEXITCODE -ne 0) { throw 'BuildSandbox failed.' }
+$extracted = Join-Path $env:TEMP &quot;dbtools-release-$version&quot;
+if (Test-Path $extracted) { Remove-Item -LiteralPath $extracted -Recurse -Force }
+Expand-Archive -LiteralPath &quot;.artifacts/release-assets/dbtools-$version.bundle.zip&quot; -DestinationPath $extracted
 </code></pre>
-<p>Use the archive path printed by the build. Run <code>AcceptsTheSignedReleaseFor2026</code>
-and <code>AcceptsTheSignedReleaseFor2027</code> with that archive and the
-signing-time record. Require both to pass before continuing, unless
-applicable evidence from the same signed build already stands. Each checks
-the version, signed payload fingerprint and Setup hash against that record
-and verifies Authenticode signatures on Setup and both years' DLLs. Follow the
+<p>Run <code>ValidatesTheStagedCandidateFor2026</code> and <code>ValidatesTheStagedCandidateFor2027</code>
+with <code>-p:CandidateRoot=&quot;$extracted/app&quot;</code>. Require both to pass before
+continuing, unless applicable evidence from the same signed build already
+stands. Follow the
 <a href="../developing/testing-tools.html#distribution-acceptance">distribution acceptance commands</a>.</p>
 </li>
 <li><p>Verify the signed Setup candidate in isolation (Windows Sandbox or a
 disposable Windows account on the release host). Confirm the SHA-256 of
 <code>.artifacts/release-assets/dbtools-Setup-$version.exe</code> matches
-<code>installerSha256</code> in the signing-time record before running it,
+<code>.artifacts/release-assets/SHA256SUMS</code> before running it,
 and capture screenshots of every interactive wizard page to present inline
 in the verification report:</p>
 <ul>
@@ -230,7 +215,7 @@ filename, installed-apps entry, <code>PackageContents.xml</code> and Revit
 <strong>Settings</strong>, and verify each selected <code>.addin</code> points to the absolute
 path of <code>%APPDATA%\dbtools\app\&lt;year&gt;\dbtools.dll</code>. Compare the
 complete installed DLL set and SHA-256 hashes for each selected year
-with the accepted archive's <code>candidate/&lt;year&gt;/</code> files.</li>
+with <code>$extracted\app\&lt;year&gt;\</code>.</li>
 <li>Run a selective-year upgrade (selecting one Revit year when both are
 installed) and confirm Setup retains prior year selection and leaves the
 unselected year's binaries and registration untouched.</li>
@@ -247,21 +232,25 @@ removed while settings, logs and drop-in tools remain.</li>
 </ul>
 </li>
 <li><p>Copy the verified bundle ZIP, installer,
-public signing certificate, three NuGet packages and build record to
-the release asset directory on Linux, together with the signing-time record.
+public signing certificate, three NuGet packages, <code>SHA256SUMS</code> and build
+record to the release asset directory on Linux.
 Run <code>sign-release.ps1 -VerifyOnly</code> before copying. The build record gives the
 commit and version that the build used. Set <code>$destination</code> to the Linux account, host
 and absolute directory.</p>
 <pre><code class="lang-powershell">$installer = &quot;.artifacts/release-assets/dbtools-Setup-$version.exe&quot;
 $bundle = &quot;.artifacts/release-assets/dbtools-$version.bundle.zip&quot;
+$certificate = '.artifacts/release-assets/dbtools-codesign.cer'
+$checksums = '.artifacts/release-assets/SHA256SUMS'
 $record = '.artifacts/build.json'
-$certificate = 'build/Installer/dbtools-codesign.cer'
+$packages = @(
+  &quot;.artifacts/release-assets/dbtools.ToolSdk.Revit2026.$version.nupkg&quot;
+  &quot;.artifacts/release-assets/dbtools.ToolSdk.Revit2027.$version.nupkg&quot;
+  &quot;.artifacts/release-assets/dbtools.ToolTemplates.$version.nupkg&quot;
+)
 $destination = '&lt;account&gt;@&lt;linux-host&gt;:/absolute/path/to/release-assets/'
 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Installer/sign-release.ps1 -VerifyOnly
-if ($LASTEXITCODE -ne 0) { throw 'The signed release no longer matches its signing-time record.' }
-$packages = (Get-Content -Raw '.artifacts/signed-release.json' | ConvertFrom-Json).toolPackageSha256.PSObject.Properties.Name |
-  ForEach-Object { Join-Path '.artifacts/release-assets' $_ }
-scp.exe $installer $bundle $certificate @packages $record '.artifacts/signed-release.json' $destination
+if ($LASTEXITCODE -ne 0) { throw 'Release verification failed.' }
+scp.exe $installer $bundle $certificate @packages $checksums $record $destination
 if ($LASTEXITCODE -ne 0) { throw 'Could not copy release assets to Linux.' }
 </code></pre>
 </li>
@@ -275,9 +264,9 @@ allowance.</p>
 repository root, set <code>release_dir</code> to that absolute directory and <code>repo</code> to
 the GitHub repository for <code>origin</code> in <code>OWNER/REPO</code> form. The commit and
 version come from the build record.
-Check the bundle ZIP, Setup and packages against the signing-time record.
-Compare the public certificate with the copy at the approved commit.
-Compute publication checksums, tag that commit and publish.</p>
+Verify the six release files against <code>SHA256SUMS</code>, confirm <code>SHA256SUMS</code> lists
+the expected versioned filenames, compare the public certificate with the
+copy at the approved commit, tag that commit and publish.</p>
 <pre><code class="lang-bash">record=&quot;$release_dir/build.json&quot;
 commit=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[&quot;sourceCommit&quot;])' &quot;$record&quot;)
 version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[&quot;productVersion&quot;])' &quot;$record&quot;)
@@ -287,28 +276,9 @@ bundle=&quot;dbtools-$version.bundle.zip&quot;
 certificate=&quot;dbtools-codesign.cer&quot;
 packages=(&quot;dbtools.ToolSdk.Revit2026.$version.nupkg&quot; &quot;dbtools.ToolSdk.Revit2027.$version.nupkg&quot; &quot;dbtools.ToolTemplates.$version.nupkg&quot;)
 git fetch origin &amp;&amp;
-python3 - &quot;$record&quot; &quot;$installer&quot; &quot;$bundle&quot; &quot;${packages[@]}&quot; &lt;&lt;'PY' &amp;&amp;
-import hashlib, json, pathlib, sys
-record = pathlib.Path(sys.argv[1])
-build = json.loads(record.read_text())
-signed = json.loads((record.parent / &quot;signed-release.json&quot;).read_text())
-if any(build[k] != signed[k] for k in (&quot;sourceCommit&quot;, &quot;productVersion&quot;, &quot;revitYears&quot;, &quot;productSha256&quot;)):
-    raise SystemExit(&quot;The signing-time record does not match the build.&quot;)
-version = build[&quot;productVersion&quot;]
-expected = {
-    **signed[&quot;toolPackageSha256&quot;],
-    f&quot;dbtools-Setup-{version}.exe&quot;: signed[&quot;installerSha256&quot;],
-    f&quot;dbtools-{version}.bundle.zip&quot;: signed[&quot;bundleSha256&quot;],
-}
-template = f&quot;dbtools.ToolTemplates.{version}.nupkg&quot;
-if expected[template] != build[&quot;toolPackageSha256&quot;][template]:
-    raise SystemExit(&quot;The template package differs from the approved build.&quot;)
-actual = {name: hashlib.sha256((record.parent / name).read_bytes()).hexdigest() for name in sys.argv[2:]}
-if actual != expected:
-    raise SystemExit(&quot;The release files differ from the signing-time record.&quot;)
-PY
+  (cd &quot;$release_dir&quot; &amp;&amp; sha256sum -c SHA256SUMS) &amp;&amp;
+  printf '%s\n' &quot;$installer&quot; &quot;$bundle&quot; &quot;$certificate&quot; &quot;${packages[@]}&quot; | sort | diff -u - &lt;(awk '{print $2}' &quot;$release_dir/SHA256SUMS&quot; | sort) &amp;&amp;
   (set -o pipefail; git cat-file blob &quot;$commit:build/Installer/$certificate&quot; | cmp -- &quot;$release_dir/$certificate&quot; -) &amp;&amp;
-  (cd &quot;$release_dir&quot; &amp;&amp; sha256sum -- &quot;$installer&quot; &quot;$bundle&quot; &quot;$certificate&quot; &quot;${packages[@]}&quot; &gt; SHA256SUMS) &amp;&amp;
   git tag -a &quot;$tag&quot; &quot;$commit&quot; -m &quot;dbtools $version&quot; &amp;&amp;
   git push origin &quot;refs/tags/$tag&quot; &amp;&amp;
   gh release create &quot;$tag&quot; &quot;$release_dir/$installer&quot; &quot;$release_dir/$bundle&quot; &quot;$release_dir/$certificate&quot; \
