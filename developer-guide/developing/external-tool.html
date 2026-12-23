@@ -153,16 +153,222 @@ update to drop unused DLLs. A helper that references the Tool SDK sets
 The SDK checks the tool folder, including helper DLLs, against the
 tool's reload policy and the SDK reference assemblies. Revit checks it
 against the installed assemblies and other tools at load time.</p>
-<h3 id="add-a-view">Add a view</h3>
-<p>Use shared Presentation controls. Keep XAML as an embedded resource
-with a logical name. For example, add the following to an <code>ItemGroup</code>.</p>
+<h3 id="use-host-services">Use host services</h3>
+<p><code>context.Resolve&lt;T&gt;()</code> returns services of the command run, such as
+<code>ITransactionRunner</code>. They end when <code>RunAsync</code> completes.
+<code>context.Tool.Resolve&lt;T&gt;()</code> returns services of the loaded tool, such as
+<code>NotificationBannerService</code>, <code>ToolWindowFactory</code> and
+<code>IAppRunScopeFactory</code>. They end when the tool unloads.
+<a href="https://dbtools.greatwhitelab.net/developer-guide/developing/modularity.html#service-lifetimes">Service lifetimes</a>
+lists the services by need. Do not keep <code>ICommandContext</code> after <code>RunAsync</code>.</p>
+<p>The SDK package supplies references for the Revit API, <code>dbtools.Core</code> and
+<code>dbtools.Presentation</code>. The host supplies these assemblies at run time.
+These assemblies also contain the public types of:</p>
+<ul>
+<li><code>dbtools.Presentation</code>: <code>Microsoft.Extensions.Logging.Abstractions</code>,
+<code>Microsoft.Extensions.DependencyInjection</code> and its <code>Abstractions</code>.</li>
+<li><code>dbtools.Core</code>: <code>CommunityToolkit.Mvvm</code> and <code>CSharpFunctionalExtensions</code>.</li>
+</ul>
+<p>Do not add the NuGet packages of these libraries or <code>Microsoft.Extensions.Logging</code>,
+which define the same types again. The MVVM source generators are not included:
+write properties and <code>RelayCommand</code> instances in code.</p>
+<p>A command requires an open document. For a command that runs without one,
+override <code>RequiresActiveDocument</code> to return <code>false</code>.</p>
+<h3 id="change-the-model">Change the model</h3>
+<p>Run model writes through <code>ITransactionRunner</code>. One call makes one Undo
+entry. An exception or a cancellation rolls the transaction back. The
+delegate is synchronous.</p>
+<pre><code class="lang-csharp">using dbtools.Core.Revit.Transactions;
+
+protected override async Task RunAsync(ICommandContext context)
+{
+    var ids = context.UIDocument.Selection.GetElementIds();
+    if (ids.Count == 0)
+    {
+        context.ShowWarningBanner(&quot;Clear Comments&quot;, &quot;Select elements and try again.&quot;);
+        return;
+    }
+
+    var changed = await context.Resolve&lt;ITransactionRunner&gt;().RunInActiveDocumentAsync(
+        &quot;Clear Comments&quot;,
+        transaction =&gt;
+        {
+            var count = 0;
+            foreach (var id in ids)
+            {
+                var comments = transaction.Document.GetElement(id)?
+                    .get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS);
+                if (comments is { IsReadOnly: false } &amp;&amp; comments.Set(string.Empty))
+                    count++;
+            }
+            return count;
+        },
+        context.CancellationToken);
+}
+</code></pre>
+<p><a href="https://dbtools.greatwhitelab.net/developer-guide/architecture/revit-execution-and-progress-overlay.html">Revit execution</a>
+describes transactions, the call gate and progress.</p>
+<h3 id="report-a-result">Report a result</h3>
+<p><code>ICommandContext</code> shows warnings and errors. Use
+<code>NotificationBannerService</code> for a success or information message.</p>
+<pre><code class="lang-csharp">using dbtools.Core.Notifications.NotificationBanner.Domain;
+using dbtools.Core.Notifications.NotificationBanner;
+
+context.Tool.Resolve&lt;NotificationBannerService&gt;().ShowToast(
+    &quot;Clear Comments&quot;, $&quot;{changed} elements changed.&quot;, NotificationBannerKind.Success);
+</code></pre>
+<p>The message closes at its deadline. Dispose the returned handle only to
+close the message early.</p>
+<h3 id="open-a-window">Open a window</h3>
+<ol>
+<li><p>Write the view as raw XAML with shared Presentation controls and theme
+keys. Omit <code>x:Class</code>. This is <code>Views/Report.xaml</code>.</p>
+<pre><code class="lang-xml">&lt;UserControl xmlns=&quot;http://schemas.microsoft.com/winfx/2006/xaml/presentation&quot;
+             xmlns:x=&quot;http://schemas.microsoft.com/winfx/2006/xaml&quot;
+             xmlns:pres=&quot;clr-namespace:dbtools.Presentation;assembly=dbtools.Presentation&quot;
+             xmlns:controls=&quot;clr-namespace:dbtools.Presentation.Controls;assembly=dbtools.Presentation&quot;
+             xmlns:resources=&quot;clr-namespace:dbtools.Presentation.Resources;assembly=dbtools.Presentation&quot;
+             xmlns:close=&quot;clr-namespace:dbtools.Presentation.Dialogs.Behaviors.ButtonCommandClose;assembly=dbtools.Presentation&quot;
+             Background=&quot;{DynamicResource {x:Static pres:ThemeBrushKeys.SurfaceWindow}}&quot;
+             Foreground=&quot;{DynamicResource {x:Static pres:ThemeBrushKeys.Text}}&quot;&gt;
+    &lt;UserControl.Resources&gt;
+        &lt;ResourceDictionary&gt;
+            &lt;ResourceDictionary.MergedDictionaries&gt;
+                &lt;resources:SharedThemeResources /&gt;
+            &lt;/ResourceDictionary.MergedDictionaries&gt;
+        &lt;/ResourceDictionary&gt;
+    &lt;/UserControl.Resources&gt;
+    &lt;DockPanel Margin=&quot;{DynamicResource Inset.Dialog}&quot;&gt;
+        &lt;controls:DialogFooter DockPanel.Dock=&quot;Bottom&quot;
+                               Margin=&quot;{DynamicResource Gap.Section}&quot;&gt;
+            &lt;Button Content=&quot;Close&quot; IsCancel=&quot;True&quot;
+                    Style=&quot;{DynamicResource SecondaryButton}&quot;
+                    controls:DialogFooter.Role=&quot;Secondary&quot;
+                    close:ButtonCommandCloseBehavior.DialogResult=&quot;False&quot; /&gt;
+            &lt;Button Content=&quot;Select&quot; IsDefault=&quot;True&quot;
+                    Style=&quot;{DynamicResource PrimaryButton}&quot;
+                    controls:DialogFooter.Role=&quot;Primary&quot;
+                    close:ButtonCommandCloseBehavior.DialogResult=&quot;True&quot; /&gt;
+        &lt;/controls:DialogFooter&gt;
+        &lt;TextBlock Text=&quot;{Binding Summary}&quot; TextWrapping=&quot;Wrap&quot; /&gt;
+    &lt;/DockPanel&gt;
+&lt;/UserControl&gt;
+</code></pre>
+</li>
+<li><p>Embed the view with a logical name. The SDK sets
+<code>EnableDefaultPageItems</code> to <code>false</code>, so WPF does not compile the file.</p>
 <pre><code class="lang-xml">&lt;EmbeddedResource Include=&quot;Views/Report.xaml&quot;
                   LogicalName=&quot;dbtools.ToolViews.Site.Tools.Report.xaml&quot; /&gt;
 </code></pre>
-<p>Use the tool window service to open and retire the view. Register
-converters and behaviors in code. Keep tool objects out of static host
-events and thread-local storage. Read embedded assets through
+<p>A button with <code>ButtonCommandCloseBehavior.DialogResult</code> closes the
+window. To run a command first, set <code>ButtonCommandCloseBehavior.Command</code>
+on it and leave <code>Button.Command</code> unset.</p>
+</li>
+<li><p>Create the window with <code>ToolWindowFactory</code> and show it. This code
+continues <code>SelectWalls.cs</code> with the view model
+<code>public sealed record ReportViewModel(string Summary);</code>. The session owns
+the view scope.</p>
+<pre><code class="lang-csharp">using dbtools.Core.Tools.Modules.Catalog;
+using dbtools.Core.UI.Windows.ToolWindows;
+using dbtools.Presentation.ToolWindows;
+
+var session = context.Tool.Resolve&lt;ToolWindowFactory&gt;().CreateModal(
+    ToolModuleCatalog.CreateViewScope(typeof(SelectWalls).Assembly),
+    &quot;dbtools.ToolViews.Site.Tools.Report.xaml&quot;,
+    new ReportViewModel($&quot;{walls.Count} walls in the active view.&quot;),
+    new ToolWindowOptions { Title = &quot;Wall Report&quot;, Width = 360, Height = 180 });
+try
+{
+    if (session.ShowDialog() == true)
+        context.UIDocument.Selection.SetElementIds(walls);
+}
+finally
+{
+    session.Retire();
+}
+</code></pre>
+</li>
+</ol>
+<p>The build does not check raw XAML content. The factory checks and parses it
+when it creates the session. It throws on a fault, and the command run writes
+the fault to the dbtools log.</p>
+<p>Register converters, template selectors and behaviors on the <code>ToolViewScope</code>
+that <code>CreateViewScope</code> returns. Use them in the view with
+<code>{tool:ToolViewPart Key}</code> and <code>tool:ToolView.Behaviors</code>.
+<a href="https://dbtools.greatwhitelab.net/developer-guide/architecture/theme-system.html#scoped-view-parts">Scoped view parts</a>
+describes both. Keep tool objects out of static
+host events and thread-local storage. Read embedded assets through
 <code>Assembly.GetManifestResourceStream</code>. The loader reads DLLs from memory.</p>
+<p><a href="https://dbtools.greatwhitelab.net/developer-guide/architecture/theme-system.html#layout-keys">Theme system</a>
+lists the layout keys and rules.
+<a href="https://dbtools.greatwhitelab.net/developer-guide/developing/modularity.html#tool-window-sessions">Tool-window sessions</a>
+describes the session.</p>
+<h3 id="keep-a-window-open">Keep a window open</h3>
+<p>A modeless window outlives the command run. Create a run scope for the
+window and dispose it with the session. Its services queue their work until
+Revit can run it. The command keeps the default <code>runProfile</code>.</p>
+<p>Give the window its own view, here <code>Views/Palette.xaml</code>. Bind its action
+button to a view model command and leave out
+<code>ButtonCommandCloseBehavior.DialogResult</code>, which closes the window.</p>
+<pre><code class="lang-csharp">using dbtools.Core.Revit.Execution.RunScope;
+
+var run = context.Tool.Resolve&lt;IAppRunScopeFactory&gt;()
+    .Create(context.UIApplication, AppRunScopeProfile.QueuedModeless);
+IModelessToolWindowSession? session = null;
+try
+{
+    session = context.Tool.Resolve&lt;ToolWindowFactory&gt;().CreateModeless(
+        ToolModuleCatalog.CreateViewScope(typeof(SelectWalls).Assembly),
+        &quot;dbtools.ToolViews.Site.Tools.Palette.xaml&quot;,
+        new PaletteViewModel(run.Resolve&lt;IRevitCallGate&gt;(), run.Resolve&lt;ITransactionRunner&gt;(),
+            context.Tool.Resolve&lt;IBannerNotifier&gt;(), context.Document),
+        new ToolWindowOptions { Title = &quot;Wall Palette&quot;, Width = 360, Height = 180 });
+    session.AddCleanup(run.Dispose);
+    session.Show();
+}
+catch
+{
+    session?.Retire();
+    run.Dispose();
+    throw;
+}
+</code></pre>
+<p><code>AddCleanup</code> runs when the user closes the window and when Revit shuts down.
+<strong>Reload Tools</strong> does not close an open window. It asks the user to close
+the window first.</p>
+<p>Do not call the Revit API directly from a window event or a view model
+command. Call it through the <code>IRevitCallGate</code> of <code>run</code>. The user can change or
+close the document while the window is open, so check the document and write to
+it in the same gate call:</p>
+<pre><code class="lang-csharp">using CommunityToolkit.Mvvm.Input;
+using dbtools.Core.Notifications.Domain;
+using dbtools.Core.Revit.Execution.CallGate;
+using dbtools.Core.Revit.Transactions;
+
+public sealed class PaletteViewModel(IRevitCallGate gate,
+    ITransactionRunner transactions, IBannerNotifier banners, Document document)
+{
+    public IAsyncRelayCommand Apply =&gt; field ??= new AsyncRelayCommand(ApplyAsync);
+
+    private Task ApplyAsync(CancellationToken cancellationToken) =&gt; gate.RunAsync(application =&gt;
+    {
+        if (!document.IsValidObject || !document.Equals(application.ActiveUIDocument?.Document))
+        {
+            banners.ShowWarningBanner(&quot;Wall Palette&quot;, &quot;Activate the original document and try again.&quot;);
+            return;
+        }
+
+        transactions.RunInDocumentAsync(document, &quot;Mark Walls&quot;, transaction =&gt;
+        {
+            using var walls = new FilteredElementCollector(transaction.Document);
+            foreach (var wall in walls.OfClass(typeof(Wall)).ToElements())
+                wall.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set(&quot;Palette&quot;);
+        }, cancellationToken).GetAwaiter().GetResult();
+    }, cancellationToken);
+}
+</code></pre>
+<p>Inside the gate call, <code>RunInDocumentAsync</code> runs at once and <code>GetResult</code> does not
+wait. Outside it, <code>await</code> the task instead.</p>
 <h2 id="check">CHECK</h2>
 <p>Remove <code>toolVersion</code> temporarily and rebuild. The compiler reports
 <code>DBTM001</code> with the manifest key. Restore the version and build again.</p>
@@ -184,7 +390,7 @@ events and thread-local storage. Read embedded assets through
 </tr>
 <tr>
 <td><code>DBTDEV008</code></td>
-<td>Replace direct WPF <code>Show</code> or <code>ShowDialog</code> calls with the tool window service.</td>
+<td>Replace direct WPF <code>Show</code> or <code>ShowDialog</code> calls with <code>ToolWindowFactory</code>.</td>
 </tr>
 <tr>
 <td><code>NETSDK1100</code> in a helper project on Linux</td>
@@ -195,11 +401,16 @@ events and thread-local storage. Read embedded assets through
 <td>Use an SDK package for the project's <code>RevitYear</code>. Restore and rebuild.</td>
 </tr>
 <tr>
+<td>The window does not open</td>
+<td>Read the log for the rejected element or missing resource name.</td>
+</tr>
+<tr>
 <td>The command does not appear</td>
-<td>Check the folder and DLL names, then open the dbtools log for the tool ID and refusal reason.</td>
+<td>Check the folder and DLL names, then read the log for the tool ID and refusal reason.</td>
 </tr>
 </tbody>
 </table>
+<p>The dbtools log is in <code>%APPDATA%\dbtools\logs\</code>.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <ul>
 <li><a href="https://dbtools.greatwhitelab.net/developer-guide/reference/manifest-yml.html">Manifest keys</a></li>
