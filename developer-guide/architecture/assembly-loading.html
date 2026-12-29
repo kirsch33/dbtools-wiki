@@ -84,214 +84,357 @@
 <h1 id="assembly-loading-contract">Assembly Loading Contract</h1>
 
 <h2 id="name">NAME</h2>
-<p>assembly loading - resolve the installed product and its tools</p>
+<p>assembly loading - find, check, load and register the host and its tools</p>
 <h2 id="synopsis">SYNOPSIS</h2>
-<pre><code class="lang-text">entry     dbtools-&lt;year&gt;.addin → dbtools.dll → dbtools.App.Addin.AddinEntry
-resolver  src/dbtools.Core/Tools/ToolAssemblyResolver.cs
-layout    build/Distribution/DistributionContract.cs
-merges    build/Merging/AssemblyMerges.props
+<pre><code class="lang-text">entry      dbtools-&lt;year&gt;.addin → dbtools.dll → dbtools.App.Addin.AddinEntry
+discovery  src/dbtools.Core/Tools/ToolFolder.cs
+admission  src/dbtools.Core/Tools/Admission/
+binding    src/dbtools.Presentation/ToolLoad/ToolLoadContext.cs
+register   src/dbtools.App/Composition/ToolModule/AppToolModuleRegistrar.cs
+layout     build/Distribution/DistributionContract.cs
+merges     build/Merging/AssemblyMerges.props
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>The add-in entry uses the load context supplied by its host. App discovers
-shipped tools beside the entry and drop-in tools in the user profile.</p>
+<p>dbtools is a host and a set of tools. The host is three assemblies: App
+(<code>dbtools.dll</code>), Core and Presentation. Each tool is a folder with one entry
+DLL and its private DLLs. Shipped tools sit beside the host. Drop-in tools
+sit in the user profile.</p>
+<p>Revit loads the host. App then takes each tool through four steps: discovery
+finds the folder, admission checks the DLLs, binding loads them, and
+registration connects the tool to the ribbon and services. Each tool loads
+from memory into its own <code>ToolLoadContext</code>, a .NET load context that can
+unload. A tool that fails a step is skipped, and the other tools still load.</p>
+<p>This page covers one load. The
+<a href="reloadable-addin-contract.html">Reloadable Add-In Contract</a> covers how
+a tool unloads and reloads.</p>
 <h2 id="structure">STRUCTURE</h2>
 <h3 id="installed-layout">Installed layout</h3>
-<p>Setup installs the year root at <code>%APPDATA%\dbtools\app\&lt;year&gt;\</code>. It contains
-<code>dbtools.dll</code>, <code>dbtools.Core.dll</code>, <code>dbtools.Presentation.dll</code> and
-<code>tools/&lt;lowercase-assembly&gt;/&lt;assembly&gt;.dll</code> for each shipped tool.
-The build derives shipped assembly names from projects with <code>DBT_IsToolAssembly</code>.</p>
-<p>Inside <code>dbtools.bundle</code>, <code>PackageContents.xml</code> maps each Revit year to its
-<code>dbtools-&lt;year&gt;.addin</code>. Setup writes the full path to the installed
-<code>dbtools.dll</code> in that manifest's <code>Assembly</code> element.</p>
-<p>Startup scans the shipped tree first and the user profile's
-<code>tools/&lt;year&gt;/</code> second. A missing or unreadable shipped directory fails
-startup. A missing drop-in directory supplies no tools. Each scan sorts
-tool paths ordinally.
-The first compatible DLL to declare a tool ID claims it.
-ID comparisons ignore case. Core reports later compatible copies with both
-DLL paths. Sandbox scans the candidate's shipped tree.
-<code>ReloadTools</code> uses the same scan and checks folder fingerprints before
-staging a replacement. See <a href="reloadable-addin-contract.html#contracts">Reloadable Add-In Contract</a>.</p>
-<p>The loader reads the tool ID, build year, versions and reload policy from
-<code>ToolManifestAttribute</code>. It checks the Revit year against Core's build year.
-It then checks the required dbtools major and minimum against
-<code>dbtools.ProductVersion</code> in Core. Both checks precede ID reservation and
-binary admission. The loader compares those fields with the loaded manifest.
-The checks apply to shipped and drop-in DLLs.</p>
-<p>The loader matches each tool folder's name to its DLL name, ignoring case.
-It snapshots the top-level DLLs, checks their managed images and loads the
-admitted bytes in a collectible <code>ToolLoadContext</code>. Before loading, admission
-reads the manifest's <code>moduleType</code> and each <code>commandType</code> from metadata: the
-type is defined in the tool DLL, derives from Core's <code>ToolModule</code> or
-<code>ToolCommand</code>, is concrete and closed, and has a public parameterless
-constructor; a command type is also public. <code>TypeActivation</code> holds the
-constructor and visibility rule that the build's manifest check also applies. Both shipped and profile
-DLLs remain unlocked. Embedded PDB information supplies source locations in
-stack traces.
-Settings uses the host Core path to locate the installed bundle version. A
-development build displays the host Core assembly's content version.
-A drop-in tool declares its manifest in the DLL that matches the tool folder.
-The folder name matches the DLL name without regard to case. The loader reads
-the top level of the folder and ignores satellite folders. <code>Assembly.Location</code>
-is empty in a drop-in tool. At startup, a panel that only drop-in tools use comes
-after the shipped panels and before <strong>dbtools Settings</strong>. A reload adds a new
-panel at the end of the tab. See <a href="../../user-guide/adding-tools.html">Add a tool</a>.
-App registers shipped tools first. The registrar validates registered
-settings section names, pack keys, warning IDs and service descriptors.
-The DI provider checks staged descriptors with accepted keyed descriptors of
-the same service types. A key comparison failure skips the staged tool.
-Tools register individual services for collection dependencies. App rejects
-direct <code>IEnumerable&lt;T&gt;</code> and open <code>IEnumerable&lt;&gt;</code> registrations.
-App reserves the <strong>dbtools Settings</strong> panel for shipped tools.
-For services that App resolves
-individually, the registrar checks the type and key against the host,
-shipped tools and earlier drop-ins. An open generic conflicts with its
-closed forms at the same key. A conflict skips the drop-in and logs the
-registration. Drop-ins can add unkeyed <code>IAlertBodyTemplateProvider</code>,
-<code>IViewActivationTask</code> and <code>StartupContribution</code> services. Each alert template
-provider declares its alert body template keys in <code>TemplateKeys</code>. App skips
-a tool if a provider fails to construct or a declared key conflicts. During
-reload, App checks the keys against the host and other tools.
-<code>ViewActivationTaskRegistry</code> resolves shipped and drop-in tasks
-when the shared hook attaches. A faulty task drops its tool's task group.
-App reports the fault and keeps the tool's commands available.
-See <a href="../developing/hooks.html#the-iviewactivationtask-system">Hooks</a> for the task rules.</p>
-<p>Keep registration methods and provider constructors free of effects outside
-registration.</p>
-<p>Drop-in alert providers receive body types that shipped providers leave unclaimed.
-The alert view's theme resources and shipped templates take precedence over
-drop-in dictionaries. A drop-in supplies its own templates and named resources.
-An alert logs a provider's ownership or template lookup failure with its tool
-and applies the other providers. The startup banner reports registration and
-startup failures.
-Settings packs and sections
-follow the <a href="../developing/settings-packs.html#registration">settings registration checks</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Location</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>%APPDATA%\dbtools\app\&lt;year&gt;\</code></td>
+<td><code>dbtools.dll</code>, <code>dbtools.Core.dll</code>, <code>dbtools.Presentation.dll</code></td>
+</tr>
+<tr>
+<td><code>%APPDATA%\dbtools\app\&lt;year&gt;\tools\&lt;lowercase-assembly&gt;\&lt;assembly&gt;.dll</code></td>
+<td>One folder for each shipped tool</td>
+</tr>
+<tr>
+<td><code>%APPDATA%\dbtools\tools\&lt;year&gt;\&lt;Tool&gt;\&lt;Tool&gt;.dll</code></td>
+<td>One folder for each drop-in tool</td>
+</tr>
+<tr>
+<td><code>dbtools.bundle</code></td>
+<td><code>PackageContents.xml</code>, which maps each Revit year to its <code>dbtools-&lt;year&gt;.addin</code></td>
+</tr>
+</tbody>
+</table>
+<p>Setup writes the full path of the installed <code>dbtools.dll</code> into the <code>Assembly</code>
+element of the <code>.addin</code> manifest. The build treats each project with
+<code>DBT_IsToolAssembly</code> as a shipped tool.</p>
+<p>Settings reads the product version from the installed bundle. A development
+build shows Core's content version instead.</p>
 <h3 id="merged-libraries">Merged libraries</h3>
-<p>Core owns CommunityToolkit.Mvvm, CSharpFunctionalExtensions and LibTessDotNet. Presentation owns the HelixToolkit, SharpDX,
-Serilog and Microsoft.Extensions merge inputs.
-<code>AssemblyMerges.props</code> lists the exact owners and which APIs remain public.
-<code>MergeReferenceGuard</code> checks the resulting reference identities.
-Tools use the merged logging abstractions and dependency injection types from
-Presentation, and the merged CommunityToolkit.Mvvm and
-CSharpFunctionalExtensions types from Core. Keep separate copies of these
-libraries out of tool builds and folders. Types from a separate copy have a
-different assembly identity at the host boundary. Serilog, its logging adapter,
-and the concrete Microsoft logging, options and primitives libraries are private
-to the host.
-For a NuGet input, use its package ID as the <code>DBT_MergeAssembly</code>
-<code>Include</code>. <code>AssemblyMerge.targets</code> uses that name to update
-<code>PackageReference</code> items.</p>
+<p>The build merges third-party libraries into a host assembly, the owner.
+The table names the main ones. <code>AssemblyMerges.props</code> has the full list and
+states which APIs stay public.</p>
+<table>
+<thead>
+<tr>
+<th>Owner</th>
+<th>Libraries that tools can use</th>
+<th>Private libraries</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Core</td>
+<td>CommunityToolkit.Mvvm, CSharpFunctionalExtensions</td>
+<td>LibTessDotNet</td>
+</tr>
+<tr>
+<td>Presentation</td>
+<td>Microsoft.Extensions logging abstractions and dependency injection</td>
+<td>HelixToolkit, SharpDX, Serilog and its logging adapter, the concrete Microsoft logging, options and primitives libraries</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Keep separate copies of these libraries out of tool builds and folders. A
+type from a separate copy has a different identity at the host boundary.</li>
+<li>For a NuGet input, use the package ID as the <code>Include</code> of
+<code>DBT_MergeAssembly</code>. <code>AssemblyMerge.targets</code> updates the
+<code>PackageReference</code> items by that name.</li>
+<li><code>MergeReferenceGuard</code> rejects a reference that still names a merged
+assembly.</li>
+</ul>
 <p>The merge serves two needs:</p>
 <ul>
-<li><strong>Reload contract.</strong> The stage declares App, Core and Presentation as
-host assemblies. Each merged library follows the lifetime of its owner.
-Serilog merges into Presentation, so its <code>[ThreadStatic]</code> fields live in
-the stable tier. See the <a href="reloadable-addin-contract.html#tiers">reload contract tiers</a>.</li>
+<li><strong>Lifetime.</strong> A merged library lives as long as its owner. Serilog's
+<code>[ThreadStatic]</code> fields therefore live in the
+<a href="reloadable-addin-contract.html#tiers">stable tier</a>.</li>
 <li><strong>Shared load context.</strong> A host can load several add-ins into one load
-context. The context holds one version per simple assembly name. A
-reference can bind to a previously loaded assembly if its version meets
-or exceeds the requested version. A lower loaded version fails the bind.
-Merged types carry the assembly identity of their owner. References in
-dbtools to these types bind to the owner's assembly, even if the host or
-another add-in loads a separate copy of the library. Revit 2026 and 2027
-ship HelixToolkit 2.24 and SharpDX 4.2 with Dynamo for Revit and Serilog 2.0
-with another bundled add-in.
-See the <a href="https://learn.microsoft.com/en-us/dotnet/core/dependency-loading/understanding-assemblyloadcontext#versioning-rules">assembly load context versioning rules</a>.</li>
+context, which holds one version for each assembly name. A reference binds
+to the loaded version if that version is equal or higher, and fails if it
+is lower. Merged types carry the identity of their owner, so another
+add-in's copy cannot replace them.</li>
 </ul>
+<p>Revit 2026 and 2027 ship HelixToolkit 2.24 and SharpDX 4.2 with Dynamo for
+Revit, and Serilog 2.0 with another bundled add-in. See the
+<a href="https://learn.microsoft.com/en-us/dotnet/core/dependency-loading/understanding-assemblyloadcontext#versioning-rules">.NET versioning rules</a>.</p>
 <h2 id="contracts">CONTRACTS</h2>
 <ol>
-<li><code>ToolLoadContext.Load</code> resolves App, Core and Presentation through the
-host's simple-name map, then binds private dependencies from the admitted
-snapshot. Remaining bindings use the admitted Revit references and the
-framework inventory shared with admission. WPF can request a framework
-assembly by name while applying a template. A framework or Revit
-request must match any supplied culture and public key token. The image
-must meet or exceed any requested version. A Revit image must also match
-the major version when the request supplies one. Admission refuses a
-framework or Revit reference if its load context already holds a
-same-named assembly from a different path. Binding a native DLL as a
-managed reference raises <code>FileLoadException</code>. Unknown names fail in the
-tool context. Admission refuses copies of assemblies supplied by the host.</li>
-<li>The catalog owns each context until it transfers it to the registry.
-Retirement releases the provider and requests unload. Unload clears the
-context's host map, snapshot and admitted bindings. During a strict reload, the registry
-reserves the tool ID and source folder through the collection proof.
-Sandbox owns its contexts until <code>SandboxDistributionContext.Dispose</code>.</li>
-<li><code>ToolWindowCallbackScope</code> sets contextual reflection to the owning
-assembly and suppresses <code>ExecutionContext</code> flow across callbacks.</li>
-<li>Distribution validation checks candidate bytes and assembly identities.
-Resolution uses the file path and assembly identity. See
-<a href="build-pipeline.html">Build Pipeline</a> for source-derived versions and hashes.</li>
+<li><strong>One ID, one tool.</strong> The first compatible DLL that declares a tool ID
+claims it. Comparisons ignore case. Shipped tools come first, so a drop-in
+cannot replace one (<code>ToolDiscoveryTests</code>).</li>
+<li><strong>Files stay unlocked.</strong> The loader reads each DLL into memory. The DLL
+can be replaced or deleted while the tool runs (<code>ToolDiscoveryTests</code>).
+<code>Assembly.Location</code> is empty in a tool. Embedded PDB data supplies the
+source locations in stack traces.</li>
+<li><strong>Host copies win.</strong> App, Core and Presentation always bind to the host's
+assemblies. Admission refuses a tool folder that holds a copy of an
+assembly the host supplies (<code>ToolModuleCatalogTests</code>,
+<code>ToolLoadContextTests</code>).</li>
+<li><strong>One owner for each context.</strong> The catalog owns a context until it hands
+it to the registry. Retirement disposes the tool's provider and requests
+unload. Sandbox owns its contexts until <code>SandboxDistributionContext.Dispose</code>.</li>
+<li><strong>Callbacks run as the tool.</strong> <code>ToolWindowCallbackScope</code> sets contextual
+reflection to the owning assembly and suppresses <code>ExecutionContext</code> flow.</li>
+<li><strong>Registration has no side effects.</strong> Keep registration methods and
+provider constructors free of effects outside registration.</li>
 </ol>
-<h3 id="dev-mode-lifetime">Dev Mode lifetime</h3>
-<p>Shipped and drop-in tools use the same collectible context. A strict tool's
-replacement activates after its previous context and assemblies collect.
-Reload Tools publishes new ribbon controls through the Revit call gate.
-When verification completes for a removed tool, App hides its buttons,
-clears their command bindings and returns their slots to the pool.
-A <code>restart-only</code> tool loads at startup and retires at shutdown. Deferred
-startup proves collection of contexts rejected after CLR load before enabling
-<strong>Reload Tools</strong>. If retirement, unload or collection fails, the registry
-blocks subsequent publication for that ID and source folder until restart.</p>
-<p>In App, Core and tools, route Revit application subscriptions through Core's
-hooks (<code>DBTDEV002</code>) and queued dispatcher work through Core's dispatcher
-operation registry (<code>DBTDEV003</code>). Show tool windows through <code>ToolWindowFactory</code>.
-<code>DBTDEV008</code> rejects direct calls and method references to <code>Window.Show</code>
-and <code>Window.ShowDialog</code> in these assemblies.</p>
-<p>The staged graph and tool retention rules are listed in the
-<a href="reloadable-addin-contract.html">Reloadable Add-In Contract</a>.</p>
-<p>Use a <code>SuppressMessage</code> on an individual member only when necessary.
-Give the rule ID and a nonblank justification.</p>
 <h2 id="flow">FLOW</h2>
 <h3 id="entry-and-idle-acknowledgement">Entry and idle acknowledgement</h3>
-<p>The installed manifest uses Revit's default load context. Omit
-<code>ManifestSettings/UseRevitContext</code> or set it to <code>true</code>. The daemon sets
-<code>DBTOOLS_DAEMON_REVIT_ROLE</code> on its child before Revit starts. Test workers use
-<code>job</code>. Studio and fleet Dev Mode use <code>devmode</code>. A normal user launch has no
-role. The daemon can load after the installed add-in, so the entry checks the
-process role before loading any product dependency.</p>
+<p>The daemon starts Revit for hosted tests and loads its own copy of dbtools.
+The installed copy must then stay idle. Revit can load it before the daemon,
+so it does not look for the daemon. It reads an environment variable before
+it loads any other product assembly.</p>
 <ol>
-<li><code>AddinIdle.TryAcknowledge</code> checks <code>DBTOOLS_DAEMON_REVIT_ROLE</code> and the entry
-assembly's load context. For a nonempty role and the default context, it
-records <code>dbtools-daemon.IdleAddin:dbtools</code> with the assembly location.</li>
-<li>An acknowledged entry returns <code>Succeeded</code> immediately. Other entries
-validate the explicit AppContext user data directory, or the collectible
-runner's private directory, and enter <code>AppStartupBoundary.Start</code>.</li>
+<li><code>AddinIdle.TryAcknowledge</code> reads <code>DBTOOLS_DAEMON_REVIT_ROLE</code>, which the
+daemon sets on Revit's process. A normal launch has no value.</li>
+<li>With any value set, an entry in the default load context records its path
+under <code>dbtools-daemon.IdleAddin:dbtools</code>, returns <code>Succeeded</code> and does
+nothing more.</li>
+<li>Every other entry applies its
+<a href="overview.html#startup">user data directory</a> and calls
+<code>AppStartupBoundary.Start</code>.</li>
 </ol>
+<p>The installed copy must load in Revit's default context for this check. In
+the <code>.addin</code> manifest, omit <code>ManifestSettings/UseRevitContext</code> or set it to
+<code>true</code>.</p>
 <h3 id="hosted-tests-and-dev-mode">Hosted tests and Dev Mode</h3>
-<p>A separate load context lets the daemon start its copy while the installed
-entry stays idle. Hosted reload fixtures give App startup a private copy of the
-shipped tool folders. Startup and <strong>Reload Tools</strong> both scan that directory.
-The daemon runs the whole-add-in reload test in Revit on demand.
-See <a href="test-pipeline.html">Test Pipeline</a>.</p>
-<h3 id="sandbox">Sandbox</h3>
-<p>Sandbox validates the selected year before it starts WPF. See
-<a href="sandbox-validator.html">Sandbox Validator</a>.</p>
+<p>The daemon's copy runs in a separate load context while the installed entry
+stays idle. Hosted reload tests give App a private copy of the shipped tool
+folders. Startup and <strong>Reload Tools</strong> both scan that copy. See
+<a href="test-pipeline.html">Test Pipeline</a>.</p>
+<h3 id="how-discovery-finds-a-tool">How discovery finds a tool</h3>
+<ol>
+<li><code>ToolFolder.Discover</code> scans the shipped tree, then the drop-in tree. Each
+scan sorts folders ordinally.</li>
+<li>A folder needs a DLL with the folder's own name, ignoring case. The loader
+snapshots the DLLs at the top level of the folder. It ignores subfolders,
+satellite folders included.</li>
+<li>The loader reads <code>ToolManifestAttribute</code> from the entry DLL. It checks the
+Revit year against Core's build year, then the required dbtools major and
+minimum versions against <code>dbtools.ProductVersion</code> in Core.</li>
+<li>Only a compatible tool claims its ID. A later compatible copy becomes a <code>duplicate</code>
+error that names both DLL paths.</li>
+</ol>
+<h3 id="what-admission-checks">What admission checks</h3>
+<p>Admission reads metadata and IL from the snapshot. No tool code runs.</p>
+<ul>
+<li>The <code>moduleType</code> and each <code>commandType</code> of the manifest: defined in the tool
+DLL, derived from Core's <code>ToolModule</code> or <code>ToolCommand</code>, concrete, not an
+open generic, with a public parameterless constructor. A command type is
+also public. The build applies the same rules (<code>TypeActivation</code>).</li>
+<li>Every reference of the entry DLL, its private DLLs and embedded managed
+images. Each must resolve and match in identity.</li>
+<li>The <a href="../reference/reload-rules.html">reload rules</a>.</li>
+</ul>
+<p>Malformed metadata or IL refuses only the affected tool.</p>
+<h3 id="how-a-reference-binds">How a reference binds</h3>
+<p><code>ToolLoadContext.Load</code> looks in this order:</p>
+<ol>
+<li>The host map: App, Core and Presentation.</li>
+<li>The tool's own snapshot.</li>
+<li>The Revit and framework assemblies that admission used: <code>RevitAPI</code>,
+<code>RevitAPIUI</code>, <code>AdWindows</code> and <code>UIFramework</code>, the trusted .NET runtime and
+the Windows Desktop runtime.</li>
+</ol>
+<p>Any other name fails with <code>FileLoadException</code>, and so does a native DLL
+requested as a managed reference.</p>
+<p>A framework or Revit image must match the culture and public key token that
+the request gives, and meet or exceed its version. A Revit image must also
+match the major version.</p>
+<p>Windows Desktop assemblies take precedence over .NET Core facades of the same
+name. WPF can request further framework assemblies by name while it applies
+a template. They come from the same inventory.</p>
+<p>Admission refuses a framework or Revit reference if its load context already
+holds a same-named assembly from another path. A later request reports the
+same conflict.</p>
+<h3 id="how-a-tool-registers">How a tool registers</h3>
+<p>App registers shipped tools first. Each tool gets its own service provider.
+App checks the tool's contributions before it publishes any of them:</p>
+<table>
+<thead>
+<tr>
+<th>Contribution</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Panel</td>
+<td>Only shipped tools can use <strong>dbtools Settings</strong>.</td>
+</tr>
+<tr>
+<td>Command IDs, settings sections, pack keys, warning IDs</td>
+<td>Unique in the product. See the <a href="../developing/settings-packs.html#registration">settings checks</a>.</td>
+</tr>
+<tr>
+<td>Services</td>
+<td>An invalid descriptor or key fails that tool's provider and skips only that tool.</td>
+</tr>
+<tr>
+<td>Collections</td>
+<td>Register the element service. App rejects <code>IEnumerable&lt;T&gt;</code> and <code>IEnumerable&lt;&gt;</code> registrations.</td>
+</tr>
+<tr>
+<td>Alert templates</td>
+<td><code>IAlertBodyTemplateProvider.TemplateKeys</code> lists the keys. Each key is unique across the host and all tools.</td>
+</tr>
+</tbody>
+</table>
+<p>A tool can also add unkeyed <code>IViewActivationTask</code> and <code>StartupContribution</code>
+services. See <a href="../developing/hooks.html#the-iviewactivationtask-system">Hooks</a>.</p>
+<p>At startup, a panel that only drop-in tools use comes after the shipped panels
+and before <strong>dbtools Settings</strong>. A reload adds such a panel at the end of the
+tab.</p>
+<h2 id="data">DATA</h2>
+<p>App saves a verdict for each tool that passes the full binary check, one file
+for each tool ID, in <code>%APPDATA%\dbtools\cache\tool-admission\&lt;year&gt;\</code>. A
+matching verdict skips the binary rules at the next startup or reload.
+Reference checks still run.</p>
+<p>A verdict matches only if all of these are the same:</p>
+<ul>
+<li>the SHA-256 fingerprint of the tool's DLLs;</li>
+<li>the host map, and the versions and module version IDs of the framework and
+Revit images used;</li>
+<li>the names of the available framework and Revit assemblies;</li>
+<li>the assembly names of all tools in the scan;</li>
+<li><code>ToolBinaryRules.Version</code>. Raise it when the binary contract changes.</li>
+</ul>
+<p>A missing, unreadable, damaged or stale verdict runs the full check
+(<code>ToolAdmissionVerdictsTests</code>).</p>
+<h2 id="diagnostics">DIAGNOSTICS</h2>
+<table>
+<thead>
+<tr>
+<th>Failure</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Shipped tools directory missing or unreadable</td>
+<td>Startup fails.</td>
+</tr>
+<tr>
+<td>Drop-in directory missing</td>
+<td>No drop-in tools and no message.</td>
+</tr>
+<tr>
+<td>Drop-in directory unreadable</td>
+<td>Startup continues and reports the error.</td>
+</tr>
+<tr>
+<td>Tool fails discovery, admission or registration</td>
+<td>The tool is skipped. The <strong>Tool startup errors</strong> banner names it.</td>
+</tr>
+<tr>
+<td>View activation task faulty at startup</td>
+<td>The tool loses all its tasks. Its commands stay available.</td>
+</tr>
+<tr>
+<td>View activation task faulty during a reload</td>
+<td>App refuses the tool.</td>
+</tr>
+<tr>
+<td>Alert provider fails while an alert opens</td>
+<td>The log names the tool. The other providers still apply.</td>
+</tr>
+</tbody>
+</table>
+<p>Shipped alert templates and theme resources take precedence. A drop-in
+template serves only the body types that shipped providers leave unclaimed,
+so a drop-in brings its own templates and named resources.</p>
 <h2 id="tests">TESTS</h2>
-<p><code>ToolDiscoveryTests</code> registers a drop-in command and checks
-that a matching shipped DLL claims its ID. It deletes the selected source DLL
-while the tool is active. <code>ToolModuleCatalogTests</code> checks year and host-name
-rejection, replaced private DLLs and stack traces with embedded symbols.
-<code>ToolLoadContextTests</code> checks host and snapshot precedence, the admitted
-bindings, and release of host assemblies and unbound snapshot bytes.
-<code>AppToolModuleRegistrarTests</code> covers registration conflicts, descriptor validation,
-provider rebuilds, view task validation and alert resource lookup.
-<code>AddinIdleTests</code> checks the idle condition. <code>MergeReferenceGuardTests</code>
-checks reference rejection. <code>AddinEntryProcessTests</code> loads the staged entry
-in one process with HelixToolkit 2.24 and Serilog 2.0 identities, loaded
-before and after dbtools, and checks that every bind succeeds.</p>
-<p><code>DevModeLifetimeAnalyzerTests</code> checks Revit events, dispatcher calls and the
-window-show ban. <code>AssemblyResolverSafetyTests</code> exercises the Sandbox candidate
-and runtime resolvers with compatible and mismatched assembly identities.
-<code>SettingsPanelBlockTests</code> checks change notifications on the Settings binding
-sources. <code>ShippedToolLifecycleTests</code> checks registration, retirement, collection
-and reloading for each shipped tool on Linux.
-Windows acceptance also opens real Sandbox windows during tool retirement.</p>
+<table>
+<thead>
+<tr>
+<th>Test class</th>
+<th>Checks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ToolDiscoveryTests</code></td>
+<td>A drop-in command registers, a shipped DLL claims its ID, and the source DLL can be deleted while the tool is active.</td>
+</tr>
+<tr>
+<td><code>ToolModuleCatalogTests</code></td>
+<td>Year and host-name rejection, replaced private DLLs, stack traces with embedded symbols.</td>
+</tr>
+<tr>
+<td><code>ToolLoadContextTests</code></td>
+<td>Host and snapshot precedence, admitted bindings, release of host assemblies and unbound bytes.</td>
+</tr>
+<tr>
+<td><code>ToolAdmissionVerdictsTests</code></td>
+<td>Verdict reuse and fallback to the full check.</td>
+</tr>
+<tr>
+<td><code>AppToolModuleRegistrarTests</code></td>
+<td>Registration conflicts, descriptor validation, provider rebuilds, view tasks and alert resources.</td>
+</tr>
+<tr>
+<td><code>AddinIdleTests</code></td>
+<td>The idle condition.</td>
+</tr>
+<tr>
+<td><code>MergeReferenceGuardTests</code></td>
+<td>Rejection of references to merged assemblies.</td>
+</tr>
+<tr>
+<td><code>AddinEntryProcessTests</code></td>
+<td>Every bind succeeds with HelixToolkit 2.24 and Serilog 2.0 identities loaded before or after dbtools.</td>
+</tr>
+<tr>
+<td><code>AssemblyResolverSafetyTests</code></td>
+<td>The Sandbox resolvers with matching and mismatched identities.</td>
+</tr>
+</tbody>
+</table>
+<p><code>AddinEntryProcessTests</code> and <code>AssemblyResolverSafetyTests</code> are in
+<code>testing/dbtools.Distribution.Tests/</code> and need the staged product. See
+<a href="test-pipeline.html">Test Pipeline</a>. The others run without Revit:</p>
+<pre><code class="lang-bash">dotnet test src/dbtools.App/Tests/dbtools.App.Pure.Tests.csproj
+dotnet test src/dbtools.Core/Tests/dbtools.Core.Pure.Tests.csproj
+dotnet test src/dbtools.Presentation/Tests/dbtools.Presentation.Pure.Tests.csproj
+dotnet test testing/dbtools.Build.Tests/dbtools.Build.Tests.csproj
+</code></pre>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="overview.html#contracts">Architecture overview</a>,
 <a href="reloadable-addin-contract.html">Reloadable Add-In Contract</a>,
-<a href="../projects/core.html#dispatcher-operation-retirement">Dispatcher operation retirement</a>,
-<a href="theme-system.html">Theme System</a></p>
+<a href="build-pipeline.html">Build Pipeline</a> for versions and hashes,
+<a href="sandbox-validator.html">Sandbox Validator</a>,
+<a href="../../user-guide/adding-tools.html">Add a tool</a></p>
 
 </article>
 

@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+      <title>SGT Storage and Update | dbtools </title>
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <meta name="title" content="SGT Storage and Update | dbtools ">
+      
+      
+      <link rel="icon" href="../../../images/favicon.ico">
+      <link rel="stylesheet" href="../../../public/docfx.min.css">
+      <link rel="stylesheet" href="../../../public/main.css?v=20261229b">
+      <meta name="docfx:navrel" content="../../../toc.html">
+      <meta name="docfx:tocrel" content="../../toc.html">
+      
+      <meta name="docfx:rel" content="../../../">
+      
+      
+      
+      <meta name="loc:inThisArticle" content="In this article">
+      <meta name="loc:searchResultsCount" content="{count} results for &quot;{query}&quot;">
+      <meta name="loc:searchNoResults" content="No results for &quot;{query}&quot;">
+      <meta name="loc:tocFilter" content="Filter by title">
+      <meta name="loc:nextArticle" content="Next">
+      <meta name="loc:prevArticle" content="Previous">
+      <meta name="loc:themeLight" content="Light">
+      <meta name="loc:themeDark" content="Dark">
+      <meta name="loc:themeAuto" content="Auto">
+      <meta name="loc:changeTheme" content="Change theme">
+      <meta name="loc:copy" content="Copy">
+      <meta name="loc:downloadPdf" content="Download PDF">
+
+      <script type="importmap">{"imports": {"./../../../public/main.js": "./../../../public/main.js?v=20261229b"}}</script>
+      <script type="module" src="./../../../public/docfx.min.js"></script>
+
+  </head>
+
+  <body class="tex2jax_ignore" data-layout="conceptual" data-yaml-mime="">
+    <header class="bg-body border-bottom">
+      <nav id="autocollapse" class="navbar navbar-expand-md" role="navigation">
+        <div class="container-xxl flex-nowrap">
+          <a class="navbar-brand" href="../../../index.html">
+            <img id="logo" src="../../../images/logo.png" alt="dbtools" width="32" height="32">
+            dbtools
+          </a>
+          <button class="btn btn-lg d-md-none border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navpanel" aria-controls="navpanel" aria-expanded="false" aria-label="Toggle navigation">
+            <i class="bi bi-three-dots"></i>
+          </button>
+          <div class="collapse navbar-collapse" id="navpanel">
+            <div id="navbar">
+              <form class="search" role="search" id="search">
+                <i class="bi bi-search"></i>
+                <input class="form-control" id="search-query" type="search" disabled placeholder="Search" autocomplete="off" aria-label="Search">
+              </form>
+            </div>
+          </div>
+        </div>
+      </nav>
+    </header>
+
+    <main class="container-xxl">
+      <div class="toc-offcanvas">
+        <div class="offcanvas-md offcanvas-start" tabindex="-1" id="tocOffcanvas" aria-labelledby="tocOffcanvasLabel">
+          <div class="offcanvas-header">
+            <h5 class="offcanvas-title" id="tocOffcanvasLabel">Table of Contents</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#tocOffcanvas" aria-label="Close"></button>
+          </div>
+          <div class="offcanvas-body">
+            <nav class="toc" id="toc"></nav>
+          </div>
+        </div>
+      </div>
+
+      <div class="content">
+        <div class="actionbar">
+          <button class="btn btn-lg border-0 d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#tocOffcanvas" aria-controls="tocOffcanvas" aria-expanded="false" aria-label="Show table of contents">
+            <i class="bi bi-list"></i>
+          </button>
+
+          <nav id="breadcrumb"></nav>
+        </div>
+
+        <article data-uid="">
+<h1 id="sgt-storage-and-update">SGT Storage and Update</h1>
+
+<h2 id="name">NAME</h2>
+<p>sgt storage and update - persistence schemas, model updates and retirement</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="lang-text">source    src/Tools/Structural/SGT/
+assembly  dbtools.SGT
+types     SystemRepository, SystemStorageMapper, WallSystemWriter, VerticalSectionTurn, CommittedWrite
+</code></pre>
+<h2 id="description">DESCRIPTION</h2>
+<p>SGT stores each placed wall system in one <code>DataStorage</code> entity and tags every framing member with its system ID and role.
+During Update, SGT matches planned members to owned elements by role and tag identity, adjusts matched members in place without replacing them, creates unmatched segments and deletes obsolete recorded owners.
+Retirement either deletes recorded members (<strong>Delete System</strong>) or strips system tags (<strong>Deconstruct</strong>) inside the session transaction group.
+See <a href="sgt.html">dbtools.SGT</a> for session lifecycle and diagnostics, and <a href="sgt-geometry.html">SGT Geometry and Orientation</a> for geometry and Reference Level rules.</p>
+<h2 id="contracts">CONTRACTS</h2>
+<h3 id="update-matching-and-preservation">Update matching and preservation</h3>
+<ul>
+<li><strong>Selection and ownership.</strong> Selection requires Structural Framing with the SGT tag marker and a system ID. Update matches each role and tag identity to the last placed member's <code>UniqueId</code>.</li>
+<li><strong>Conflict and missing-tag guards.</strong> Update refuses to create a member if an unrecorded tag already occupies an unowned identity. It leaves unrecorded framing unchanged and stops if a saved owner exists without a matching system tag.</li>
+<li><strong>Held openings.</strong> A held opening keeps its saved geometry and owner IDs even if its framing moves or disappears; a missing owner can be recreated when the hold ends.</li>
+<li><strong>In-place updates.</strong> Update never replaces a matched member, preserving its <code>ElementId</code>, <code>UniqueId</code> and instance parameters such as Mark and Comments. It sets type, straight curve, rotation, Flip, Y/Z justification, zero Y/Z offsets, disallowed end joins, girt extensions and tag, reporting <code>Moved</code>. A straight match is written only when its live curve, type, orientation, offsets, joins or girt extensions differ.</li>
+<li><strong>Curve straightening.</strong> A bound arc on an editable location curve takes the straight curve; because Revit changes cross-section rotation for the curve change, Update regenerates before writing rotation. Splines, ellipses, unbound curves and read-only location curves fail with <code>Update/LocationMissing</code>.</li>
+<li><strong>Created and deleted members.</strong> A target without a matching owned member (such as an added segment after a segment-count change) creates a member, enters the record with its own <code>UniqueId</code> and reports <code>Recreated</code>. Obsolete recorded owners are deleted.</li>
+<li><strong>Rollback.</strong> Any failed check, write or commit rolls back Update; the session transaction group owns Undo.</li>
+</ul>
+<h3 id="vertical-jamb-section-turn">Vertical jamb section turn</h3>
+<p>Revit orients a vertical jamb's section from a direction stored in the instance and carried through curve edits, so straightening a curved jamb can turn its section while Cross-Section Rotation keeps its parameter value.
+A jamb straightened from an arc on a wall at angle beta to the internal X/Y axes turns by about <code>0.5 * sin(2 * beta) * (1 - cos(phi))</code>, where phi is the angle between the arc's end tangent and its chord.</p>
+<ul>
+<li><strong>Turn measurement.</strong> <code>VerticalSectionTurn</code> measures the largest planar side face against the wall direction, modulo a quarter turn, with a tolerance of <code>1e-6</code> rad. A turn past 45 degrees reads as its complement (occurring only for an arc sweeping more than about 250 degrees) and a quarter turn reads as square. A solid with no planar side face has no measured turn; a fresh placement leaves this face square to the wall.</li>
+<li><strong>Single-pass correction.</strong> After Update writes a jamb, it measures the turn. If there is no planar side face or the turn is zero, Update leaves the jamb unchanged and succeeds. If a nonzero turn is measured, Update adjusts Cross-Section Rotation once and fails with <code>Writer/OrientationApplyFailed</code> if the section stays turned or loses its planar side face.</li>
+<li><strong>Match comparison.</strong> The match check compares a jamb's rotation as its measured section: the parameter's quarter turns from the target rotation minus the measured turn, or the parameter alone when no turn is measured. A turned jamb therefore reports <code>Moved</code>, while a corrected jamb whose parameter differs from a fresh placement's value matches.</li>
+</ul>
+<h2 id="flow">FLOW</h2>
+<h3 id="place-update-and-retire">Place, Update and retire</h3>
+<ol>
+<li><strong>Draft completion.</strong> Place, Update and Review Changes first finish any active opening draft. A rejected draft stops the command and preserves its input.</li>
+<li><strong>Recompute and preflight guards.</strong> Place and Update refuse a recompute that would alter committed framing, logging and showing the exception once per plan version. Failed preflight leaves the window open.</li>
+<li><strong>Single write transaction.</strong> <code>WallSystemWriter</code> updates members, tags and the stored system in one transaction. Analysis reports progress inline to the active overlay; placement reports progress synchronously and monotonically. Writes wait for the progress paint frame to exit.</li>
+<li><strong>Gate and cancellation checks.</strong> <code>CommittedWrite</code> links <code>ToolContext.Stopping</code> into its cancellation token so any write requested after tool retirement begins cancels before opening a transaction. A write refused or aborted by the dispatcher without caller cancellation reports <code>Transaction/NotCommitted</code> with the transaction name.</li>
+<li><strong>Settlement.</strong> A successful write closes the session with commit; a failed or canceled write closes with rollback. Session finalization releases the preview and window before settling the transaction group. UI-state saving runs independently and cannot gate the model commit.</li>
+</ol>
+<p>Retirement rules:</p>
+<ul>
+<li><strong>Confirmation and scope.</strong> Retirement prompts use the analyzed or stored wall type. <strong>Delete System</strong> removes tagged members recorded by <code>UniqueId</code>, detaches unrecorded members and counts existing owners without a matching tag separately while leaving them unchanged. <strong>Deconstruct</strong> removes only the system's tags.</li>
+<li><strong>Missing or case-variant storage.</strong> A missing or unreadable system record permits only <strong>Deconstruct</strong>, because <strong>Delete System</strong> needs the saved member list to distinguish originals from Revit copies. A storage name differing only in capitalization permits <strong>Delete System</strong> when its saved member list is readable.</li>
+<li><strong>Safety checks.</strong> Any dependent deletion of other structural framing rolls back the transaction. If targets, actions or the recovery mode change after confirmation, the transaction refuses with <code>Retirement/TargetsChanged</code>.</li>
+</ul>
+<h2 id="data">DATA</h2>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>System</td>
+<td>One <code>DataStorage</code> named <code>dbtools_SGT_System_&lt;SystemId&gt;</code> (GUID without hyphens), schema <code>dbtools_SGT_SystemV2</code> (GUID <code>87a71e39-0771-4e55-8575-084c51b2facc</code>), fields <code>SystemIdString</code> and <code>DataJson</code>. <code>DataJson</code> holds format v4 <code>SystemData</code> (placed state, decision ledger, settings); <code>ReferenceLevelUniqueId</code> is required.</td>
+</tr>
+<tr>
+<td>Project pick</td>
+<td><code>DataStorage</code> and schema both named <code>dbtools_SGT_Project</code> (GUID <code>f0da4d51-8703-40fb-834f-f8f18cd0a876</code>), field <code>ReferenceLevelUniqueId</code>. Duplicate rows read the live pick from the lowest ordinal storage <code>UniqueId</code>. Place/Update merges duplicates and clears stale picks in the framing transaction; Place saves a changed selection. An invalid schema or misnamed row logs at Debug, warns without touching project storage and keeps the framing and system commit; a transaction refusal during commit rolls back the entire transaction.</td>
+</tr>
+<tr>
+<td>Member tag</td>
+<td>Schema <code>dbtools_SGT</code> (GUID <code>4a265d21-dc7d-4f58-a135-6620d53056a1</code>): <code>Tag</code> (<code>SGT</code>), <code>SystemId</code>, <code>MemberRole</code> (<code>girt</code>, <code>head</code>, <code>sill</code>, <code>jamb_left</code>, <code>jamb_right</code>) and <code>ConfigJson</code>.</td>
+</tr>
+<tr>
+<td>Mode</td>
+<td><code>Standard</code> uses the wall bottom; <code>Foundation</code> uses the host or linked foundation wall top and a 20'-0&quot; band. Stored as <code>placementMode</code>.</td>
+</tr>
+<tr>
+<td><code>MemberRules</code></td>
+<td><code>AutoSeedSpacing</code> 5'-0&quot;, <code>MinimumLength</code> 6&quot;.</td>
+</tr>
+<tr>
+<td>UI state</td>
+<td><code>%APPDATA%\dbtools\cache\sgt\ui-state.json</code> stores panel expansion, opening column widths and Bulk Edit preferences.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="strict-storage-and-recovery-rules">Strict storage and recovery rules</h3>
+<ul>
+<li><strong>Format validation.</strong> IDs are signed 64-bit integers. <code>SystemStorageMapper</code> accepts format v4 only and requires all transport fields; unknown fields, numeric enum tokens and payloads over 4,000,000 characters fail. There is no schema migration.</li>
+<li><strong>Unsupported formats and older tags.</strong> Unsupported system formats with tagged framing keep storage and tags until explicit recovery. Current tags identify a system by ID; older tags identify SGT ownership by schema identity only. Recovery from older tags, incompatible SGT tag schemas or invalid system IDs affects the selected members and offers <strong>Deconstruct</strong> only when the tag schema grants write access. Revit tag read exceptions are logged and the affected members are skipped.</li>
+<li><strong>Orphaned storage cleanup.</strong> SGT discards unsupported storage when no recoverable framing can belong to it, provided all user worksets are open and the framing inventory can be read. Entities whose schema denies SGT write access remain untouched. Cleanup commits only with the session group; a cleanup failure leaves storage intact, logs the cause and allows editing or recovery to continue.</li>
+<li><strong>Storage name and identity errors.</strong> Load and save require the canonical storage name. Retirement accepts a case-variant name on a unique current storage row whose entity identifies the same system; Load reports that row as <code>SystemRepository/StorageNameCaseMismatch</code> and Edit offers recovery. Duplicate rows, an entity declaring another system, an invalid current schema or a row with a non-writable SGT schema report <code>SystemRepository/IdentityMismatch</code> with no recovery.</li>
+<li><strong>Entity and schema boundaries.</strong> Retirement removes only SGT storage entities and deletes the <code>DataStorage</code> carrier only when no schemas remain, leaving the project pick and other tools' entities intact. Schema name and vendor comparisons ignore case. Current storage and tag schemas require public read and write access; framing whose current tag schema fails validation becomes a selected-member recovery target.</li>
+</ul>
+<h2 id="tests">TESTS</h2>
+<pre><code class="lang-bash">dotnet test src/Tools/Structural/SGT/Tests/dbtools.SGT.Portable.Pure.Tests.csproj
+dotnet test src/Tools/Structural/SGT/Tests/dbtools.SGT.Pure.Tests.csproj
+dotnet test src/Tools/Structural/SGT/Tests/dbtools.SGT.Local.Tests.csproj -p:RevitYear=2026
+</code></pre>
+<p>Key fixtures: <code>SystemStorageMapperTests</code>, <code>SystemRepositoryTests</code>, <code>SgtWindowSessionTests</code>, <code>CommittedWriteTests</code>.
+See <a href="sgt.html#tests">dbtools.SGT tests</a> for the full suite and model paths.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="sgt.html">dbtools.SGT</a>,
+<a href="sgt-geometry.html">SGT Geometry and Orientation</a>,
+<a href="../../architecture/revit-execution-and-progress-overlay.html">Revit Execution</a></p>
+
+</article>
+
+
+        <div class="next-article d-print-none border-top" id="nextArticle"></div>
+
+      </div>
+
+      <div class="affix">
+        <nav id="affix"></nav>
+      </div>
+    </main>
+
+    <div class="container-xxl search-results" id="search-results"></div>
+
+    <footer class="border-top text-secondary">
+      <div class="container-xxl">
+        <div class="flex-fill">
+          dbtools - Revit Add-in Toolkit
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -90,74 +90,122 @@
 view             EmbeddedResource
 runner           src/dbtools.Sandbox/dbtools.Sandbox.csproj
 </code></pre>
+<h2 id="description">DESCRIPTION</h2>
+<p>Sandbox opens the windows of the staged tools without Revit. It shows them in a
+catalog, captures images of them and <a href="../architecture/sandbox-validator.html">validates</a>
+them. There are two ways to give it a window:</p>
+<ul>
+<li>A <strong>manifest window</strong> uses a raw XAML view and a design-time view model with
+sample data. Register it under <code>sandboxWindows</code> and supply a view scope if needed.</li>
+<li>A <strong>contributed case</strong> is code in the tool's module. It opens a window with a
+production session, sample inputs and a chosen state. Use it when a static view
+model cannot show that state.</li>
+</ul>
 <h2 id="prerequisites">PREREQUISITES</h2>
-<p>Prepare a raw tool view and a constructible design-time view model with
-sample data. To open the staged window, use Windows with the matching
-Revit year installed.</p>
+<ul>
+<li>A raw tool view, which is XAML that the tool DLL embeds as text and loads at run time.</li>
+<li>A view model that can be constructed with sample data and without a Revit document.</li>
+<li>To open the staged window: Windows with the matching Revit year installed.</li>
+</ul>
 <h2 id="steps">STEPS</h2>
 <h3 id="register-a-window">Register a window</h3>
 <ol>
-<li>Embed the XAML in the tool project. Use the same raw view for the tool
-window and the Sandbox preview.</li>
-<li>Add a <code>sandboxWindows</code> entry to <code>manifest.yml</code>. Give it a stable <code>id</code>
-and put the exact logical name in <code>xamlResource</code>. Declare the design-time
-type, assembly and visibility. See
-<a href="../reference/manifest-yml.html#sandbox-windows">Sandbox manifest fields</a>
-for optional fields and defaults.
-The Sandbox reads the preview entry from the staged tool DLL.</li>
-<li>Give the design-time type a parameterless constructor. A <code>Public</code> type
-needs a public constructor. An <code>Internal</code> type can use a nonpublic
-constructor. Keep sample data independent of Revit documents. Bind
-display-only commands to <code>NoOpCommand.Instance</code>.</li>
-<li>For a window that needs a production session with sample inputs, implement
-<code>ISandboxWindowContributor</code> on the module. Return unique case IDs. Use the
-optional <code>Prepare</code> callback for state checks and register owned cleanup
-on the session.</li>
-<li>For a pack whose registration needs Revit data, implement
-<code>ISandboxSettingsPackContributor</code>. Register the production pack with
-sample inputs in <code>RegisterSandboxSettingsPack</code>. Give it the sample project
-only when the host context carries a <code>SandboxProject</code>
-(<code>TryGetApplication&lt;SandboxProject&gt;</code>), so Settings shows the pack with and
-without an open project.</li>
+<li>Embed the XAML in the tool project. Use the same raw view for the tool window and
+the Sandbox preview.</li>
+<li>Add a <code>sandboxWindows</code> entry to <code>manifest.yml</code>. Give it a stable <code>id</code> and put the
+exact logical name in <code>xamlResource</code>. Declare the design-time type, its assembly and
+its visibility. See
+<a href="../reference/manifest-yml.html#sandbox-windows">Sandbox manifest fields</a> for the
+optional fields and defaults. Sandbox reads the entry from the staged tool DLL.</li>
+<li>Give the design-time type a parameterless constructor. A <code>Public</code> type needs a public
+constructor. An <code>Internal</code> type can use a nonpublic one. Bind display-only commands
+to <code>NoOpCommand.Instance</code>.</li>
 </ol>
-<p>For a manifest view with scoped parts, implement <code>CreateViewScope</code> on the
-owning module's <code>ISandboxWindowContributor</code>. Use <code>SandboxWindowSpec</code> to
-select the registrations for the window. Create a scope for each session
-with <code>ToolModuleCatalog.CreateViewScope</code> and the assembly that embeds the
-view. The session owns the scope.</p>
-<p>Use <code>SandboxWindowContext.WaitForQueuedWindowWork</code> when a sample needs a
-queued callback to finish before it checks the window's state.</p>
-<p>Use <code>SandboxWindowContext.CreateWindowServices</code> to start a window case with
-logging, ownership, the window factory, <code>IWpfDispatcher</code> and shared settings
-services. The dispatcher targets the Sandbox owner. Register the case's
-sample inputs on that collection. Register the case's <code>IKeyedBannerNotifier</code>
-to supply both keyed and unkeyed banner notifications.</p>
-<p>For file-backed settings, call <code>CreateWindowServices(settingsPath)</code>.
-The provider reads and writes the settings file at that path.
-Seed sample settings before the call and register the packs on the returned collection.
-Register cleanup for temporary files on the session.</p>
-<p>Use <code>SandboxWindowContext.ShowProgress</code> to show an immediate progress overlay
-that retires with the session. Use <code>SandboxWindowContext.ShowBanner</code> in a
-case's prepare step to show a banner over the open window; the banner
-retires with the session. Use <code>SandboxWindowContext.WaitUntilRendered</code> at the
-end of a prepare step that attaches a 3D preview, with the session and a
-condition such as <code>IStructuralPreview3D.IsScenePresented</code> or a visible
-unavailable placeholder: it pumps WPF frames until the condition holds after a
-frame and again after the layout and render work queued behind that frame, and
-fails after 10 seconds. The Sandbox waits for the same condition again before
-it writes a capture and when it finishes checking the window. A condition
-can add <code>SandboxWindowContext.ShowsDrawnScene</code>, true when the 3D image of a
-preview, drawn the way a capture draws it from its own origin, shows more than
-one color outside the square where Helix draws the ViewCube (its placement,
-size and DPI), so that a blank 3D surface fails the case. The capture shows the
-3D image that this check verified last (<code>SandboxWindowContext.WithDrawnScenes</code>)
-and does not read the 3D surface again. Use
-<code>SandboxWindowContext.ClickPreview</code> and <code>SandboxWindowContext.HoverPreview</code> to
-click or hover a 3D preview where a world point shows.
-Wrap a case's open step in <code>SandboxWindowContext.OpenInLightTheme</code> to open
-the window in the light theme; the previous theme returns when the session
-closes. Call <code>SandboxWindowContext.RequireLightTheme</code> first in the case's
-prepare step; it fails unless the view loads the light brush dictionary and not the dark one.</p>
+<p>If the view has scoped parts, also implement <code>CreateViewScope</code> on the module's
+<code>ISandboxWindowContributor</code>. Select the registrations for the window from its
+<code>SandboxWindowSpec</code>. Create one scope for each session with
+<code>ToolModuleCatalog.CreateViewScope</code> and the assembly that embeds the view. The session
+owns the scope.</p>
+<h3 id="add-a-case-with-sample-inputs">Add a case with sample inputs</h3>
+<ol>
+<li>Implement <code>ISandboxWindowContributor</code> on the module. Return at least one case and
+give each case a unique ID.</li>
+<li>In the case's open step, start from <code>SandboxWindowContext.CreateWindowServices</code>. It
+supplies logging, window ownership, the window factory and shared settings services.
+Its <code>IWpfDispatcher</code> uses the Sandbox owner's dispatcher. Register sample inputs
+on the collection.</li>
+<li>Use the optional <code>Prepare</code> callback to bring the open window to its state and to
+check that state.</li>
+<li>Register cleanup on the session. This includes temporary files.</li>
+</ol>
+<p><code>SandboxWindowContext</code> has these helpers:</p>
+<table>
+<thead>
+<tr>
+<th>To</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Read and write a settings file</td>
+<td><code>CreateWindowServices(settingsPath)</code>. Write the sample settings before the call, and register the packs on the returned collection.</td>
+</tr>
+<tr>
+<td>Supply banner notifications</td>
+<td>Register the case's <code>IKeyedBannerNotifier</code>. It serves keyed and unkeyed banners.</td>
+</tr>
+<tr>
+<td>Wait for a queued callback</td>
+<td><code>WaitForQueuedWindowWork</code>, before you check the state. It fails after 15 seconds.</td>
+</tr>
+<tr>
+<td>Show a progress overlay</td>
+<td><code>ShowProgress</code> attaches and shows it immediately. The overlay retires with the session.</td>
+</tr>
+<tr>
+<td>Show a banner over the open window</td>
+<td><code>ShowBanner</code>, in the prepare step. The banner retires with the session.</td>
+</tr>
+<tr>
+<td>Click or hover a 3D preview at a world point</td>
+<td><code>ClickPreview</code> and <code>HoverPreview</code>. They fail if the point does not show.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="preview-both-themes">Preview both themes</h3>
+<p>The catalog opens manifest windows in the dark theme and has no theme switch.
+Add a light-theme case for captures. This example from <code>GmWindowSandbox.CreateCases</code>
+uses the manifest window for Global Mapper.</p>
+<pre><code class="lang-csharp">new SandboxWindowCase(
+    &quot;dbtools.GM.light&quot;,
+    () =&gt; context.OpenInLightTheme(() =&gt; context.OpenCatalogWindow(&quot;dbtools.GM.Main&quot;)),
+    SandboxWindowContext.RequireLightTheme)
+</code></pre>
+<p><code>RequireLightTheme</code> checks the view's brush dictionaries. Closing the session
+restores the prior theme. Use <a href="../projects/sandbox.html#window-captures">window captures</a>
+to save the manifest window and the light-theme case.</p>
+<h3 id="wait-for-a-3d-preview">Wait for a 3D preview</h3>
+<p>A 3D preview draws after the window opens. End the prepare step with
+<code>SandboxWindowContext.WaitUntilRendered</code>, the session and a condition. Use
+<code>IStructuralPreview3D.IsScenePresented</code> or a visible placeholder for an unavailable
+preview as the condition.</p>
+<ul>
+<li>The wait pumps WPF frames until the condition holds after a frame, and again after the
+layout and render work queued behind that frame. It fails after 10 seconds.</li>
+<li>Sandbox waits for the same condition again before it writes a capture and when it
+finishes checking the window.</li>
+</ul>
+<p>To fail a case whose 3D surface is blank, add <code>SandboxWindowContext.ShowsDrawnScene</code> to
+the condition. It draws the 3D image from its own origin, as a capture does. It is true
+when that image has more than one color outside the square where Helix draws the
+ViewCube. The capture shows the image that this check verified last
+(<code>SandboxWindowContext.WithDrawnScenes</code>) and does not read the 3D surface again.</p>
+<h3 id="add-a-settings-pack-that-needs-revit-data">Add a settings pack that needs Revit data</h3>
+<p>Implement <code>ISandboxSettingsPackContributor</code>. Register the production pack with sample
+inputs in <code>RegisterSandboxSettingsPack</code>. Settings shows the pack with and without an open
+project, so supply the sample project only when the host context carries a
+<code>SandboxProject</code> (<code>TryGetApplication&lt;SandboxProject&gt;</code>).</p>
 <h3 id="build-and-run">Build and run</h3>
 <ol>
 <li><p>Stage the product and build Sandbox for the same year.</p>
@@ -171,15 +219,18 @@ dotnet build build/Build.proj -t:BuildSandbox -p:RevitYear=2026
 </li>
 </ol>
 <h2 id="check">CHECK</h2>
-<p>Open the registered window in the catalog and inspect the sample state.
-For unattended validation, use <code>--headless</code> with <code>--revit-reference-dir</code>.
-See <a href="../architecture/sandbox-validator.html">Sandbox Validator</a> for the
-command and failure report. For full Windows acceptance, use
-<a href="testing-tools.html#distribution-acceptance">Distribution acceptance</a>.</p>
+<ol>
+<li>Open the manifest window in the catalog. Use captures to inspect contributed cases.</li>
+<li>Run the <a href="../architecture/sandbox-validator.html#run-it-by-hand">Sandbox Validator</a>. It
+checks the window without a person and reports each failure.</li>
+<li>For full Windows acceptance, use
+<a href="testing-tools.html#distribution-acceptance">Distribution acceptance</a>.</li>
+</ol>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="modularity.html#tool-window-sessions">Tool-window sessions</a>,
 <a href="../architecture/theme-system.html">Theme System</a>,
-<a href="../projects/sandbox.html">Sandbox</a></p>
+<a href="../projects/sandbox.html">Sandbox</a>,
+<a href="../architecture/sandbox-validator.html">Sandbox Validator</a></p>
 
 </article>
 

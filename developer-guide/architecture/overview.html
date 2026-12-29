@@ -93,11 +93,15 @@ years     Revit 2026 (2026.5+), 2027: net10.0-windows  (build/Distribution/Revit
 placement docs/CANON.md          (where each kind of code belongs)
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>Revit loads <code>dbtools.dll</code> through <code>dbtools-&lt;year&gt;.addin</code>. Its App code builds the
-services and the ribbon. It discovers shipped and drop-in tools at
-startup. The manifest names each tool's panel.</p>
-<p>The daemon (dbtools-daemon) starts Revit for hosted tests. In Dev Mode, it
-reloads each new build into a running Revit.</p>
+<p>Revit loads one add-in, <code>dbtools.dll</code>, through <code>dbtools-&lt;year&gt;.addin</code>. This assembly is
+called App. At startup, App builds the shared services, finds the tools and makes a ribbon button
+for each command.</p>
+<p>Each tool is its own assembly with its own load context, so dbtools can reload one tool while
+Revit runs. A tool uses two shared assemblies: Core to work with Revit safely, and
+Presentation for its windows. Its <code>manifest.yml</code> names its panel and commands.</p>
+<p>The Sandbox opens the same tool windows without Revit. The daemon (dbtools-daemon) is a
+separate product. It starts Revit for hosted tests, and in Dev Mode it reloads each new build into
+a running Revit.</p>
 <h2 id="structure">STRUCTURE</h2>
 <p><img src="../../images/assembly-references.svg" alt="Revit loads dbtools.dll, which references Core and Presentation and discovers the tool assemblies. Tools reference Core and Presentation. Core references Presentation."></p>
 <table>
@@ -136,14 +140,16 @@ reloads each new build into a running Revit.</p>
 </tr>
 </tbody>
 </table>
-<p>Desktop projects target <code>net10.0-windows</code> (<code>$(DBT_RevitTargetFramework)</code>),
-and <code>$(RevitYear)</code> selects the Revit API references and
-output folder. Core, GM and SGT also build for <code>net10.0</code>, without WPF or the
-Revit API, for portable pure tests.
-<code>Directory.Build.targets</code> defines the compilation symbol
-<code>REVIT2027_OR_GREATER</code> for every project built with <code>RevitYear</code> 2027 or later;
-native API references introduced in Revit 2027 compile only under that symbol.
-Use the <a href="../projects/core.html">host capability contract</a> for operation availability.</p>
+<h3 id="target-frameworks-and-revit-years">Target frameworks and Revit years</h3>
+<ul>
+<li>Desktop projects target <code>net10.0-windows</code> (<code>$(DBT_RevitTargetFramework)</code>). <code>$(RevitYear)</code>
+selects the Revit API references and the output folder.</li>
+<li>Core, GM and SGT also build for <code>net10.0</code>, without WPF or the Revit API, for portable pure tests.</li>
+<li><code>Directory.Build.targets</code> defines <code>REVIT2027_OR_GREATER</code> for every project built with
+<code>RevitYear</code> 2027 or later. An API that Revit 2027 introduced compiles only under that symbol.</li>
+<li>To ask whether an operation is available, use the
+<a href="../projects/core.html">host capability contract</a>.</li>
+</ul>
 <h2 id="contracts">CONTRACTS</h2>
 <p>Each rule names its check, if any.</p>
 <ol>
@@ -153,7 +159,7 @@ Revit API. Built-in and standalone tools use the public API of Core and
 Presentation. Core grants internal access to App, Sandbox and test
 assemblies.</li>
 <li><strong>Presentation.</strong> Presentation uses WPF. It owns the merged HelixToolkit,
-Serilog and Microsoft.Extensions libraries in <code>AssemblyMerges.props</code>.
+SharpDX, Serilog and Microsoft.Extensions libraries.
 It never references App, Core, a tool or the Revit API.
 <code>AssemblyMergeTests</code> and <code>HelixMergeArtifactContractTests</code> check
 parts of rules 1 and 2.</li>
@@ -186,20 +192,10 @@ BCL, so it works before Core loads.</li>
 the copy of <code>dbtools.dll</code> in the default context stays idle. It stores
 its path in the AppContext data <code>dbtools-daemon.IdleAddin:dbtools</code> and
 returns <code>Succeeded</code>, so the daemon can test its own copy.</li>
-<li><strong>User data directory</strong> (<code>AddinUserData</code>). <code>OnStartup</code> reads the
-<code>dbtools.DevMode.UserDataDirectory</code> AppContext data key once when a
-collectible Dev Mode generation starts. The runner sets this key before
-it loads the add-in. Installed copies ignore the key.
-An absent, non-string or empty value leaves
-<code>AppPaths.BaseDir</code> unchanged: <code>%APPDATA%\dbtools</code>, or the
-<code>dbtools.AppPaths.BaseDir</code> AppContext value when one is set. Any other
-value must be an absolute path to an existing directory that the process
-can write; its full path becomes that AppContext value. A value that
-fails these checks returns <code>Failed</code> before any runtime work, and
-<code>OnShutdown</code> then returns <code>Succeeded</code> at once. The failure names the
-input, the value and the reason. It goes to <code>Trace</code>. Interactive
-Revit also shows the startup failure dialog. A set value never falls
-back to <code>%APPDATA%\dbtools</code>.</li>
+<li><strong>User data directory</strong> (<code>AddinUserData</code>). Each Dev Mode reload loads a generation, its own
+copy of the add-in. That copy reads the directory that the runner chose.
+A refused value returns <code>Failed</code> before any runtime work, and <code>OnShutdown</code> then returns
+<code>Succeeded</code> at once. See <a href="#user-data-directory">User data directory</a>.</li>
 <li><strong>Callback scope.</strong> <code>AppStartupBoundary.Start</code> enters
 <code>ToolWindowCallbackScope</code>, which suppresses <code>ExecutionContext</code> flow and
 sets contextual reflection to the <code>dbtools.dll</code> context. <code>Start</code> is not
@@ -237,12 +233,13 @@ publishes accepted tools in shipped-first order. A manifest without
 See <a href="../reference/manifest-yml.html">manifest.yml</a>.</li>
 <li>App reserves one native ribbon slot per command key. A button names the
 file-backed <code>dbtools.dll</code> and the same slot class for both native
-callbacks. A retired slot remains assigned to its key.</li>
+callbacks. Removing a tool frees its slots after the unload proof. After a
+failed removal, the slots stay reserved until Revit restarts.</li>
 </ol>
 <h3 id="command-run">Command run</h3>
 <ol>
-<li>The slot acquires a lease on the current context by tool ID and command
-ID. An unavailable route returns <code>Cancelled</code>.</li>
+<li>The slot looks up the tool and command IDs. It takes a lease, which keeps
+the tool loaded while the command runs. An unavailable route returns <code>Cancelled</code>.</li>
 <li><code>RibbonCommandDispatcher</code> enters the checked Revit callback scope and
 invokes the command through <code>ISafeExecutor</code>. <code>CommandPreflight</code> checks
 the panel flag, the command predicate and active settings warnings.</li>
@@ -284,10 +281,40 @@ See <a href="revit-execution-and-progress-overlay.html">Revit Execution</a>.</li
 </tr>
 <tr>
 <td><code>AppPaths.GetToolTempDir</code> (<code>%TEMP%\dbtools\&lt;tool&gt;\</code> by default on Windows)</td>
-<td>Scratch files for FoundationTags, ElevationTags, RecordSet and TDV. The <code>dbtools.AppPaths.TempDir</code> AppContext value overrides the temporary root.</td>
+<td>Scratch files of the tools, such as TDV and RecordSet. The <code>dbtools.AppPaths.TempDir</code> AppContext value overrides the temporary root.</td>
 </tr>
 </tbody>
 </table>
+<h3 id="user-data-directory">User data directory</h3>
+<p><code>AppPaths.BaseDir</code> is <code>%APPDATA%\dbtools</code>, or the <code>dbtools.AppPaths.BaseDir</code> AppContext value
+when one is set.</p>
+<p>A collectible Dev Mode generation also reads the <code>dbtools.DevMode.UserDataDirectory</code>
+AppContext data key, once, when it starts. The runner sets this key before it loads the add-in.
+Installed copies ignore it.</p>
+<table>
+<thead>
+<tr>
+<th>Value of the key</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Absent, empty or not a string</td>
+<td><code>AppPaths.BaseDir</code> stays as it is</td>
+</tr>
+<tr>
+<td>Absolute path to an existing directory that the process can write</td>
+<td>Its full path becomes the <code>dbtools.AppPaths.BaseDir</code> value</td>
+</tr>
+<tr>
+<td>Anything else</td>
+<td>Startup returns <code>Failed</code>. It never falls back to <code>%APPDATA%\dbtools</code></td>
+</tr>
+</tbody>
+</table>
+<p>The failure names the input, the value and the reason. It goes to <code>Trace</code>. No dialog
+opens, because the default presenter suppresses it in Dev Mode.</p>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
 <p><code>logs\dbtools.Fallback.log</code> below <code>AppPaths.BaseDir</code> holds failures from
 before logging starts, such as a bad Revit year, and failures that the logger

@@ -91,83 +91,100 @@ state        ISettingsWarningService
 validation   SettingsWarningValidator
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>A feature warning belongs to a settings pack. Its published session state
-controls the warning card and the commands it blocks.</p>
+<p>A feature warning belongs to a settings pack, the Settings UI for a group of
+options. A runtime failure or invalid settings can activate it. The warning
+service publishes its state for the session. Settings shows the warning card
+and the ribbon blocks the commands its ID applies to. Clearing the warning
+undoes that block unless another active warning still applies.</p>
 <h2 id="structure">STRUCTURE</h2>
 <table>
 <thead>
 <tr>
+<th>Need</th>
 <th>Owner</th>
-<th>Responsibility</th>
 </tr>
 </thead>
 <tbody>
 <tr>
+<td>Bind manifest metadata to the pack context.</td>
 <td><code>AddDbtSettingsPackDefinition</code></td>
-<td>Binds manifest metadata to the pack context.</td>
 </tr>
 <tr>
-<td><code>SettingsWarningService</code></td>
-<td>Tracks active warning IDs and publishes individual and aggregate state.</td>
-</tr>
-<tr>
+<td>Evaluate the context and record or publish the result.</td>
 <td><code>SettingsWarningValidator</code></td>
-<td>Evaluates pack contexts and records or publishes decisions.</td>
 </tr>
 <tr>
+<td>Publish individual and aggregate state.</td>
+<td><code>SettingsWarningService</code></td>
+</tr>
+<tr>
+<td>Refuse execution or update ribbon availability.</td>
 <td><code>CommandPreflight</code>, <code>RibbonSettingsObserver</code></td>
-<td>Apply command blocking and ribbon availability.</td>
 </tr>
 <tr>
+<td>Offer <strong>Clear</strong> and an optional fix.</td>
 <td><code>SettingsWarningViewModel</code></td>
-<td>Exposes the matching context's <strong>Clear</strong> and optional Fix action.</td>
 </tr>
 </tbody>
 </table>
-<p><code>CommandPreflight</code> checks the command's panel setting before it
-tests availability or reads warning state.</p>
 <h2 id="contracts">CONTRACTS</h2>
-<ol>
-<li>Give each warning a unique ID. Its <code>disableTools</code> list names registered
-ribbon <code>internalName</code> values.</li>
-<li>Supply both flag delegates to <code>AddDbtSettingsPackDefinition</code> for a pack
-with one warning. The runtime binds the delegates to its own context.</li>
-<li>Use <code>ISettingsWarningService.SetWarning</code> for programmatic changes.
-Session state stays outside persisted options. Clearing one warning
-leaves a command blocked while another active warning applies.
-A warning is active while either cause holds: a runtime failure, set
-through <code>SetWarning</code> or a failed view-activation task, or invalid
-settings, set by validation. Valid settings clear only the validation
-cause, so opening or saving Settings keeps a runtime warning.
-<code>SetWarning(id, false)</code> clears both causes.</li>
-<li><code>SettingsWarningService</code> submits warning events and their aggregate state
-in state order on the publishing caller's thread. Subscribers run outside
-the warning state lock. Schedule a follow-up publication after the
-subscriber returns. Required replay waits for the ribbon updates to apply.</li>
-</ol>
+<h3 id="what-does-a-pack-declare">What does a pack declare?</h3>
+<ul>
+<li>Give each warning a unique ID. Put registered ribbon <code>internalName</code> values
+in its <code>disableTools</code> list.</li>
+<li>Supply both flag delegates to <code>AddDbtSettingsPackDefinition</code> when the pack
+declares one warning. The runtime binds them to its own context.</li>
+</ul>
+<h3 id="what-keeps-a-warning-active">What keeps a warning active?</h3>
+<table>
+<thead>
+<tr>
+<th>Cause</th>
+<th>How it changes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Runtime failure</td>
+<td><code>ISettingsWarningService.SetWarning(id, true)</code> or a <a href="hooks.html#what-happens-when-a-view-activates">view task admission failure</a> sets it.</td>
+</tr>
+<tr>
+<td>Invalid settings</td>
+<td>Validation sets or clears this cause. Opening or saving Settings with valid options leaves any runtime cause active.</td>
+</tr>
+</tbody>
+</table>
+<p>State is per session, outside persisted options. Either cause keeps the
+warning active. <code>SetWarning(id, false)</code>, used by <strong>Clear</strong>, clears both
+causes. A command stays blocked while any active warning names it.
+<code>CommandPreflight</code> checks the registered panel first, then command
+availability, then warnings.</p>
+<p><code>SettingsWarningService</code> sends events and aggregate state in state order on
+the publishing caller's thread. Subscribers run outside the state lock.
+Schedule any follow-up publication after the subscriber returns.
+Required replay waits for ribbon updates to apply.</p>
 <h2 id="flow">FLOW</h2>
 <h3 id="validation-and-activation">Validation and activation</h3>
 <ol>
 <li>The context supplies its <code>WarningId</code> and returns a
-<code>SettingsValidationResult</code>. The validator checks that the pack owns
-that ID. Use <code>SettingsValidationResult.FromErrors</code> for invalid values or
-failed prerequisites. An unexpected validation exception aborts draft
-evaluation during Save. Startup logs the exception and does not
-activate a warning for it.
-Startup disposes each pack runtime once and logs a disposal failure.</li>
-<li>Draft validation evaluates messages without publishing command
-blocking. Save validates committed options before replaying warning
-state. See <a href="settings-packs.html">Settings Packs</a>.</li>
-<li><strong>Clear</strong> publishes an inactive warning. A context can supply a
-corrective action through <code>IWarningFixProvider</code> with the matching ID.
-The provider owns the corrective work.</li>
+<code>SettingsValidationResult</code>. Use <code>FromErrors</code> for invalid values or failed
+prerequisites. The validator checks that the pack owns the ID.</li>
+<li>Draft validation collects messages without publishing command blocking.
+An unexpected validation exception aborts draft evaluation on Save.
+Save validates committed options before replaying state.
+See <a href="settings-packs.html">Settings Packs</a>.</li>
+<li>Startup logs an unexpected validation exception and leaves the warning
+inactive for that exception. It disposes each pack runtime once and logs
+any disposal failure.</li>
 </ol>
+<p>For a corrective action, implement <code>IWarningFixProvider</code> with the matching
+warning ID. The provider owns the fix.</p>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
-<p>Check the registered ID when a warning lookup fails. For a disabled
-command, inspect every active warning that names its <code>internalName</code>.</p>
+<p>Check the registered ID when lookup fails. For a disabled command, inspect
+its panel and every active warning that names its <code>internalName</code>.</p>
 <h2 id="tests">TESTS</h2>
 <p><code>SettingsWarningValidatorTests</code> checks validation and publication modes.
-<code>SettingsWarningServiceTests</code> checks session state changes.
+<code>SettingsWarningServiceTests</code> checks session state.
 <code>RibbonToolWarningStateTests</code> checks combined command blocking.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="settings-packs.html#registration">Pack registration</a>,

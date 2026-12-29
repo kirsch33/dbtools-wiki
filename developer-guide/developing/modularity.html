@@ -86,9 +86,11 @@
 <h2 id="name">NAME</h2>
 <p>modularity - choose a shared service and keep its lifetime local</p>
 <h2 id="description">DESCRIPTION</h2>
-<p>Resolve application services from the App runtime. Resolve document work and
-tool session services from the command's run scope. Pass typed inputs and
-results between workflows.</p>
+<p>App owns services for the Revit session. Each tool owns a private provider
+for services that live with the tool. A run scope owns services for one
+command's work. A registered window session can keep the scope alive for
+modeless work and release it on close. Pass typed inputs and results
+between workflows.</p>
 <h2 id="service-lifetimes">SERVICE LIFETIMES</h2>
 <table>
 <thead>
@@ -99,80 +101,68 @@ results between workflows.</p>
 </thead>
 <tbody>
 <tr>
-<td>Run an entry point with logging and failure presentation</td>
+<td>Run an entry point with logging and failure presentation.</td>
 <td><code>ISafeExecutor</code></td>
 </tr>
 <tr>
-<td>Show an alert or selection dialog</td>
-<td><code>IAlertService</code></td>
-</tr>
-<tr>
-<td>Read persisted settings</td>
+<td>Read persisted settings.</td>
 <td><code>ISettingsProvider</code></td>
 </tr>
 <tr>
-<td>Read or change a Revit model</td>
-<td><code>IRevitCallGate</code> or <code>ITransactionRunner</code> from the run scope</td>
+<td>Read or change a model.</td>
+<td><code>IRevitCallGate</code> or <code>ITransactionRunner</code> from the run scope.</td>
 </tr>
 <tr>
-<td>Open a registered tool window</td>
-<td><code>ToolWindowFactory</code></td>
-</tr>
-<tr>
-<td>Show a success or information message</td>
-<td><code>NotificationBannerService</code></td>
-</tr>
-<tr>
-<td>Create a run scope for a modeless window</td>
+<td>Create a run scope for a modeless window.</td>
 <td><code>IAppRunScopeFactory</code></td>
+</tr>
+<tr>
+<td>Open a registered window, show an alert or report an outcome.</td>
+<td><a href="../projects/core-notifications.html">Core Notifications</a></td>
 </tr>
 </tbody>
 </table>
-<p>Keep scoped services out of singletons. When a modeless command needs long-lived
-work, bind its scope to the window session.</p>
-<p>Inside the gate, use <code>IRevitRunScope.GetVerifiedActiveDocument</code> when work
-must still target a retained document. It checks object validity and
-document session identity and returns the verified active document.</p>
+<p>Keep scoped services out of singletons. Bind a long-lived modeless scope to
+the window session.</p>
 <h2 id="safe-execution">SAFE EXECUTION</h2>
-<p><code>ISafeExecutor.RunAsync</code> applies the logging and banner policy and propagates
-failures. <code>RunWithoutThrowingAsync</code> returns a <code>SafeExecutionResult</code>. At a tool
-entry point, name the operation with <code>SafeExecutionOptions</code> so the logs
-identify the work. See <a href="../projects/core.html#toolcommand">ToolCommand</a>.</p>
+<p>Name entry-point work with <code>SafeExecutionOptions</code> so log entries identify it.
+<code>ISafeExecutor.RunAsync</code> applies the logging and banner policy and propagates
+failures. <code>RunWithoutThrowingAsync</code> returns a <code>SafeExecutionResult</code>.
+See <a href="../projects/core.html#toolcommand">ToolCommand</a>.</p>
 <h2 id="revit-run-scopes-and-call-gates">REVIT RUN SCOPES AND CALL GATES</h2>
-<p>Use <code>InlineUi</code> inside an active Revit callback or <code>QueuedModeless</code> for work
-from a modeless window. Use <code>ITransactionRunner</code> for model writes.
-<a href="../architecture/revit-execution-and-progress-overlay.html">Revit Execution and Progress Overlay</a>
-describes the gate and transaction contracts.</p>
+<p>Use <a href="../architecture/revit-execution-and-progress-overlay.html">Revit Execution and Progress Overlay</a>
+to choose a gate and transaction service. The gate profile determines whether
+work stays inside the active Revit callback or can queue from a modeless window.</p>
 <h2 id="tool-window-sessions">TOOL-WINDOW SESSIONS</h2>
+<h3 id="how-do-i-open-a-registered-window">How do I open a registered window?</h3>
 <ol>
-<li>Embed the view as raw XAML. Use framework and stable Presentation types.
+<li>Embed the view as raw XAML with framework and stable Presentation types.
 See <a href="../architecture/theme-system.html#tool-views">Tool views</a>.</li>
-<li>Create a session with <code>ToolWindowFactory.CreateModal</code> or <code>CreateModeless</code>.
-Pass the <code>ToolViewScope</code>, embedded resource name, view model and options.
-<code>ToolModuleCatalog.CreateViewScope</code> takes the assembly that embeds the
-view and reads its tool ID from compiled manifest metadata.
-Set <code>ToolWindowOptions.OwnerWindow</code> for a child window.
-Call <code>ShowDialog</code> on the modal session or <code>Show</code> on the modeless session.</li>
-<li>Register subscriptions and cleanup with the session. A custom shell
-initializer must register its own cleanup with <code>AddCleanup</code>.</li>
-<li>The session disposes the view scope during cleanup. <code>Closed</code> completes after
-an accepted user close and its cleanup. Forced retirement leaves
-<code>Closed</code> pending. Register work that must run on either close path
-through <code>AddCleanup</code>.</li>
-<li>On modal close, WPF restores the window that was active before <code>ShowDialog</code>
-if it can still receive activation. A foreground shell can hand activation
-to its owner, including a native Revit HWND. It can re-enable an owner that
-WPF disabled for <code>ShowDialog</code>. A disabled owner can receive activation
-through an enabled owned dialog, including a modeless shell with a modality
-scope. Call <code>Hide</code> on modeless sessions and <code>HideForPick</code> on modal sessions
-to hand activation to the owner before hiding.</li>
-<li>Use <code>WindowOwnerModalityScope.EnterForSession</code> for explicit session modality.
-It releases the windows it disabled before the shell hands back activation.</li>
+<li>Inject <code>ToolWindowFactory</code> into module services or resolve it through
+<code>context.Tool.Resolve&lt;ToolWindowFactory&gt;()</code> in a command. Pass the view
+scope, resource name, view model and options to <code>CreateModal</code> or
+<code>CreateModeless</code>. <code>ToolModuleCatalog.CreateViewScope</code> reads the tool ID
+from the compiled manifest of the assembly containing the view.</li>
+<li>Use <code>ToolWindowOptions.OwnerWindow</code> for a child window. Register
+subscriptions and cleanup with the session. A custom shell initializer
+registers its own cleanup with <code>AddCleanup</code>.</li>
+<li>Call <code>ShowDialog</code> on the modal session or <code>Show</code> on the modeless session.</li>
 </ol>
-<p>Inject <code>ToolWindowFactory</code> into module services, or call
-<code>context.Tool.Resolve&lt;ToolWindowFactory&gt;()</code> from a <code>ToolCommand</code>. A standalone WPF
-design-time preview uses <code>ToolWindowFactory.CreateForDesignTime()</code>. Dispose
-that factory on its creating dispatcher to retire its sessions.</p>
+<p>The session disposes the view scope on cleanup. <code>Closed</code> completes after
+an accepted user close and its cleanup. Forced retirement leaves that task
+pending. Register work for both paths with <code>AddCleanup</code>.</p>
+<p>For a standalone WPF preview, use <code>ToolWindowFactory.CreateForDesignTime()</code>.
+Dispose the factory on its creating dispatcher to retire its sessions.</p>
+<h3 id="how-does-activation-return-to-the-owner">How does activation return to the owner?</h3>
+<p>WPF restores the window active before <code>ShowDialog</code> if it can receive
+activation. A foreground shell can activate its owner, including a native
+Revit HWND, and re-enable an owner that WPF disabled for <code>ShowDialog</code>.
+A disabled owner can receive activation through an enabled owned dialog,
+including a modeless shell with a modality scope.</p>
+<p>Call <code>Hide</code> for a modeless session or <code>HideForPick</code> for a modal session.
+Each hands activation back before hiding. For explicit session modality use
+<code>WindowOwnerModalityScope.EnterForSession</code>. It re-enables the windows it
+disabled before the shell hands back activation.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="settings-packs.html">Settings Packs</a>,
 <a href="sandbox-integration.html">Sandbox Integration</a>,

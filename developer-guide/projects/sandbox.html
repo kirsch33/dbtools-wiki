@@ -86,118 +86,131 @@
 <h2 id="name">NAME</h2>
 <p>dbtools.Sandbox - preview tool windows with design-time view models</p>
 <h2 id="synopsis">SYNOPSIS</h2>
-<pre><code class="lang-text">Source    src/dbtools.Sandbox/
-Project   dbtools.Sandbox.csproj
-Assembly  dbtools.Sandbox.dll
-Entry     dbtools.Sandbox.App.Startup.SandboxEntry
+<pre><code class="lang-text">project   src/dbtools.Sandbox/dbtools.Sandbox.csproj
+assembly  dbtools.Sandbox.dll
+entry     dbtools.Sandbox.App.Startup.SandboxEntry
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p><code>dbtools.Sandbox</code> is a Windows process that runs WPF on an STA dispatcher.
-<code>Application.Current</code> is null. The <strong>dbtools UI Sandbox</strong> catalog groups
-previews by the manifest <code>group</code> and labels each button with the
-<code>displayName</code>. Select a button to open its preview.</p>
-<p>See <a href="../architecture/sandbox-validator.html">Sandbox Validator</a> for
-candidate requirements, startup and headless validation.</p>
+<p>Sandbox is a Windows process that opens tool windows outside Revit. It loads
+a candidate, the staged distribution for a selected Revit year. The catalog
+reads compiled manifests for window descriptions. A preview combines the tool's
+embedded XAML with a design-time view model that supplies sample state.
+Sandbox runs WPF on an STA dispatcher with <code>Application.Current</code> null.</p>
 <h2 id="structure">STRUCTURE</h2>
-<p>Paths are relative to <code>src/dbtools.Sandbox/</code>.</p>
 <table>
 <thead>
 <tr>
-<th>Path</th>
-<th>Role</th>
+<th>Where to look</th>
+<th>Responsibility</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>App/</code></td>
-<td>Contains the entry point, option parser and dispatcher host.</td>
+<td><code>App/</code>, <code>Runtime/</code></td>
+<td>Start the dispatcher, select a mode and own the window runtime.</td>
 </tr>
 <tr>
-<td><code>Composition/</code></td>
-<td>Creates the Sandbox runtime and window sessions.</td>
-</tr>
-<tr>
-<td><code>Features/WindowCatalog/</code></td>
-<td>Lists the windows and launches previews.</td>
-</tr>
-<tr>
-<td><code>Runtime/</code></td>
-<td>Configures logging, window ownership and window cleanup.</td>
+<td><code>Composition/</code>, <code>Features/WindowCatalog/</code></td>
+<td>Build sessions, open previews and render captures.</td>
 </tr>
 <tr>
 <td><code>Validation/</code></td>
-<td>Checks product metadata and windows.</td>
+<td>Check candidate metadata and windows. See <a href="../architecture/sandbox-validator.html">Sandbox Validator</a>.</td>
 </tr>
 </tbody>
 </table>
-<p>The manifest validator and catalog read the candidate's shipped DLLs.
-See <a href="../architecture/sandbox-validator.html">Sandbox Validator</a> for the
-candidate layout.</p>
 <h2 id="contracts">CONTRACTS</h2>
-<ul>
-<li>The project references Core and Presentation with <code>Private=&quot;false&quot;</code> and
-<code>ExcludeAssets=&quot;runtime&quot;</code>. Sandbox loads both from the selected year.</li>
-<li><code>SandboxCatalog</code> discovers <code>sandboxWindows</code> entries in the compiled manifest
-attributes on tool assemblies. Each entry names the raw XAML resource and its
-design-time view model. See <a href="../developing/sandbox-integration.html">Sandbox Integration</a>
-for the registration rules.</li>
-<li><code>SandboxWindowFactory</code> constructs the view model with its parameterless
-constructor and uses Core's <code>ToolWindowFactory</code> to create a session and
-register it with <code>ToolWindowRegistry</code>. If the view model
-implements <code>IToolWindowSandboxComposer</code>, the factory calls <code>ConfigureWindowOptions</code>
-before it creates the session and <code>ComposeView</code> after creation. The
-owning module's <code>ISandboxWindowContributor</code> supplies scopes for manifest
-windows that use scoped markup. The session retires the scope when it closes.</li>
-<li>VTC, GM and Record Set cases use <code>TreeItemContainer.Realize</code> to expand
-the parent and scroll a virtualized row into view before using it.</li>
-<li>GM uses <code>SafeExecutor</code> and the window's notification services for sample
-operations. It loads the shared parameter sample through <code>SharedParameterLoader</code>.
-Settings cases use the product settings provider with temporary files.
-Their <strong>Tools</strong> section lists the catalog tools with each reload state in turn
-and verifies in-place results from <strong>Reload Changed Tools</strong>.</li>
-<li><code>WindowStaticRuntimeConfigurator</code> registers the host HWND through
-<code>WindowOwnerRegistry</code>. Interactive mode uses the WPF catalog window and
-retires sessions before closing it. Headless mode uses a hidden Win32
-window and destroys it when the window runtime is disposed.
-<code>WindowInitializer</code> applies the theme to each tool window.</li>
-</ul>
+<h3 id="how-does-a-preview-use-product-code">How does a preview use product code?</h3>
+<p>The project references Core and Presentation with <code>Private=&quot;false&quot;</code> and
+<code>ExcludeAssets=&quot;runtime&quot;</code>. Sandbox loads both from the candidate.
+<code>SandboxCatalog</code> discovers <code>sandboxWindows</code> in compiled manifest attributes.
+Each entry identifies the raw XAML and its design-time view model.
+See <a href="../developing/sandbox-integration.html">Sandbox Integration</a> for registration.</p>
+<p><code>SandboxWindowFactory</code> calls the view model's parameterless constructor.
+An <code>IToolWindowSandboxComposer</code> can adjust options with
+<code>ConfigureWindowOptions</code> before creation and initialize the session
+with <code>ComposeView</code> afterward. The tool's <code>ISandboxWindowContributor</code>
+supplies a scope for views with scoped markup. The product <code>ToolWindowFactory</code>
+registers the session and releases its scope on close.</p>
+<p><code>WindowStaticRuntimeConfigurator</code> registers an owner through
+<code>WindowOwnerRegistry</code>. Interactive sessions use the catalog HWND and retire
+before it closes. Headless mode uses a hidden Win32 owner and destroys it on
+runtime disposal. <code>WindowInitializer</code> applies the theme to each tool window.</p>
+<h3 id="where-do-the-sample-actions-come-from">Where do the sample actions come from?</h3>
+<table>
+<thead>
+<tr>
+<th>Preview</th>
+<th>Product behavior it uses</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VTC, GM and Record Set</td>
+<td><code>TreeItemContainer.Realize</code> expands the parent and scrolls a virtualized row into view.</td>
+</tr>
+<tr>
+<td>GM</td>
+<td><code>SafeExecutor</code> and window notifications handle sample operations. <code>SharedParameterLoader</code> reads the sample.</td>
+</tr>
+<tr>
+<td>Settings</td>
+<td>The product settings provider uses temporary files. The <strong>Tools</strong> cases show each reload state and check results in place from <strong>Reload Changed Tools</strong>.</td>
+</tr>
+</tbody>
+</table>
 <h2 id="flow">FLOW</h2>
-<p>For a manual preview, use the staged Revit 2026 product on Windows
-with Revit 2026 installed. Run the commands from the checkout root.</p>
-<pre><code class="lang-powershell">dotnet build build/Build.proj -t:BuildSandbox -p:RevitYear=2026
+<h3 id="how-do-i-open-a-preview">How do I open a preview?</h3>
+<ol>
+<li><p>On Windows with Revit 2026 installed, run these commands from the root.
+<code>BuildApp</code> stages the tools that the Sandbox opens.</p>
+<pre><code class="lang-powershell">dotnet build build/Build.proj -t:BuildApp -p:RevitYear=2026
+dotnet build build/Build.proj -t:BuildSandbox -p:RevitYear=2026
 .\.artifacts\bin\dbtools.Sandbox\release_2026_win-x64\dbtools.Sandbox.exe `
   --dist-dir .artifacts\dist\Release\2026
 </code></pre>
+</li>
+<li><p>In <strong>dbtools UI Sandbox</strong>, select the button for the window. The catalog
+uses manifest <code>group</code> values for sections and <code>displayName</code> for labels.</p>
+</li>
+</ol>
 <h3 id="window-captures">Window captures</h3>
-<p>Generate UI review images with the Sandbox executable, not a test project.
-A Windows Pure capture job must run this executable on the daemon's hidden
-desktop without starting Revit or consuming a license, with the staged product
-and the matching Revit runtime installed. The capture command writes one <code>&lt;Tool&gt;--&lt;state&gt;.png</code> per
-catalog state. Collect the output directory as job artifacts.</p>
-<p>Collect the output PNGs, then generate a
-mobile-friendly review page with per-window comments and optional acceptance
-controls. Pass <code>--before &lt;dir&gt;</code> to pair before-and-after captures or
-<code>--mode mockups</code> for pre-redesign mockups.</p>
+<ol>
+<li><p>Build as in <a href="#how-do-i-open-a-preview">How do I open a preview?</a>, then run
+the Sandbox with <code>--capture-windows</code>. On a fleet machine, run it as a
+Windows Pure job on the daemon's hidden desktop. The matching Revit must be
+installed, but captures use no running Revit or license. The renderer
+leaves the OS pointer in place.</p>
+<pre><code class="lang-powershell">dotnet .\.artifacts\bin\dbtools.Sandbox\release_2026_win-x64\dbtools.Sandbox.dll `
+  --dist-dir .artifacts\dist\Release\2026 `
+  --capture-windows .artifacts\sandbox-window-captures
+</code></pre>
+</li>
+<li><p>Collect the output directory as job artifacts. It contains one
+<code>&lt;Tool&gt;--&lt;state&gt;.png</code> per case. SGT main-window captures wait for any
+shown flyout and its scrim to finish fading in. Acceptance does not check
+the opacity.</p>
+</li>
+<li><p>To group captures in a page with per-window comments and optional acceptance
+controls, use the command below. Omit <code>--before</code> for one set, or pass
+<code>--mode mockups</code> to label the images as mockups.</p>
 <pre><code class="lang-bash">python3 tools/build_window_review_page.py \
   --before before-captures \
   --after after-captures \
   --output window-review.html \
   --title &quot;dbtools Window Review&quot;
 </code></pre>
-<p>On Windows with the selected Revit year installed, <code>--capture-windows</code> writes
-the same <code>&lt;Tool&gt;--&lt;state&gt;.png</code> files locally without moving the OS pointer:</p>
-<pre><code class="lang-powershell">dotnet .\.artifacts\bin\dbtools.Sandbox\release_2026_win-x64\dbtools.Sandbox.dll `
-  --dist-dir .artifacts\dist\Release\2026 `
-  --capture-windows .artifacts\sandbox-window-captures
-</code></pre>
-<p>Before it writes an SGT capture, the renderer waits until every shown flyout
-and its scrim finish their fade-in; acceptance does not check opacity.</p>
+</li>
+</ol>
 <h2 id="data">DATA</h2>
 <p><code>BuildSandbox</code> writes to
 <code>.artifacts/bin/dbtools.Sandbox/&lt;configuration&gt;_&lt;year&gt;_win-x64/</code>.</p>
+<p>The Sandbox Pure build stages shipped tools as
+<code>tools/&lt;lowercase-assembly&gt;/&lt;assembly&gt;.dll</code> in the test output.
+It supplies Revit API metadata for admission from <code>revit-refs/</code>.</p>
 <h2 id="tests">TESTS</h2>
-<p>Run the Sandbox Pure suite through <code>dotnet test src/dbtools.Sandbox/Tests/dbtools.Sandbox.Pure.Tests.csproj</code>.
-See <a href="../architecture/test-pipeline.html">Test Pipeline</a>.</p>
+<pre><code class="lang-bash">dotnet test src/dbtools.Sandbox/Tests/dbtools.Sandbox.Pure.Tests.csproj
+</code></pre>
 <table>
 <thead>
 <tr>
@@ -224,24 +237,21 @@ See <a href="../architecture/test-pipeline.html">Test Pipeline</a>.</p>
 </tr>
 </tbody>
 </table>
-<p><code>DistributionPathResolverTests</code> deletes its temporary directories after
-each test and removes their shared parent when empty.</p>
-<p>The Sandbox Pure test build stages the shipped tool DLLs under
-<code>tools/&lt;lowercase-assembly&gt;/&lt;assembly&gt;.dll</code> in the test output and supplies
-the build's Revit API metadata from <code>revit-refs/</code> to admission.
-<code>WindowCatalogInteractionTests</code> opens genuine Sandbox windows directly without
-rendering PNG files to test control-mechanics regressions across VTC, GM, SGT,
-Settings and the Logger (scroll routing, gestures, section navigation, reload
-binding, validation feedback, auto-scroll pause and row recycling).</p>
+<p><code>DistributionPathResolverTests</code> gives each scratch directory its own
+temporary root and deletes those roots after each test.</p>
+<p><code>WindowCatalogInteractionTests</code> opens actual Sandbox windows without writing
+PNGs. It checks scroll routing, gestures, section navigation, reload binding,
+validation feedback, auto-scroll pause and row recycling in VTC, GM, SGT,
+Settings and the Log window.</p>
 <p>On Linux, <code>dbtools.Distribution.Tests</code> checks candidate manifests and assembly
-identities (<code>SandboxCandidateTests</code>) and which assemblies the resolver accepts
-(<code>AssemblyResolverSafetyTests</code>).
-See the <a href="../architecture/sandbox-validator.html#tests">headless acceptance test</a>
-for coverage of packaged candidates.</p>
+identities with <code>SandboxCandidateTests</code> and tests resolver admission with
+<code>AssemblyResolverSafetyTests</code>. See the
+<a href="../architecture/sandbox-validator.html#tests">headless acceptance test</a> for
+packaged candidates.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="../architecture/sandbox-validator.html">Sandbox Validator</a>,
 <a href="../developing/sandbox-integration.html">Sandbox Integration</a>,
-<a href="../architecture/assembly-loading.html">Assembly Loading Contract</a></p>
+<a href="../architecture/test-pipeline.html">Test Pipeline</a></p>
 
 </article>
 

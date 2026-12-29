@@ -84,197 +84,288 @@
 <h1 id="settings-packs">Settings Packs</h1>
 
 <h2 id="name">NAME</h2>
-<p>settings packs - register typed options and bind them to an editor</p>
+<p>settings packs - give a tool options in the Settings window</p>
 <h2 id="synopsis">SYNOPSIS</h2>
-<pre><code class="lang-text">definitions  src/dbtools.Core/Settings/Composition/SettingsPackServiceCollectionExtensions.cs
-persistence  src/dbtools.Core/Settings/Persistence/
-editor       src/Tools/Common/Settings/
+<pre><code class="lang-text">manifest.yml                               names the section, the pack and the module
+Settings/&lt;Tool&gt;Settings.cs                 options
+Settings/&lt;Tool&gt;SettingsContext.cs          draft that the user edits
+Settings/Views/&lt;Tool&gt;SettingsView.xaml     view
+App/Composition/&lt;Tool&gt;ToolModule.cs        registration
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>A settings pack binds a typed persistence section to an editing context
-and view factory. The context holds a draft. Tool execution reads saved
-options through <code>ISettingsProvider</code>.</p>
-<h2 id="structure">STRUCTURE</h2>
-<h3 id="registration">Registration</h3>
+<p>A settings pack is the group of options that one tool shows in the Settings
+window. It has three parts:</p>
+<ul>
+<li>a <em>section</em>, the typed options as stored in the settings file
+<code>settings.&lt;year&gt;.json</code>, one file for each Revit year;</li>
+<li>a <em>context</em>, which holds the draft that the user edits;</li>
+<li>a <em>view</em>, which shows the context.</li>
+</ul>
+<p><strong>Save</strong> writes the drafts to the file. Commands never see a draft: they read
+saved options through <code>ISettingsProvider</code>.</p>
+<p>The steps give the <strong>Select Walls</strong> tool one option: a text that the name of the
+wall type must contain. For a list of family, type or parameter names, also read
+<a href="name-selections.html">Name Selections</a>.</p>
+<h2 id="prerequisites">PREREQUISITES</h2>
+<p>The <code>SelectWalls</code> tool from <a href="new-tool-guide.html#steps">Creating a Tool</a>.</p>
+<h2 id="steps">STEPS</h2>
 <ol>
-<li>Declare <code>tool.settings.configSection</code> and the pack in <code>manifest.yml</code>.
-<code>AddDbtSettingsPackDefinition</code> requires the manifest's panel name and exactly
-one pack. See <a href="../reference/manifest-yml.html#settings">Manifest fields</a>.</li>
-<li>In <code>ToolModule.RegisterSettings</code>, register a <code>SettingsSection&lt;TOptions&gt;</code>
-instance with generated JSON metadata. Get the key from the manifest. Pure and
-Local test projects disable reflection-based JSON serialization.
-<code>SettingsSectionReader</code> coerces scalar values only for <code>bool</code>, <code>string</code>
-and <code>double</code>. Other scalar types use their serializer metadata.</li>
-<li>In <code>RegisterSettingsPacks</code>, call <code>AddDbtSettingsPackDefinition</code> with the
-manifest, context factory and view factory. Set the view's <code>DataContext</code>
-to the supplied context. <code>SettingsPackView</code> loads an embedded view with
-a keyed behavior and owns its scope. For a declared warning, implement
-<code>ISettingsWarningContext</code> and return the owned <code>WarningId</code>. The validator
-skips warning evaluation for contexts that omit that interface.
-<code>JoistGirderWeightToolModule</code> shows this pattern.</li>
+<li><p>In <code>manifest.yml</code>, name the module, the section and one pack. Leave the
+other keys as they are.</p>
+<pre><code class="lang-yaml">moduleType: dbtools.SelectWalls.App.Composition.SelectWallsToolModule
+panel: dbtools Common
+tool:
+  settings:
+    configSection: Tools.SelectWalls
+  settingsPacks:
+    - key: common.select_walls
+      title: Select Walls
+</code></pre>
+</li>
+<li><p>In <code>dbtools.SelectWalls.csproj</code>, turn on WPF, keep the view as raw XAML and
+add the MVVM package.</p>
+<pre><code class="lang-xml">&lt;PropertyGroup&gt;
+  &lt;UseWPF&gt;true&lt;/UseWPF&gt;
+  &lt;EnableDefaultPageItems&gt;false&lt;/EnableDefaultPageItems&gt;
+&lt;/PropertyGroup&gt;
+&lt;ItemGroup&gt;
+  &lt;EmbeddedResource Include=&quot;Settings\Views\SelectWallsSettingsView.xaml&quot;
+                    LogicalName=&quot;dbtools.ToolViews.SelectWalls.SelectWallsSettingsView.xaml&quot; /&gt;
+  &lt;PackageReference Include=&quot;CommunityToolkit.Mvvm&quot; /&gt;
+&lt;/ItemGroup&gt;
+</code></pre>
+</li>
+<li><p>Create the options in <code>Settings/SelectWallsSettings.cs</code>. The property values
+are the defaults.</p>
+<pre><code class="lang-csharp">namespace dbtools.SelectWalls.Settings;
+
+public sealed class SelectWallsSettings
+{
+    public string TypeNameFilter { get; set; } = string.Empty;
+}
+</code></pre>
+<p>Give them generated JSON metadata in
+<code>Settings/SelectWallsSettingsJsonContext.cs</code>.</p>
+<pre><code class="lang-csharp">using System.Text.Json.Serialization;
+
+namespace dbtools.SelectWalls.Settings;
+
+[JsonSerializable(typeof(SelectWallsSettings))]
+internal sealed partial class SelectWallsSettingsJsonContext : JsonSerializerContext
+{
+}
+</code></pre>
+</li>
+<li><p>Create the context in <code>Settings/SelectWallsSettingsContext.cs</code>. Raise
+<code>StateChanged</code> after each edit, so that the window can offer <strong>Save</strong>.</p>
+<pre><code class="lang-csharp">using CommunityToolkit.Mvvm.ComponentModel;
+using dbtools.Core.Settings.SettingsPack;
+using dbtools.Core.Settings.Validation;
+
+namespace dbtools.SelectWalls.Settings;
+
+public sealed partial class SelectWallsSettingsContext : ObservableObject,
+    ISettingsPackLifecycle&lt;SelectWallsSettings&gt;
+{
+    private string _saved = string.Empty;
+
+    [ObservableProperty]
+    private string _typeNameFilter = string.Empty;
+
+    public event EventHandler? StateChanged;
+
+    public bool HasPendingChanges =&gt; !string.Equals(TypeNameFilter, _saved, StringComparison.Ordinal);
+
+    public void Load(SelectWallsSettings options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        TypeNameFilter = options.TypeNameFilter;
+        MarkSaved(options);
+    }
+
+    public SelectWallsSettings BuildOptionsSnapshot() =&gt; new() { TypeNameFilter = TypeNameFilter };
+
+    public void MarkSaved(SelectWallsSettings committedOptions)
+    {
+        ArgumentNullException.ThrowIfNull(committedOptions);
+        _saved = committedOptions.TypeNameFilter;
+        NotifyStateChanged();
+    }
+
+    public Task&lt;SettingsValidationResult&gt; ValidateAsync(CancellationToken ct = default)
+        =&gt; Task.FromResult(SettingsValidationResult.Success);
+
+    partial void OnTypeNameFilterChanged(string value) =&gt; NotifyStateChanged();
+
+    private void NotifyStateChanged()
+    {
+        OnPropertyChanged(nameof(HasPendingChanges));
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+}
+</code></pre>
+</li>
+<li><p>Create the view in <code>Settings/Views/SelectWallsSettingsView.xaml</code>. It has no
+<code>x:Class</code>.</p>
+<pre><code class="lang-xml">&lt;UserControl xmlns=&quot;http://schemas.microsoft.com/winfx/2006/xaml/presentation&quot;
+             xmlns:x=&quot;http://schemas.microsoft.com/winfx/2006/xaml&quot;
+             xmlns:resources=&quot;clr-namespace:dbtools.Presentation.Resources;assembly=dbtools.Presentation&quot;&gt;
+    &lt;UserControl.Resources&gt;
+        &lt;ResourceDictionary&gt;
+            &lt;ResourceDictionary.MergedDictionaries&gt;
+                &lt;ResourceDictionary Source=&quot;{resources:ResourceUri Resources/Theme.xaml}&quot; /&gt;
+            &lt;/ResourceDictionary.MergedDictionaries&gt;
+        &lt;/ResourceDictionary&gt;
+    &lt;/UserControl.Resources&gt;
+    &lt;StackPanel&gt;
+        &lt;TextBlock Style=&quot;{DynamicResource BodyText}&quot; Text=&quot;Wall type name contains&quot; /&gt;
+        &lt;TextBox Margin=&quot;{DynamicResource TGap4}&quot; AutomationProperties.Name=&quot;Wall type name contains&quot;
+                 Text=&quot;{Binding TypeNameFilter, UpdateSourceTrigger=PropertyChanged}&quot; /&gt;
+        &lt;TextBlock Style=&quot;{DynamicResource DescriptionText}&quot; Text=&quot;Leave blank to select every wall.&quot;
+                   TextWrapping=&quot;Wrap&quot; /&gt;
+    &lt;/StackPanel&gt;
+&lt;/UserControl&gt;
+</code></pre>
+</li>
+<li><p>Create the module in <code>App/Composition/SelectWallsToolModule.cs</code>. It registers
+the section and the pack.</p>
+<pre><code class="lang-csharp">using System.IO;
+using System.Windows;
+using dbtools.Core.Settings.Composition;
+using dbtools.Core.Settings.Persistence;
+using dbtools.Core.Settings.SettingsPack;
+using dbtools.Core.Tools.Manifest;
+using dbtools.Core.Tools.Modules.Composition;
+using dbtools.Presentation.ToolWindows;
+using dbtools.SelectWalls.Settings;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace dbtools.SelectWalls.App.Composition;
+
+public sealed class SelectWallsToolModule : ToolModule
+{
+    public override void RegisterSettings(IServiceCollection services, ToolManifest manifest)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        services.AddSingleton(new SettingsSection&lt;SelectWallsSettings&gt;(
+            manifest.GetRequiredConfigSection(),
+            SelectWallsSettingsJsonContext.Default.SelectWallsSettings));
+    }
+
+    public override void RegisterSettingsPacks(IServiceCollection services, ToolManifest manifest)
+        =&gt; services.AddDbtSettingsPackDefinition&lt;SelectWallsSettings, SelectWallsSettingsContext&gt;(
+            manifest, (_, _) =&gt; new SelectWallsSettingsContext(), LoadView);
+
+    private static FrameworkElement LoadView(ISettingsPackContext&lt;SelectWallsSettings&gt; context)
+    {
+        using var xaml = new MemoryStream(ToolWindowXaml.ReadEmbeddedResource(
+            typeof(SelectWallsToolModule).Assembly,
+            &quot;dbtools.ToolViews.SelectWalls.SelectWallsSettingsView.xaml&quot;), writable: false);
+        var view = ToolWindowXaml.LoadElement(xaml);
+        view.DataContext = context;
+        return view;
+    }
+}
+</code></pre>
+</li>
+<li><p>Read the saved options in <code>SelectWallsCommand.RunAsync</code>. Replace the
+statement that sets <code>walls</code>.</p>
+<pre><code class="lang-csharp">var settings = context.Resolve&lt;ISettingsProvider&gt;()
+    .Get(context.Resolve&lt;SettingsSection&lt;SelectWallsSettings&gt;&gt;());
+var walls = elements.OfClass(typeof(Wall))
+    .Where(wall =&gt; wall.Name.Contains(settings.TypeNameFilter, StringComparison.OrdinalIgnoreCase))
+    .Select(wall =&gt; wall.Id)
+    .ToList();
+</code></pre>
+<p>Add <code>using dbtools.Core.Settings.Persistence;</code> and
+<code>using dbtools.SelectWalls.Settings;</code>.</p>
+</li>
+<li><p>Build and start the tool as in
+<a href="new-tool-guide.html#try-a-change-in-a-running-revit">Creating a Tool</a>.</p>
+</li>
 </ol>
-<p>Each pack factory resolves its unkeyed <code>SettingsSection&lt;TOptions&gt;</code> from the owning tool provider.
-App accepts pack factory registrations through <code>AddDbtSettingsPackDefinition</code>, which supplies metadata for validation.
-App validates the names of registered settings sections, pack keys and warning
-IDs. A collision skips the later module and names it in the startup banner.
-The settings catalog includes packs from shipped and drop-in tools that pass
-registration.</p>
-<h3 id="runtime-and-context-ownership">Runtime and context ownership</h3>
-<p><code>SettingsCatalog.Packs</code> returns <code>SettingsPackInfo</code> values with the tool ID,
-pack key, title and ribbon panel. <code>OpenPack(key, hostContext)</code> opens the
-registered pack and holds its tool lease until the runtime closes. An
-unavailable key raises <code>KeyNotFoundException</code>. <code>SettingsCatalog.Changed</code>
-reports <code>SettingsCatalogChangedEventArgs.ToolId</code> after App publishes or
-withdraws a tool's packs. Read <code>Packs</code> to refresh the list.
-Retirement withdraws that tool's warning state and closes its leased packs.</p>
-<p>Call <code>SettingsCatalog.AcquirePacks</code> with the runtimes used in a persistence
-operation. Admission releases any acquired leases if a pack rejects the
-operation. Hold the returned lease through the write and post-commit work.
-Validation can finish for a withdrawn pack. Its warnings stay withdrawn.
-Pack disposal waits for admitted work and releases the context on its owner
-dispatcher.</p>
-<p><code>SettingsPackRuntime</code> owns one context and its bound warnings. It copies
-persisted options before loading the editor. <code>CreateCurrentWrite</code> takes a
-snapshot of the draft. <code>CreateDefaultWrite</code> builds default options.
-The runtime disposes its context even when it creates no view.</p>
-<p>The Settings window embeds <code>App/Views/SettingsWindow.xaml</code> in <code>dbtools.Settings</code>.
-<code>SettingsWindowFactory</code> reads the scope ID from the compiled tool manifest.
-Its modal session owns the view scope used to load that resource.
-The editor opens each pack through the catalog. When a contributor retires,
-the editor removes its rows and releases their views, drafts and subscriptions.
-Other pack rows keep their drafts. Save, Reset and Recovery hold operation
-leases on the admitted packs through persistence and post-commit work.</p>
-<p>Settings builds its pack sections from the registered packs' panel
-names. <code>RibbonPanelCatalog.Names</code> supplies the published panel order and the
-switches under <strong>General</strong> &gt; <strong>Panels</strong>.</p>
-<p>The side panel lists each section's packs under its name.
-<code>SettingsPackNavigation</code> connects those links to the page. Its <code>Page</code>
-property names the scroll viewer to follow and its <code>Section</code> property gives
-the data context of the section that holds the pack. A link and its
-<code>SettingsPack</code> share a data context. A click opens the section and scrolls
-to the pack, whose link stays current until the pack moves. Otherwise
-<code>IsCurrent</code> marks the link of the first pack in the upper half of the page,
-without one that is almost scrolled past, and at the end of the page the
-link of the last pack in view. <code>SettingsPanelBlock.ShowsPackLinks</code> holds the
-state of the section's arrow, which survives a catalog change.</p>
+<h2 id="check">CHECK</h2>
+<p>Open <strong>Settings</strong>. The section <strong>dbtools Common</strong> contains the pack <strong>Select
+Walls</strong>. Type a filter, save, and run the command.</p>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Cause</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The compiler reports <code>DBTM001</code></td>
+<td>A manifest key is missing or wrong. The message names it.</td>
+</tr>
+<tr>
+<td>App skips the tool at startup</td>
+<td>The banner and the log name the cause, such as a missing section or a key that another tool uses.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="more-options">MORE OPTIONS</h2>
+<h3 id="how-does-a-pack-reject-a-value">How does a pack reject a value?</h3>
+<p>Return <code>SettingsValidationResult.FromErrors</code> from <code>ValidateAsync</code>. To stop
+<strong>Save</strong> as well, implement <code>ISettingsPackSaveValidation</code> and set
+<code>BlockSaveOnInvalid</code>. <code>RecordSetSettingsContext</code> shows both, with the message in
+its view.</p>
+<h3 id="which-other-parts-are-ready-to-use">Which other parts are ready to use?</h3>
+<ul>
+<li>Derive the context from <code>SettingsPackAutoUpdateContext&lt;TOptions&gt;</code> for a tool
+that updates the model automatically. <code>SettingsPackContext</code> of Joist Girder
+Weights shows it.</li>
+<li>Use <code>SettingsPackView</code> for a view that needs a keyed behavior. It loads the
+embedded view and owns its scope.</li>
+<li>Use the <a href="../architecture/theme-system.html#settings-pack-views">shared styles</a>
+for rows and headers.</li>
+</ul>
 <h3 id="name-selections">Name selections</h3>
-<p>A setting that names families, types or parameters stores a
-<code>NameSelection</code> from <code>dbtools.Core.Settings.Selection</code>: <code>Names</code> (ticked
-names), <code>Excluded</code> (unticked names that a pattern matches) and <code>Patterns</code>
-(regular expressions). It is immutable, and JSON reads it through its
-constructor, so a tool's generated JSON metadata sets no member of the
-stable Core type. The constructor copies the lists, drops blank names and
-case-only repeats, and leaves a name that is both ticked and excluded
-excluded. <code>Patterns</code> is null for the tool's default patterns. An absent or
-null key reads as the defaults. Editing the patterns stores an explicit
-list, including an empty list.</p>
-<p><code>NameSelectionMatcher.Create</code> compiles a selection with the tool's default
-patterns and the setting's user-facing name. It is the one match rule:
-an excluded name never matches, then a ticked name matches, then any
-pattern. Ticks and exclusions apply to the name the picker shows; the
-patterns also try the aliases that <code>Match</code> receives. Names compare and
-patterns match without regard to case. <code>Errors</code> holds one message per
-invalid pattern, naming the setting, or one message when the selection has
-more than <code>NameSelection.MaxPatterns</code> patterns; the matcher then uses no
-pattern. <code>IsEmpty</code> is true when the user ticked nothing and entered no
-pattern; a command reports that setting and does no work, and an automatic
-run logs one line and skips. <code>IsUnusable</code> is true when the errors leave
-nothing to select; the command reports the first error. A pattern that
-times out on a name does not match that name and is reported once through
-the <code>reportTimeout</code> callback.</p>
-<p>The pack context holds one <code>NameSelectionContext</code> per selection. Its factory
-reads the open project once, when the pack opens, through
-<code>SettingsPackHostContext.TryGetApplication&lt;UIApplication&gt;</code>, and passes the
-names, or null without a project or for a family document. A failed read
-passes its reason, which the context shows in place of the names; the other
-packs still open. <code>SetModelNames</code> replaces the names when they follow
-another selection. Its <code>groupOf</code> argument gives each name a group: the list
-then shows one heading per group, which starts closed unless a name in it is
-ticked, and the saved names as the last group. <code>SetAmbiguousNames</code> marks the names that another
-selection of the same tool also matches. <code>Selects</code> reads a name's result
-from the last complete preview. <code>Changed</code> reports ticks and pattern edits;
-the context calls <code>NotifyStateChanged</code> from it. A tick stores the name in
-<code>Names</code> even when a pattern matches it. <code>GetValidationErrors</code> returns the
-matcher's errors and one error per timed-out pattern; a timed-out pattern
-keeps the last complete preview. An empty selection is valid; the
-<code>emptyNote</code> shows under it. The view shows the context with the
-<code>NameSelectionEditor</code> style and sets the editor's
-<code>AutomationProperties.AutomationId</code>.</p>
-<p>The view model stays in Core: <code>dbtools.Core</code> references
-<code>dbtools.Presentation</code>, and Presentation has no Core reference.</p>
-<h3 id="sandbox-editor">Sandbox editor</h3>
-<p><code>SettingsWindowSandbox</code> creates a temporary directory for each editor sample.
-It seeds the populated cases and passes the <code>settings.json</code> path to
-<code>SandboxWindowContext.CreateWindowServices</code> before registering the packs.
-The editor opens the registered packs through the catalog, including Foundation
-Tags. It passes a host context that carries a <code>SandboxProject</code>, so each pack
-registered by <code>ISandboxSettingsPackContributor.RegisterSandboxSettingsPack</code>
-lists its sample project names; the <code>-no-project</code> name selection cases pass
-<code>SettingsPackHostContext.Empty</code>. The sample expands each pack's panel and lets the dispatcher process
-the view's <code>Loaded</code> event before checking that the view loaded. The
-product settings provider reads and writes the sample file. The session deletes
-the directory when it retires. See <a href="sandbox-integration.html#steps">Sandbox Integration</a>.</p>
+<p>A list of names that the user ticks or matches with patterns is a
+<a href="name-selections.html">name selection</a>.</p>
+<h3 id="how-does-a-pack-declare-a-warning">How does a pack declare a warning?</h3>
+<ol>
+<li>Declare one warning for the pack in the
+<a href="../reference/manifest-yml.html#settings">manifest</a>.</li>
+<li>Pass <code>flagGetter</code> and <code>flagSetter</code> to <code>AddDbtSettingsPackDefinition</code>. They
+read and set the context's warning flag. A pack with a declared warning fails
+without them.</li>
+<li>Implement <code>ISettingsWarningContext</code> on the context and return the owned
+<code>WarningId</code>. The validator skips a context without that interface.</li>
+</ol>
+<p><a href="feature-warnings.html#validation-and-activation">Feature Warnings</a> describes
+the evaluation.</p>
+<h3 id="how-does-the-sandbox-open-the-pack">How does the Sandbox open the pack?</h3>
+<p><code>SettingsWindowSandbox</code> opens the packs through the catalog, as in Revit. Each
+sample has a temporary directory with its own <code>settings.json</code>, which the session
+deletes when it closes.</p>
+<p>To list the names of a sample project, implement
+<code>ISandboxSettingsPackContributor</code> on the module and register the pack in
+<code>RegisterSandboxSettingsPack</code>. The <code>-no-project</code> cases pass
+<code>SettingsPackHostContext.Empty</code>. See
+<a href="sandbox-integration.html#steps">Sandbox Integration</a>.</p>
 <h2 id="contracts">CONTRACTS</h2>
-<ol>
-<li><code>ISettingsProvider.Get</code> rereads the per-year settings.
-Missing values use defaults. A malformed document or invalid required
-value fails the read.</li>
-<li><code>CommitAsync</code> serializes one batch of section writes. It locks the file
-across processes, rereads it and atomically replaces the written
-sections, preserving unrelated values. A write with an <code>Expected</code>
-<code>SettingsSectionStamp</code> (from <code>ISettingsProvider.ReadStamp</code>) commits only
-when the stored section still equals the stamp; otherwise the batch
-throws <code>SettingsConflictException</code> and the file is unchanged.</li>
-<li>App supplies <code>ISettingsRecovery</code> to the shipped tool that owns the
-<code>dbtools.Settings</code> ribbon command on the reserved Settings panel.
-<code>SettingsPersistenceWorkflow</code> uses it to preserve the original per-year
-file as raw bytes before publishing defaults. A completed preservation
-copy remains if publication fails. Recovery and commits share the per-year writer.</li>
-<li>For a programmatic write, use <code>SettingsSection&lt;TOptions&gt;.CreateWrite</code>
-with the desired options and pass the write to <code>CommitAsync</code>. Read
-settings again when work requires the saved result.</li>
-</ol>
-<h2 id="flow">FLOW</h2>
-<ol>
-<li><code>SettingsPersistenceWorkflow</code> validates the draft before Save and
-rejects invalid values when the pack sets <code>BlockSaveOnInvalid</code>.
-Return errors for invalid values and let evaluation exceptions abort
-Save. See <a href="feature-warnings.html#validation-and-activation">Feature Warnings</a>.</li>
-<li>It commits the changed flags and the packs with pending changes, each
-with the stamp it read when the window loaded them, then marks the
-committed options saved and applies settings. A section that another
-process changed since then fails Save with <code>SettingsConflictException</code>,
-which tells the user to reopen Settings. Reset commits defaults before it loads them into the editor.</li>
-<li>It validates committed values and republishes warning state. A
-<code>SettingsPostCommitException</code> identifies a failure after persistence.</li>
-</ol>
+<h3 id="registration">Registration</h3>
+<ul>
+<li>The manifest declares exactly one pack. It needs a panel, and the pack needs
+a key and a title.</li>
+<li>Register the section without a service key. Otherwise the pack cannot find it.</li>
+<li>Register the pack only through <code>AddDbtSettingsPackDefinition</code>. It supplies the
+metadata that App validates.</li>
+<li>Section names, pack keys and warning IDs are unique across tools. App skips
+the later module on a collision and names it in the startup banner.</li>
+</ul>
 <h2 id="tests">TESTS</h2>
-<p><code>SettingsPackServiceCollectionExtensionsTests</code> covers definitions.
-<code>SettingsPackRuntimeTests</code> covers context ownership and snapshots.
-<code>SettingsPersistenceWorkflowTests</code> covers writes and post-commit behavior.
-<code>SettingsPackRetirementTests</code> checks release and persistence when a contributor
-retires before or during a save.
-<code>SettingsTestComposition</code> uses <code>AddDbtSettingsServices</code> to share one
-catalog, warning service and publisher. The window view-model fixtures
-create their editor through the tool's registered <code>SettingsEditorFactory</code>.
-The flags and warning fixtures use <code>SettingsProvider</code> with a temporary
-settings file. An exclusive lock on that file's lock path holds a write
-while a fixture edits the draft. Startup warning fixtures check that each
-pack loads its own section and leaves the file unchanged. Persistence and
-window fixtures count atomic file publications and check recovery copies.
-<code>SettingsWindowFactoryTests</code> uses the load-problem alert's reset action to
-check recovery and the close gate while persistence runs.
-The Sandbox pending-changes case checks the General link's accessible
-status after an edit to a tool group flag. The Sandbox name selection cases
-open each pack's first selection with and without a project and check the
-project note and <strong>This model</strong> toggle. <code>SettingsNameSelectionTests</code> saves
-an explicit tick and reopens Settings with a different set of project names.
-Core's <code>NameSelectionMatcherTests</code>, <code>NameSelectionContextTests</code> and
-<code>PatternListContextTests</code> check the match rule, the groups, filters, ticks,
-preview and pattern rows.</p>
+<p><code>SettingsPackServiceCollectionExtensionsTests</code> checks pack definitions, and
+<code>SettingsStartupWarningWorkflowTests</code> checks that each pack loads its own section
+at startup. To test a pack in the editor, see
+<a href="settings-window.html#tests">Settings Window</a>.</p>
 <h2 id="see-also">SEE ALSO</h2>
-<p><a href="feature-warnings.html">Feature Warnings</a>,
-<a href="../architecture/theme-system.html#settings-pack-views">Settings pack views</a></p>
+<p><a href="settings-window.html">Settings Window</a> for save, reset and the settings file,
+<a href="name-selections.html">Name Selections</a>,
+<a href="feature-warnings.html">Feature Warnings</a>,
+<a href="../reference/manifest-yml.html#settings">manifest.yml</a></p>
 
 </article>
 

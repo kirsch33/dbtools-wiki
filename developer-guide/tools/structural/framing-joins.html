@@ -88,14 +88,21 @@
 <h2 id="synopsis">SYNOPSIS</h2>
 <pre><code class="lang-text">source    src/Tools/Structural/FramingJoins/ (manifest.yml)
 assembly  dbtools.FramingJoins
-entry     AllowJoinSelectedCommand, DisallowJoinSelectedCommand
+entry     AllowJoinSelectedCommand, DisallowJoinSelectedCommand (InlineUi)
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>Both commands resolve <code>FramingJoinsWorkflow</code> from the tool's inline run
-scope. They pass the selection, operation, and run cancellation token to
-<code>FramingJoinsWorkflow.ExecuteAsync</code>.
-See <a href="../../../user-guide/tools/framing-joins.html">Allow Join and Disallow Join</a>.</p>
+<p>Framing Joins exposes <strong>Allow Join</strong> and <strong>Disallow Join</strong> ribbon commands that
+enable or disable Revit structural framing joins at both ends of every selected
+structural framing instance.</p>
+<p>Both commands gate on selected structural framing categories and resolve
+<code>FramingJoinsWorkflow</code> from the tool's inline run scope. On a run,
+<code>FramingJoinTargetBuilder</code> filters selected IDs to framing elements,
+<code>ExecuteCore</code> updates ends <code>0</code> and <code>1</code> inside one transaction group, and the
+workflow shows a result banner. See
+<a href="../../../user-guide/tools/framing-joins.html">Allow Join and Disallow Join</a> for
+user steps.</p>
 <h2 id="structure">STRUCTURE</h2>
+<p>Paths are under <code>src/Tools/Structural/FramingJoins/</code>.</p>
 <table>
 <thead>
 <tr>
@@ -106,64 +113,75 @@ See <a href="../../../user-guide/tools/framing-joins.html">Allow Join and Disall
 <tbody>
 <tr>
 <td><code>App/Composition/</code></td>
-<td>Both commands pass Revit's selected categories to <code>CommandAvailability.HasStructuralFramingSelection</code> and declare the workflow with <code>[CommandService]</code>.</td>
+<td>Both commands gate with <code>CommandAvailability.HasStructuralFramingSelection</code> and register the workflow with <code>[CommandService]</code>.</td>
 </tr>
 <tr>
 <td><code>Features/FramingJoinTargetBuilder.cs</code></td>
-<td>The builder filters plain IDs by category.</td>
+<td>Filters plain element IDs by category ID.</td>
 </tr>
 <tr>
 <td><code>Features/FramingJoinsWorkflow.cs</code></td>
-<td>The workflow resolves selected IDs and owns the transaction and result banner.</td>
+<td>Resolves selected framing instances and owns the transaction group and result banner.</td>
 </tr>
 <tr>
 <td><code>Features/FramingJoinsWorkflow.Core.cs</code></td>
-<td><code>ExecuteCore</code> applies one operation to the prepared targets.</td>
+<td><code>ExecuteCore</code> applies the join operation to prepared <code>JoinOperationTarget</code> items.</td>
 </tr>
 </tbody>
 </table>
 <h2 id="contracts">CONTRACTS</h2>
 <ul>
-<li><code>FramingJoinTargetBuilderTests</code> checks category filtering.
-See <code>FramingJoinsWorkflow.CollectStructuralFramingIds</code> for ID preparation
-and <code>ExecuteAsync</code> for selection checks and target construction.</li>
-<li><code>ExecuteCore</code> calls ends <code>0</code> and <code>1</code> in order. It counts a target after
-both calls return. <code>FramingJoinsWorkflowTests</code> checks the calls and the
-count. <code>FramingJoinsWorkflowRevitTests</code> checks the join state at both ends
-of a beam.</li>
-<li>If an end operation throws, <code>ExecuteCore</code> throws
-<code>InvalidOperationException</code> with the member's display name, ID and original
-exception. <code>FramingJoinsWorkflowTests</code> checks this error.</li>
+<li><strong>Category filtering.</strong> <code>FramingJoinTargetBuilder</code> keeps only
+<code>OST_StructuralFraming</code> IDs (<code>FramingJoinTargetBuilderTests</code>).
+<code>FramingJoinsWorkflow.CollectStructuralFramingIds</code> deduplicates IDs, and
+<code>ExecuteAsync</code> throws <code>SafeExecutionRefusedException</code> if the selection is
+empty or contains no framing instances.</li>
+<li><strong>End order and counting.</strong> <code>ExecuteCore</code> calls end <code>0</code> then end <code>1</code> on each
+target and increments the processed count after both succeed
+(<code>FramingJoinsWorkflowTests</code>, <code>FramingJoinsWorkflowRevitTests</code>).</li>
+<li><strong>Error wrapping.</strong> If an end call throws, <code>ExecuteCore</code> throws
+<code>InvalidOperationException</code> naming the member's display name and ID and
+preserves the cause as <code>InnerException</code> (<code>FramingJoinsWorkflowTests</code>).</li>
 </ul>
 <h2 id="flow">FLOW</h2>
 <ol>
-<li>Each command reads <code>UIDocument.Selection</code>. <code>ExecuteAsync</code> pairs the IDs
-with their document categories for <code>CollectStructuralFramingIds</code>.</li>
-<li>For selected framing family instances, it prepares <code>JoinOperationTarget</code>
-with <code>ElementDisplayName</code> and delegates for
-<code>StructuralFramingUtils.AllowJoinAtEnd</code> and <code>DisallowJoinAtEnd</code>.</li>
-<li>The workflow calls <code>ExecuteCore</code> inside one
-<code>ITransactionRunner.RunInDocumentAsync</code> call.</li>
-<li>The workflow sends the result to <code>IBannerNotifier</code>.</li>
+<li>Each command passes <code>UIDocument.Selection.GetElementIds()</code>, the requested
+<code>FramingJoinOperation</code>, the document, and the cancellation token to
+<code>FramingJoinsWorkflow.ExecuteAsync</code>.</li>
+<li><code>ExecuteAsync</code> pairs IDs with category IDs, filters through
+<code>CollectStructuralFramingIds</code>, and builds <code>JoinOperationTarget</code> entries with
+<code>ElementDisplayName</code> and delegates to
+<code>StructuralFramingUtils.AllowJoinAtEnd</code> or <code>DisallowJoinAtEnd</code>.</li>
+<li>The workflow runs <code>ExecuteCore</code> inside one
+<code>ITransactionRunner.RunAsGroupInDocumentAsync</code> call (<code>dbtools - Allow Join</code>
+or <code>dbtools - Disallow Join</code>).</li>
+<li>The workflow publishes the processed count through <code>IBannerNotifier</code>.</li>
 </ol>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
-<p><code>FramingJoinsWorkflow</code> records the operation and processed count at Information.
-The prefix is <code>[AllowJoin]</code> or <code>[DisallowJoin]</code>. On failure, <code>ExecuteCore</code>
-adds the member name and ID to the exception. <code>ISafeExecutor</code> logs the
-failure at the command boundary.</p>
+<p><code>FramingJoinsWorkflow</code> logs the operation and processed count at Information
+under <code>[AllowJoin]</code> or <code>[DisallowJoin]</code>. <code>ExecuteCore</code> attaches the member
+display name and ID to exceptions, and <code>ISafeExecutor</code> logs failures at the
+command boundary.</p>
 <h2 id="tests">TESTS</h2>
 <pre><code class="lang-bash">dotnet test src/Tools/Structural/FramingJoins/Tests/dbtools.FramingJoins.Pure.Tests.csproj
 dotnet test src/Tools/Structural/FramingJoins/Tests/dbtools.FramingJoins.Local.Tests.csproj -p:RevitYear=2026
 </code></pre>
-<p><code>FramingJoinsWorkflowRevitTests</code> needs a level and a structural framing
-type in <code>dbtools_test_model.rvt</code>. It selects a temporary beam in Revit, uses
-the App run scope for each operation, and reads the join state of both ends.
-The tool provider supplies the fixture's banner notifier.
-The fixture also checks that App command preflight accepts a selected beam
-and refuses a selected wall.
-<a href="../../developing/testing-tools.html#model-paths">Model paths</a>.</p>
+<ul>
+<li>Pure fixtures (<code>FramingJoinTargetBuilderTests</code>, <code>FramingJoinsWorkflowTests</code>)
+verify category filtering, end call order, counts, and error wrapping.</li>
+<li>Hosted <code>FramingJoinsWorkflowRevitTests</code> requires a level, a structural
+framing type, an existing beam, and an existing wall in
+<code>dbtools_test_model.rvt</code>
+(<a href="../../developing/test-fixtures.html#model-paths">Model paths</a>). It invokes
+the live ribbon bindings through <code>RevitRibbonBinding</code>, checks both end join
+states on a temporary beam, inspects live banners through
+<code>HostedCommandObservation.NewBanners</code>, and verifies ribbon availability
+(<code>RevitRibbonBinding.IsAvailable</code>) for a beam, a wall, and an empty
+selection.</li>
+</ul>
 <h2 id="see-also">SEE ALSO</h2>
-<p><a href="analytical-snap.html">dbtools.AnalyticalSnapToLevel</a></p>
+<p><a href="../../../user-guide/tools/framing-joins.html">Allow Join and Disallow Join</a>,
+<a href="analytical-snap.html">dbtools.AnalyticalSnapToLevel</a></p>
 
 </article>
 

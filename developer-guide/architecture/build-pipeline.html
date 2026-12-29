@@ -90,15 +90,12 @@
 Tasks     build/Tasks/Product/
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p><code>BuildApp</code> stages the product for each selected Revit year. <code>BuildAll</code>
-with <code>RevitYear</code> stages and validates that year. Without <code>RevitYear</code>,
-<code>BuildAll</code> validates both Release years. It writes the release build record
-for a clean Git checkout. If the source tree has changes or lacks Git
-metadata, it reports that it skips the record and continues validation. See
-<a href="../reference/build.html">Build commands</a> for targets and options.</p>
-<p>Desktop builds use the Nice3point Revit API packages pinned in
-<code>Directory.Packages.props</code>. These packages supply the metadata for
-compilation. The product tree excludes their runtime assets.</p>
+<p>The <em>staged product</em> is the set of DLLs that dbtools installs, in one folder per
+Revit year. <code>BuildApp</code> restores, builds and stages the selected years.
+<code>BuildAll</code> also validates the stage and packs the Tool SDKs.</p>
+<p>A successful two-year Release build from a clean Git checkout writes
+<code>.artifacts/build.json</code>, the release build record.
+See <a href="../reference/build.html">Build commands</a> for targets and options.</p>
 <h2 id="structure">STRUCTURE</h2>
 <table>
 <thead>
@@ -122,11 +119,11 @@ compilation. The product tree excludes their runtime assets.</p>
 </tr>
 <tr>
 <td><code>build/MSBuild/ProductOutput.proj</code></td>
-<td>Stages <code>dbtools.dll</code> (App), <code>dbtools.Core.dll</code> and <code>dbtools.Presentation.dll</code> at the year root. It stages each tool under <code>tools/&lt;lowercase-assembly&gt;/&lt;assembly&gt;.dll</code>.</td>
+<td>Stages <code>dbtools.dll</code> (App), <code>dbtools.Core.dll</code> and <code>dbtools.Presentation.dll</code> at the year root, and each tool at <code>tools/&lt;lowercase-assembly&gt;/&lt;assembly&gt;.dll</code>.</td>
 </tr>
 <tr>
 <td><code>build/Merging/AssemblyMerges.props</code></td>
-<td>Assigns each merged library to its owning assembly. See <a href="assembly-loading.html">Assembly Loading Contract</a>.</td>
+<td>Assigns each merged library to its owning assembly. See <a href="assembly-loading.html#merged-libraries">Merged libraries</a>.</td>
 </tr>
 <tr>
 <td><code>build/Distribution/</code></td>
@@ -135,87 +132,112 @@ compilation. The product tree excludes their runtime assets.</p>
 </tbody>
 </table>
 <h2 id="contracts">CONTRACTS</h2>
+<h3 id="when-is-a-release-build-record-written">When is a release build record written?</h3>
 <ul>
-<li>The release build record requires both supported Revit years and a clean
-Git checkout at the same commit before and after validation.</li>
-<li>Package restore fails on high and critical advisories. <code>BuildAll</code> also fails
-if advisory data is unavailable during production restore. MSBuild promotes
-those warnings so product and test restores with the same resolved inputs
-reuse the same NuGet assets.</li>
-<li><code>DBT_CollectToolAssemblyOwners</code> selects projects with
-<code>DBT_IsToolAssembly</code>. <code>StageProductOutputTask</code> requires those DLLs and
-the host files in each year's stage.</li>
-<li>Product and test staging share <code>DBT_RemoveStaleToolDirectories</code> in
-<code>build/MSBuild/ProductOutput.targets</code>, which removes directories under
-<code>tools/</code> that are not in the active tool list before copying tool files.</li>
-<li><code>testing/Daemon/Directory.Build.props</code> pins the Revit test adapter.
-<code>ValidateDaemonPackagePin</code> checks the vendored and restored archives
-against both pins.</li>
-<li>In the runtime inputs, <code>dbtools.dll</code> retains its mapped CodeView path,
-GUID and stamp to pair with <code>dbtools.pdb</code>. The Core merge writes
-<code>dbtools.Core.pdb</code> and records that file name in its CodeView entry.
-Both PDBs retain mapped source documents.</li>
-<li>Public merged types remain available to dependent product assemblies
-through their owning assembly. The merge checks public and protected
-signatures, custom attribute types and arguments, and exported types
-for references to private merge inputs.</li>
+<li>The build must cover both Revit years, from a clean Git checkout.</li>
+<li><code>HEAD</code> must be the same commit before and after validation. Otherwise the build
+fails.</li>
+<li>If the source tree has changes or lacks Git metadata, <code>BuildAll</code> reports that it skips
+the record and still validates.</li>
+<li>Release source capture and staged validation each delete any earlier record when they run.
+A single-year <code>BuildAll</code> that reaches staged validation leaves no record.</li>
 </ul>
+<h3 id="packages">Packages</h3>
+<ul>
+<li>Desktop builds compile against the Nice3point Revit API packages that
+<code>Directory.Packages.props</code> pins. Their runtime files never enter the product tree.</li>
+<li>Restore fails on high and critical security advisories. The two-year release
+build treats <code>NU1900</code> and <code>NU1905</code> as errors during production restore.</li>
+<li>The <a href="test-pipeline.html#flow">test pipeline</a> checks the test adapter package pin.</li>
+</ul>
+<h3 id="staged-files">Staged files</h3>
+<ul>
+<li><code>DBT_CollectToolAssemblyOwners</code> selects the projects with <code>DBT_IsToolAssembly</code>.
+<code>StageProductOutputTask</code> requires their DLLs and the host files in each year's stage.</li>
+<li>Product and test staging both run <code>DBT_RemoveStaleToolDirectories</code>. It removes
+directories under <code>tools/</code> that are not in the active tool list before tool files are
+copied.</li>
+<li>Presentation is byte-identical in both Revit years.</li>
+</ul>
+<h3 id="debug-symbols">Debug symbols</h3>
+<ul>
+<li><code>dbtools.dll</code> keeps its mapped CodeView path, GUID and stamp, so it pairs with
+<code>dbtools.pdb</code>.</li>
+<li>The Core merge writes <code>dbtools.Core.pdb</code> and records that file name in its CodeView
+entry.</li>
+<li>Both PDBs keep mapped source documents.</li>
+</ul>
+<h3 id="merged-libraries">Merged libraries</h3>
+<p>A merged library becomes part of its owning assembly. Its public types stay available
+to dependent product assemblies through that owner. The merge fails if a public or
+protected signature, a custom attribute or its arguments, or an exported type refers to
+a private merge input.</p>
 <h3 id="content-versions">Content versions</h3>
-<p><code>ContentVersion.targets</code> derives product assembly versions from the
-SHA-256 of the build inputs. It includes source, resource names and
-bytes, resolved references and merge inputs. It records the hash in
-<code>AssemblyInformationalVersion</code> as <code>&lt;AssemblyVersion&gt;+inputs.&lt;hash&gt;</code>.</p>
-<p><code>StagedProductValidator</code> checks the version against the input hash.
-It also requires byte-identical Presentation assemblies across Revit years.
-To trace a version change, compare the input lists
-under <code>.artifacts/obj/content-version/</code>.</p>
+<p>A product assembly's version identifies its build inputs, not the release. An unchanged
+image therefore keeps its version.</p>
+<ul>
+<li><code>ContentVersion.targets</code> derives the version from the SHA-256 of the inputs that reach
+the image: source, resource names and bytes, compiler options, the .NET SDK version,
+resolved references and merge inputs. Git data is not an input.</li>
+<li><code>AssemblyInformationalVersion</code> holds <code>&lt;AssemblyVersion&gt;+inputs.&lt;hash&gt;</code>.
+<code>StagedProductValidator</code> checks the version against the hash.</li>
+<li>To trace a version change, compare the input lists under
+<code>.artifacts/obj/content-version/</code>.</li>
+</ul>
 <h3 id="product-version">Product version</h3>
-<p><code>Version.props</code> supplies the default. <code>-p:Version</code> overrides it at the build
-entrypoint. Product, Sandbox and test builds pass it as
-<code>DBT_ProductVersion</code>. Desktop Core records it in <code>dbtools.ProductVersion</code>
-assembly metadata. Direct desktop builds use the default from <code>Version.props</code>.</p>
-<p><code>BuildBundle</code> checks the <code>PackageContents.xml</code> version against staged Core
-for each year. It records the product version in <code>PackageContents.xml</code>
-and <code>installer-defines.json</code>. The installer uses the
-product version for the setup file name and the Windows installed-apps display version.
-Settings reads <code>ApplicationPackage/@AppVersion</code> from the installed bundle manifest.</p>
-<p>The content-version calculation uses the inputs that reach each assembly image.</p>
+<p>The product version is the release number that a user sees.</p>
+<ol>
+<li><code>Version.props</code> supplies the default, and <code>-p:Version</code> on <code>build/Build.proj</code>
+overrides it. Product, Sandbox and test builds receive it as <code>DBT_ProductVersion</code>.
+A direct build of one desktop project uses the default.</li>
+<li>Desktop Core records it in the <code>dbtools.ProductVersion</code> assembly metadata.</li>
+<li><code>BuildBundle</code> writes it to <code>PackageContents.xml</code> and <code>installer-defines.json</code>. It
+checks the first against staged Core for each year.</li>
+<li>Setup uses it for its file name and the version in the Windows installed-apps list.
+Settings reads <code>ApplicationPackage/@AppVersion</code> from the installed
+<code>PackageContents.xml</code>.</li>
+</ol>
 <h2 id="flow">FLOW</h2>
 <ol>
-<li>The two-year build captures HEAD when the checkout is clean.</li>
+<li>The two-year build records <code>HEAD</code> when the checkout is clean.</li>
 <li><code>RestoreProduct</code> restores the production graph for each year.</li>
-<li><code>ProductOutput.proj</code> compiles each year and checks the product file set.
-Roslyn compiles each <code>manifest.yml</code> and the <code>RevitYear</code> property into
-the owning DLL's manifest attributes. The build copies changed files
-to the stage.</li>
-<li><code>ValidateStagedProduct</code> checks versioned resource URIs, content versions, assembly metadata and
-<a href="../reference/manifest-yml.html">tool manifests</a> in each staged year. It
-checks manifest coverage against the checkout and validates the resources
-and type metadata in the staged image bytes. The reload contract scanner
-reads the same images with the same reference inventory. A single-year
-<code>BuildAll</code> runs these checks through <code>ValidateStagedYears</code>.</li>
-<li>The release build writes <code>build.json</code> with <code>sourceCommit</code>,
-<code>productVersion</code> and <code>revitYears</code> after validation.</li>
-<li><code>BuildBundle</code> checks the staged file set and matches <code>build.json</code>'s
-product version and Revit years. It copies the staged DLLs into
-<code>app/&lt;year&gt;/</code>, writes <code>installer-defines.json</code> with <code>sourceCommit</code>, and
-generates <code>PackageContents.xml</code> and the <code>.addin</code> files in <code>dbtools.bundle/</code>.</li>
-<li>Setup filters the app and registration files to the selected Revit years
-and writes each absolute <code>Assembly</code> path before activating both directories.</li>
+<li><code>ProductOutput.proj</code> compiles each year. Roslyn compiles each <code>manifest.yml</code> and the
+<code>RevitYear</code> property into the manifest attributes of the owning DLL. The project then
+checks the product file set and copies changed files to the stage.</li>
+<li>The staged images are validated, as the next section describes.</li>
+<li>If the two-year release build starts and ends at the same clean commit,
+it writes <code>build.json</code> with <code>sourceCommit</code>, <code>productVersion</code> and <code>revitYears</code>.</li>
+<li><code>BuildBundle</code> checks the staged file set and Core product versions. It checks
+the requested version and years against <code>build.json</code>. It copies the staged
+DLLs to <code>app/&lt;year&gt;/</code> and generates the installer definitions and Revit
+registrations. <code>BuildInstaller</code> runs the release build before this step.</li>
+<li>Setup keeps the app and registration files of the selected Revit years. It writes each
+absolute <code>Assembly</code> path before it activates both directories.</li>
 </ol>
+<h3 id="what-does-validation-check">What does validation check?</h3>
+<p><code>ValidateStagedYears</code> runs these checks for each selected year. <code>ValidateStagedProduct</code>
+runs them for both years.</p>
+<ul>
+<li>The file set, the Revit references, the assembly names and the content versions.</li>
+<li>The versioned WPF resource URIs inside the staged images.</li>
+<li>The compiled <a href="../reference/manifest-yml.html">tool manifests</a>, their coverage of the
+checkout, and the types and resources that they name.</li>
+<li>The reload contract, on the same images and reference inventory.</li>
+</ul>
+<p><code>ValidateStagedProduct</code> also runs the source URI check, <code>ValidateComponentResourceUris</code>.
+Either staged validation target compares the Presentation DLLs when given both years.</p>
 <h3 id="reload-contract">Reload contract</h3>
-<p><code>ValidateStagedYears</code> runs <code>ReloadContractScanner</code> on each staged year. The scanner starts from <code>DistributionContract.HostAssemblies</code>,
-checks their references and staged ownership, then checks the tool assemblies.
-Each year must have zero findings.
-See the <a href="reloadable-addin-contract.html">Reloadable Add-In Contract</a>.</p>
-<p>The Linux Distribution tests use the staged app for both years. They match
-the loaded tool assemblies against the MSBuild packaging inputs and use the
-production loader and registry to check registration, retirement, collection
-and a fresh load. Stage both years with <code>BuildAll</code> before running the tests.</p>
+<p><code>ReloadContractScanner</code> checks that a tool can be unloaded and replaced. It starts from
+<code>DistributionContract.HostAssemblies</code>, checks their references and staged ownership, and
+then checks the tool assemblies. Each year must have zero findings. See the
+<a href="reloadable-addin-contract.html">Reloadable Add-In Contract</a>.</p>
+<p>The Distribution tests run on Linux against the staged app of both years. They compare
+the loaded tool assemblies with the MSBuild packaging inputs. With the production loader
+and registry, they check registration, retirement, collection and a fresh load. Run
+<code>BuildAll</code> for both years first.</p>
 <pre><code class="lang-bash">dotnet test testing/dbtools.Distribution.Tests/dbtools.Distribution.Tests.csproj
 </code></pre>
-<p>The daemon owns the on-demand whole-add-in reload test in Revit. Use the
-<a href="../projects/sandbox.html#window-captures">Sandbox capture command</a> for UI images.</p>
+<p>The daemon owns the reload test of the whole add-in in Revit, which runs on demand.</p>
 <h2 id="data">DATA</h2>
 <table>
 <thead>
@@ -231,89 +253,99 @@ and a fresh load. Stage both years with <code>BuildAll</code> before running the
 <td><code>bin/&lt;project&gt;/&lt;pivot&gt;/</code></td>
 <td>SDK build</td>
 <td>Project references, tests, packaging</td>
-<td>Incremental output until <code>Clean</code>.</td>
+<td>Reused by incremental builds until <code>Clean</code>.</td>
 </tr>
 <tr>
 <td><code>obj/&lt;project&gt;/&lt;pivot&gt;/</code></td>
 <td>SDK build</td>
 <td>Compiler, WPF and assembly merger</td>
-<td>Incremental output until <code>Clean</code>.</td>
+<td>Reused by incremental builds until <code>Clean</code>.</td>
 </tr>
 <tr>
 <td><code>obj/designer-bin/</code>, <code>obj/&lt;project&gt;/&lt;pivot&gt;/wpf/</code></td>
 <td>WPF build</td>
 <td>Temporary markup compilation</td>
-<td>Build scratch until <code>Clean</code>.</td>
+<td>Until <code>Clean</code>.</td>
 </tr>
 <tr>
 <td><code>restore/&lt;project&gt;/&lt;year&gt;-&lt;host&gt;/</code></td>
 <td>NuGet</td>
 <td>Project builds</td>
-<td>Current restore graph until <code>Clean</code>.</td>
+<td>Until <code>Clean</code>.</td>
 </tr>
 <tr>
 <td><code>obj/&lt;project&gt;/&lt;pivot&gt;/main/&lt;framework&gt;/merge/</code></td>
 <td><code>MergeAssembly</code></td>
 <td>Assembly merger and merge tests</td>
-<td>Incremental scratch until <code>Clean</code>.</td>
+<td>Reused by incremental builds until <code>Clean</code>.</td>
 </tr>
 <tr>
 <td><code>obj/content-version/</code>, <code>obj/reference-inventory/</code></td>
 <td>Compiler graph</td>
 <td>Content version inspection and portable validation</td>
-<td>Current compiler inputs until <code>Clean</code>.</td>
+<td>Until <code>Clean</code>.</td>
 </tr>
 <tr>
 <td><code>obj/revit-stubs/</code></td>
 <td><code>RevitStubImages.proj</code></td>
-<td>Windows Pure test builds, Linux shipped tool lifecycle tests</td>
-<td>Package-versioned images until <code>Clean</code>.</td>
+<td>Windows Pure test builds, Linux tests of the tool lifecycle</td>
+<td>One set for each package version, until <code>Clean</code>.</td>
 </tr>
 <tr>
 <td><code>obj/revit-refs/&lt;Configuration&gt;/&lt;year&gt;/</code></td>
 <td><code>ProductOutput.proj</code></td>
 <td>Portable validator and Windows acceptance staging</td>
-<td>Current Revit metadata images per configuration and year.</td>
+<td>Later builds update changed files.</td>
 </tr>
 <tr>
 <td><code>dist/&lt;Configuration&gt;/&lt;year&gt;/</code></td>
 <td><code>ProductOutput.proj</code></td>
 <td>Validation, bundle, Sandbox, hosted tests and tool lifecycle tests</td>
-<td>Current stage per configuration and year.</td>
+<td>Later builds update changed files.</td>
 </tr>
 <tr>
 <td><code>build.json</code></td>
 <td><code>BuildAll</code></td>
 <td>Bundle and release procedure</td>
-<td>Written after a successful two-year build from a clean checkout.</td>
+<td>Until release source capture, staged validation or <code>Clean</code>.</td>
 </tr>
 <tr>
-<td><code>bundle/</code>, <code>release-assets/</code></td>
-<td><code>BuildBundle</code> and <code>BuildInstaller</code></td>
+<td><code>bundle/</code></td>
+<td><code>BuildBundle</code></td>
 <td>Installer compiler and release procedure</td>
-<td>Built bundle and installer.</td>
+<td><code>BuildBundle</code> recreates it when it packages a bundle.</td>
+</tr>
+<tr>
+<td><code>release-assets/</code></td>
+<td>Installer and signing scripts</td>
+<td>Release procedure</td>
+<td>The scripts write Setup, release packages and signing assets here.</td>
 </tr>
 <tr>
 <td><code>daemon/</code></td>
 <td>Component test projects</td>
 <td>Test adapter</td>
-<td>Current runsettings and models for each project and selected year.</td>
+<td>Settings and models of the last run, for each project and year.</td>
 </tr>
 </tbody>
 </table>
-<p>The SDK pivot starts with the lowercase configuration and adds the Revit
-year or <code>pure</code>, build flavor, framework or runtime identifier where the
-project needs them. Explicit local VSTest builds of daemon test projects add
-<code>_local-vstest</code> to their pivots and <code>-local-vstest</code> to their restore buckets.
-Interactive designer
-builds use <code>&lt;project&gt;.Designer</code> in <code>obj/</code>. They read the same <code>restore/</code> and
-<code>bin/</code> paths as command-line builds. Sandbox builds to
-<code>.artifacts/bin/dbtools.Sandbox/release_2026_win-x64/</code> for Revit 2026.</p>
-<p>Use <code>Clean</code> once when switching from a checkout with an older artifact
-layout.</p>
+<p>The <em>pivot</em> is the folder name of one build variant. It starts with the lowercase
+configuration and adds the Revit year or <code>pure</code>, the build flavor, and the framework or
+runtime identifier where the project needs them. Sandbox for Revit 2026 builds to
+<code>.artifacts/bin/dbtools.Sandbox/release_2026_win-x64/</code>.</p>
+<ul>
+<li>A local VSTest build of a daemon test project adds <code>_local-vstest</code> to the pivot and
+<code>-local-vstest</code> to the restore folder.</li>
+<li>An interactive designer build uses <code>&lt;project&gt;.Designer</code> in <code>obj/</code>. It reads the same
+<code>restore/</code> and <code>bin/</code> paths as a command-line build.</li>
+</ul>
+<p>Run <code>Clean</code> once when a checkout holds output with an older layout.</p>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
-<p><code>BuildAll</code> and <code>ValidateStagedYears</code> report the reload contract summary
-for each selected year.</p>
+<p>Logged builds write diagnostics and child command output to
+<code>.artifacts/runs/&lt;run-id&gt;/build.log</code> in plain text. <code>Clean</code> removes the artifacts
+directory. <code>-bl:&lt;path&gt;</code> also records the outer MSBuild graph. Each child <code>dotnet</code> build
+uses the node count (<code>-m</code>) of the outer build.</p>
+<p>Validation prints a reload contract summary for each year:</p>
 <pre><code class="lang-text">Revit &lt;year&gt; reload contract: stable [&lt;assemblies&gt;], &lt;n&gt; findings
 </code></pre>
 <table>
@@ -325,12 +357,16 @@ for each selected year.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>&lt;context&gt;: expected exact years [&lt;expected&gt;], actual [&lt;actual&gt;].</code></td>
-<td>For the complete distribution, use both supported years.</td>
+<td><code>&lt;target&gt;: expected exact years [&lt;expected&gt;], actual [&lt;actual&gt;].</code></td>
+<td>Use both supported years for the complete distribution.</td>
 </tr>
 <tr>
-<td><code>The staged product breaks the reloadable add-in contract:</code></td>
-<td>Fix each reported rule violation.</td>
+<td><code>Staged product validation failed:</code></td>
+<td>Fix each failure in the list. Reload contract findings are part of it.</td>
+</tr>
+<tr>
+<td><code>The source checkout changed during release validation.</code></td>
+<td>Run the build again and leave the checkout unchanged.</td>
 </tr>
 <tr>
 <td><code>Resolved product files disagree with the distribution contract. Missing: &lt;missing&gt;; unexpected: &lt;unexpected&gt;</code></td>
@@ -338,12 +374,9 @@ for each selected year.</p>
 </tr>
 </tbody>
 </table>
-<p>Each invocation of <code>build/Build.proj</code> writes a plain-text log with ANSI escapes
-removed to <code>.artifacts/runs/&lt;run-id&gt;/build.log</code>. It contains build diagnostics
-and child command output. On <code>build/Build.proj</code>, <code>-bl:&lt;path&gt;</code>
-records the outer MSBuild graph as well. Each child <code>dotnet</code> build runs with the
-node count (<code>-m</code>) of <code>build/Build.proj</code>.</p>
 <h2 id="tests">TESTS</h2>
+<p>These fixtures are in <code>testing/dbtools.Build.Tests/</code>. See
+<a href="../developing/testing-tools.html#portable-tests">Portable tests</a> for the command.</p>
 <table>
 <thead>
 <tr>
@@ -358,15 +391,15 @@ node count (<code>-m</code>) of <code>build/Build.proj</code>.</p>
 </tr>
 <tr>
 <td><code>RevitBundleLayoutTests</code></td>
-<td>Packaging rejects Debug, copies the staged DLLs and writes one registration manifest per Revit year.</td>
+<td>Packaging rejects Debug, copies the staged DLLs and writes one registration manifest for each Revit year.</td>
 </tr>
 <tr>
 <td><code>ContentVersionTests</code></td>
-<td>An image input change changes the version.</td>
+<td>A changed image input changes the version.</td>
 </tr>
 <tr>
 <td><code>PdbSourcePathTests.AppAndCorePdbCodeViewPathsMatchDistributionAndKeepSourceDocuments</code></td>
-<td>Checks App and Core CodeView records and mapped PDB source documents for both years.</td>
+<td>CodeView records and mapped source documents of App and Core for both years.</td>
 </tr>
 </tbody>
 </table>

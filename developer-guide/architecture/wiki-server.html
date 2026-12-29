@@ -90,8 +90,16 @@
 config    wiki/server-config/
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>Caddy serves the static site. A webhook tells the server to refresh its
-published checkout from the <code>main</code> branch of <code>kirsch33/dbtools-wiki</code>.</p>
+<p>The wiki is a static site that DocFX builds from <code>wiki/</code>. Three parts bring it to a
+reader:</p>
+<ul>
+<li><code>build/Release/publish-wiki.sh</code> builds the site and pushes the result to the
+<em>publication repository</em>, <code>kirsch33/dbtools-wiki</code>.</li>
+<li>A webhook container on the server receives that push and refreshes its checkout of the
+<code>main</code> branch.</li>
+<li>Caddy, the web server, serves the checkout.</li>
+</ul>
+<p>A person starts the publisher. The other two parts run without one.</p>
 <h2 id="structure">STRUCTURE</h2>
 <table>
 <thead>
@@ -129,44 +137,68 @@ published checkout from the <code>main</code> branch of <code>kirsch33/dbtools-w
 </table>
 <h2 id="flow">FLOW</h2>
 <h3 id="publish">Publish</h3>
-<p>Run the publisher from a checkout with read access to the product repository,
-write access to the wiki repository, Git identity, rsync, Python, Chromium,
-and the .NET SDK and tools required for a full API build.</p>
+<p>The checkout needs read access to the product repository, write access to the wiki
+repository and a Git identity. The machine needs rsync, Python, Chromium, and the .NET
+SDK and tools for a full API build.</p>
+<pre><code class="lang-bash">bash build/Release/publish-wiki.sh
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Option or variable</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--dry-run</code></td>
+<td>Reports site changes without committing or pushing. The usual build conditions still apply.</td>
+</tr>
+<tr>
+<td><code>--full-api</code></td>
+<td>Publishes API changes when <code>wiki/</code> itself is unchanged.</td>
+</tr>
+<tr>
+<td><code>DBTOOLS_REPO</code></td>
+<td>Uses another product checkout in place of the script's own repository.</td>
+</tr>
+<tr>
+<td><code>DBTOOLS_WIKI_URL</code></td>
+<td>Uses another publication repository in place of <code>https://github.com/kirsch33/dbtools-wiki.git</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>The source branch is always <code>dev</code>, and the publication branch is always <code>main</code>. The
+build and site checks must pass before the push. Cleanup can fail after a successful
+push.</p>
 <ol>
-<li>Run <code>bash build/Release/publish-wiki.sh</code>. The script fetches
-<code>origin/dev</code> and clones the publication repository. It compares the
-source commit in the last publication with the dev commit. If <code>wiki/</code> differs or the source
-commit is unknown, it builds full API documentation in a temporary
-detached worktree.
-<code>trim_theme.py</code> removes the DocFX theme files that no page loads.
-<code>check_site.py</code> opens a page in Chromium and searches for a word. A site
-without a contents list or search results does not publish.
-The script replaces the site's contents, including deleting obsolete files,
-and pushes changes to <code>main</code>. The publication commit identifies the
-product commit. A failed build does not publish.
-Use <code>--dry-run</code> to build and list changed paths without committing or
-pushing. Use <code>--full-api</code> to publish API changes when <code>wiki/</code> itself is
-unchanged.
-Every publication uses full-api mode to preserve the API search index
-and cross-references.</li>
-<li>The push triggers the <code>dbtools-wiki</code> hook.
-It requires <code>X-Hub-Signature-256</code>, <code>repository.full_name</code> equal to
-<code>kirsch33/dbtools-wiki</code> and <code>ref</code> equal to <code>refs/heads/main</code>.</li>
-<li>The hook runs <code>/scripts/pull-site.sh dbtools-wiki</code>. The script clones the
-branch on first use. On later calls it fetches the branch and resets the
-site checkout to the fetched commit.</li>
+<li>It fetches <code>origin/dev</code> and clones the publication repository.</li>
+<li>It compares the source commit of the last publication with the <code>dev</code> commit. It
+builds if <code>wiki/</code> differs, the published source commit is unknown, or <code>--full-api</code> is set.</li>
+<li>It builds the site in a temporary detached worktree. Every publication uses full-api
+mode, which keeps the API search index and cross-references.</li>
+<li>The build runs <code>trim_theme.py</code>. It removes source maps and keeps only the theme
+scripts required by the retained entry points.</li>
+<li><code>check_site.py</code> opens a page in Chromium and searches for a word. The site must have a
+contents list and search results.</li>
+<li>It replaces the site's contents and deletes obsolete files. If anything changed, it
+commits and pushes to <code>main</code>. The publication commit names the product commit.</li>
 </ol>
-<p>Set <code>DBTOOLS_REPO</code> to use another product checkout instead of the script's
-repository. Set <code>DBTOOLS_WIKI_URL</code> to use another publication repository
-instead of <code>https://github.com/kirsch33/dbtools-wiki.git</code>. The branches
-are always <code>dev</code> for source and <code>main</code> for publication.</p>
+<h3 id="refresh-the-server">Refresh the server</h3>
+<ol>
+<li>The push calls the <code>dbtools-wiki</code> hook. The hook requires a valid
+<code>X-Hub-Signature-256</code>, <code>repository.full_name</code> equal to <code>kirsch33/dbtools-wiki</code> and
+<code>ref</code> equal to <code>refs/heads/main</code>.</li>
+<li>The hook runs <code>/scripts/pull-site.sh dbtools-wiki</code>. The first call clones the branch.
+A later call fetches it and resets the checkout to the fetched commit.</li>
+</ol>
 <h3 id="configure-the-webhook">Configure the webhook</h3>
 <ol>
 <li><p>Add the block in <code>caddy-snippet.txt</code> to the Caddy configuration and
 reload Caddy.</p>
 </li>
-<li><p>Set <code>WEBHOOK_SECRET</code> in <code>wiki/server-config/webhook.env</code> using
-<code>webhook.env.example</code> as the template.</p>
+<li><p>Set <code>WEBHOOK_SECRET</code> in <code>wiki/server-config/webhook.env</code>. Use <code>webhook.env.example</code> as
+the template.</p>
 </li>
 <li><p>Configure a push webhook on the publication repository with content
 type <code>application/json</code> and the same secret. Use the URL
@@ -180,12 +212,16 @@ rebuild it after a <code>Dockerfile</code> change.</p>
 </ol>
 <p>The running webhook applies edits to <code>config/hooks.json</code> through <code>-hotreload</code>.</p>
 <h2 id="data">DATA</h2>
-<p><code>webhook.env.example</code> names the <code>WEBHOOK_SECRET</code> variable. The webhook
-sender and container use the same value. The container needs write access
-to <code>/web</code> and anonymous HTTPS read access to its publication repository.</p>
+<ul>
+<li>The webhook sender and the container share the <code>WEBHOOK_SECRET</code> value.</li>
+<li>The container needs write access to <code>/web</code>. The <code>user</code>
+value in <code>docker-compose.yml</code>, <code>1001:1001</code>, must match the server user that owns the
+mounted directories.</li>
+<li>The container reads the publication repository over anonymous HTTPS.</li>
+</ul>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
-<p><code>pull-site.sh</code> exits with status 1 for a missing site name, missing configuration
-or unknown site. Check the site entry and the configuration mount.</p>
+<p><code>pull-site.sh</code> exits with status 1 for a missing site name, a missing configuration
+or an unknown site. Check the site entry and the configuration mount.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="../documentation.html">Documentation</a></p>
 

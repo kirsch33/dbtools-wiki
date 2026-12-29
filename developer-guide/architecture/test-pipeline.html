@@ -91,9 +91,14 @@ run       dotnet test &lt;component test project&gt;
 inputs    build/MSBuild/DaemonTestInputs.targets
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>Test projects reference their production owners. Portable tests run directly
-under VSTest. Windows Pure and Revit-hosted test projects build their
-respective test libraries and hand their inputs to the daemon adapter.</p>
+<p>A test project compiles against the production project that it tests. Portable
+projects run directly under VSTest on the local machine. The other projects are
+<em>daemon test projects</em>: <code>dotnet test</code> builds the test library, collects its input
+files and writes a settings file. A shared adapter then sends the files to
+<code>dbtools-daemon</code>, which runs tests on Windows or in the Revit cloud and returns the results.</p>
+<p>This page describes the projects, their inputs and the order of a run. To run
+tests, see <a href="../developing/testing-tools.html">Testing Tools</a>. To write one, see
+<a href="../developing/test-fixtures.html">Test Fixtures</a>.</p>
 <h2 id="structure">STRUCTURE</h2>
 <h3 id="test-projects">Test projects</h3>
 <table>
@@ -106,7 +111,7 @@ respective test libraries and hand their inputs to the daemon adapter.</p>
 <tbody>
 <tr>
 <td><code>*.Portable.Pure.Tests</code></td>
-<td>Core, GM and SGT portable targets.</td>
+<td>Portable targets of Core, GM and SGT.</td>
 </tr>
 <tr>
 <td><code>*.Pure.Tests</code></td>
@@ -114,107 +119,193 @@ respective test libraries and hand their inputs to the daemon adapter.</p>
 </tr>
 <tr>
 <td><code>*.Local.Tests</code></td>
-<td>Revit-hosted fixtures. Separate <code>*.HostedTurns.Local.Tests</code> projects hold fixtures that require native turns across awaits.</td>
+<td>Fixtures that run in Revit.</td>
+</tr>
+<tr>
+<td><code>*.HostedTurns.Local.Tests</code></td>
+<td>Fixtures in Revit that wait across separate callbacks.</td>
 </tr>
 <tr>
 <td><code>testing/dbtools.Build.Tests</code></td>
 <td>Build graph, staged product and distribution contracts.</td>
 </tr>
 <tr>
-<td><code>testing/dbtools.DesignAutomation.Engine.DA.Tests</code></td>
-<td>DB-only APS Design Automation Revit 2027 example exercising portable <code>dbtools.Core</code> and <code>dbtools.SGT</code> components. Run only by deliberate manual request within the 30-processing-minute free monthly allowance.</td>
-</tr>
-<tr>
 <td><code>testing/dbtools.Distribution.Tests</code></td>
-<td>Manifest and metadata validation and the shipped tool lifecycle.</td>
+<td>Manifest and metadata validation, and the lifecycle of the shipped tools.</td>
 </tr>
 <tr>
 <td><code>testing/dbtools.Distribution.Windows.Tests</code></td>
-<td>Native acceptance of the staged product.</td>
+<td>Acceptance of the staged product on Windows.</td>
+</tr>
+<tr>
+<td><code>testing/dbtools.DesignAutomation.Engine.DA.Tests</code></td>
+<td>Portable Core and SGT in the <a href="../developing/design-automation-tests.html">Revit cloud engine</a>.</td>
 </tr>
 </tbody>
 </table>
-<p>Most Pure projects use the .NET SDK's default C# glob. <code>Compile Remove</code>
-keeps sources owned by other projects out of that glob. Local projects
-include <code>Integration/**/*.cs</code> and exclude fixtures assigned to HostedTurns.
-SGT Pure, Portable, CAD and HostedTurns projects set
-<code>EnableDefaultCompileItems</code> to <code>false</code> and include specific directories or
-fixture families. Use <code>dotnet msbuild &lt;project&gt; -getItem:Compile</code> to check
-whether the project includes a fixture.</p>
-<p>Source-link fixture support that several components use from
-<code>testing/TestSupport/</code>; keep support that one component uses in that
-component's <code>Tests/Support/</code> folder. Declare
-Revit model inputs as <code>RevitTestModel</code> items relative to <code>testing/RevitTestModels/</code>.</p>
+<h3 id="which-files-does-a-project-compile">Which files does a project compile?</h3>
+<ul>
+<li>Most Pure projects use the default C# glob of the .NET SDK. <code>Compile Remove</code>
+takes out the sources that another project owns.</li>
+<li>Local projects include <code>Integration/**/*.cs</code> and leave out the fixtures of the
+HostedTurns project.</li>
+<li>Local, HostedTurns, Portable, SGT Pure and CAD projects set
+<code>EnableDefaultCompileItems</code> to <code>false</code> and list their directories or fixtures.</li>
+<li>Shared fixture support is linked as source from <code>testing/TestSupport/</code>.</li>
+<li>Revit models are <code>RevitTestModel</code> items, relative to <code>testing/RevitTestModels/</code>.</li>
+</ul>
+<p>To check whether a project includes a fixture, run
+<code>dotnet msbuild &lt;project&gt; -getItem:Compile</code>.</p>
 <h3 id="portable-pure-projects">Portable Pure projects</h3>
+<p>To add portable tests for a production project (the owner):</p>
 <ol>
 <li>Give the owner both <code>$(DBT_RevitTargetFramework)</code> and
 <code>$(DBT_PortableTargetFramework)</code> in <code>TargetFrameworks</code>.</li>
-<li>Condition <code>DBT_RevitHostIdentity</code>, <code>UseWPF</code> and the Presentation reference
-on the desktop target. Keep Revit references and WPF code out of the
-portable target. <code>Portable.targets</code> removes Revit and view source and
-XAML inputs. It also removes <code>App/</code> and <code>DesignTime/</code> from the
-default compile items. A project with <code>EnableDefaultCompileItems=false</code>
-can list host-free files from those directories in its portable compile items.</li>
-<li>Add <code>dbtools.&lt;Owner&gt;.Portable.Pure.Tests.csproj</code> for the portable target.
-Set <code>DBT_UsesMergedAssemblies=false</code> in the test project and reference the
-production owner. Its dependencies keep their NuGet identities.
-<code>BuildTests</code> discovers the project under <code>src/</code> by its
-<code>.Pure.Tests.csproj</code> suffix.</li>
+<li>Condition <code>DBT_RevitHostIdentity</code>, <code>UseWPF</code> and the Presentation reference on
+the desktop target. Keep Revit references and WPF code out of the portable
+target.</li>
+<li>Add <code>dbtools.&lt;Owner&gt;.Portable.Pure.Tests.csproj</code> for the portable target. Set
+<code>DBT_UsesMergedAssemblies=false</code> in it and reference the owner. Its
+dependencies then keep their NuGet identities.</li>
 </ol>
-<p>GM uses recursive source globs. <code>dbtools.GM.csproj</code> excludes from the portable
-target only the files that do not compile there: they use WPF, Revit or
-desktop-only Core types, directly or through another excluded file. New and renamed files
-outside the exclusions enter the portable build. The Windows Pure project
-removes the fixtures selected by <code>PortablePureFixtures.props</code> from its
-compile items.</p>
+<p><code>BuildTests</code> finds the project under <code>src/</code> by its <code>.Pure.Tests.csproj</code> suffix.</p>
+<p><code>Portable.targets</code> removes Revit source, view source and XAML inputs from the
+portable target. It also removes <code>App/</code> and <code>DesignTime/</code> from the default compile
+items. A project with <code>EnableDefaultCompileItems=false</code> can list files from those
+two directories that need no host.</p>
+<p>GM uses recursive source globs. <code>dbtools.GM.csproj</code> excludes only the files that do
+not compile for the portable target, because they use WPF, Revit or desktop-only
+Core types, directly or through another excluded file. Any other added or renamed
+file enters the portable build. <code>PortablePureFixtures.props</code> selects the portable GM
+fixtures, and the Windows Pure project leaves them out.</p>
 <p>See <a href="../developing/testing-tools.html#portable-tests">Portable tests</a> for the
-Core, GM and SGT commands.</p>
+commands.</p>
 <h2 id="contracts">CONTRACTS</h2>
 <h3 id="user-interface-input">User interface input</h3>
-<p>Drive commands and view models in Pure fixtures. Exercise native owner
-and modal-loop state in Windows Pure. Sandbox acceptance opens the staged
-tool windows to check bindings and resources. Control regression cases
-use in-process events. <code>WpfHostedModalTripwire</code> records hosted WPF modal
-entry. See <a href="../developing/testing-tools.html#test-kinds">Test kinds</a>.</p>
+<p>Tests send no operating-system input and take no foreground window. The build of
+the test and Sandbox projects fails on such calls. The rules are in
+<code>Directory.Build.targets</code>, <code>testing/BannedSymbols.txt</code> and
+<code>testing/BannedSymbols.Hosted.txt</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Behavior</th>
+<th>Where to test it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Commands and view models</td>
+<td>Pure fixtures</td>
+</tr>
+<tr>
+<td>Native owners and modal loops</td>
+<td>Windows Pure</td>
+</tr>
+<tr>
+<td>Bindings and resources of the staged windows</td>
+<td>Sandbox acceptance</td>
+</tr>
+<tr>
+<td>A control defect</td>
+<td>A Sandbox case with in-process events</td>
+</tr>
+</tbody>
+</table>
+<p><code>WpfHostedModalTripwire</code> records an entry into a WPF modal loop in a hosted test.
+See <a href="../developing/test-fixtures.html#hosted-ui-restrictions">Hosted UI restrictions</a>.</p>
 <h3 id="artifact-tests">Artifact tests</h3>
-<p><code>TestCategory=ProductArtifacts</code> selects checks of staged assemblies and
-their build inputs. The <code>TestArtifacts</code> subset also reads the compiled
-hosted and Design Automation tests. Run <code>BuildAll</code> for both Release years
-and <code>BuildTests</code> for the full selection.</p>
-<p>After <code>BuildAll</code> alone, <code>TestCategory!=TestArtifacts</code> runs the portable
-suite and the staged product checks. The latter include rejecting a
-source manifest, a manifest for the wrong Revit year and thread-static
+<p>Some tests in <code>testing/dbtools.Build.Tests</code> read build output. Their category names
+what must exist first.</p>
+<table>
+<thead>
+<tr>
+<th>Category</th>
+<th>Reads</th>
+<th>Build first</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ProductArtifacts</code></td>
+<td>Staged assemblies and their build inputs</td>
+<td><code>BuildAll</code> for both Release years</td>
+</tr>
+<tr>
+<td><code>TestArtifacts</code>, a subset of <code>ProductArtifacts</code></td>
+<td>Also the compiled hosted and Design Automation tests</td>
+<td><code>BuildAll</code> and <code>BuildTests</code></td>
+</tr>
+</tbody>
+</table>
+<p>After <code>BuildAll</code> alone, use <code>TestCategory!=TestArtifacts</code>. That selection runs the
+portable suite and the staged product checks. Those checks include the rejection of
+a source manifest, of a manifest for the wrong Revit year, and of thread-static
 state in a reloadable tool.</p>
-<p>The portable build suite also checks the reload rules against small compiled
-images. <code>BuildAll</code> checks the declared host graph and tools in the actual
-stage for each selected year. See <a href="reloadable-addin-contract.html#tests">Reloadable Add-In Contract</a>.</p>
+<p>The same suite checks the reload rules on small compiled images. <code>BuildAll</code> checks
+the real stage. See
+<a href="reloadable-addin-contract.html#tests">Reloadable Add-In Contract</a>.</p>
 <h3 id="hosted-product-closure">Hosted product closure</h3>
-<p>The Hosted graph stages product files for the matching year, preserving
-<code>tools/&lt;lowercase-assembly&gt;/&lt;assembly&gt;.dll</code> under the product root. The assembly under test resolves tools
-from the same relative layout as the installer. See
+<p>A hosted test loads tools from the same relative layout as an installed product.
+The hosted build stages the product files of the matching year and keeps
+<code>tools/&lt;lowercase-assembly&gt;/&lt;assembly&gt;.dll</code> under the product root. See
 <a href="assembly-loading.html#installed-layout">Installed layout</a>.</p>
+<h3 id="run-settings">Run settings</h3>
+<p>Leave <code>MachineId</code> unset to let the daemon choose a machine. <code>WriteDaemonRunSettings</code>
+rejects it in the repository template and inline overrides. It also rejects these inputs:</p>
+<ul>
+<li>A hosted run without Revit year 2026 or 2027, or a Design Automation run with a
+year other than 2027.</li>
+<li>A missing input file or a file that is still a Git LFS pointer. One error lists
+all of them. Run <code>git lfs pull</code> to fetch the content of the pointers.</li>
+</ul>
 <h2 id="flow">FLOW</h2>
 <ol>
-<li>The component test project selects its executor through <code>Directory.Build.props</code>.
-<code>DaemonTestSubmission.targets</code> builds the component for the selected Revit year
-and invokes VSTest with the shared adapter host.</li>
-<li><code>DaemonTestInputs.targets</code> returns built target paths, model paths and
-product includes. <code>WriteDaemonRunSettings</code> writes those paths into
-<code>dbtools-daemon.runsettings</code>. It fails with one error that lists every
-missing input file and every Git LFS pointer; <code>git lfs pull</code> hydrates
-the pointers. VSTest applies the
-<a href="../developing/testing-tools.html#selection-and-results">per-run overrides</a>.</li>
-<li><code>ValidateDaemonPackagePin</code> checks the restored and vendored adapter
-packages before VSTest. VSTest sends the selected fixtures through
-that adapter and receives their results.</li>
+<li><code>Directory.Build.props</code> selects the executor from the project name.
+<code>DaemonTestSubmission.targets</code> builds the component for the selected Revit year.</li>
+<li><code>DaemonTestInputs.targets</code> returns the built assemblies, model paths and product
+files.</li>
+<li><code>ValidateDaemonPackagePin</code> requires the restored and vendored adapter archives
+at the pinned version. Both archives must match the pinned SHA-256.</li>
+<li><code>WriteDaemonRunSettings</code> writes the paths into <code>dbtools-daemon.runsettings</code>.</li>
+<li>VSTest applies the
+<a href="../developing/testing-tools.html#run-settings">overrides of this run</a>, sends the
+selected fixtures through the adapter and receives their results.</li>
 </ol>
 <h2 id="data">DATA</h2>
-<p><code>Hosted.runsettings</code> selects isolated execution and
-a 3-hour timeout. <code>Pure.runsettings</code> selects Windows VSTest without a
-Revit year. <code>DesignAutomation.runsettings</code> selects the Revit 2027 engine.
-Each template sets <code>TreatNoTestsAsError</code>.</p>
+<p>The templates in <code>testing/Daemon/</code> supply the defaults:</p>
+<table>
+<thead>
+<tr>
+<th>Template</th>
+<th>Executor</th>
+<th>Timeout</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Pure.runsettings</code></td>
+<td>Windows VSTest, no Revit year</td>
+<td>30 minutes</td>
+</tr>
+<tr>
+<td><code>Hosted.runsettings</code></td>
+<td>NUnit in an isolated Revit</td>
+<td>3 hours</td>
+</tr>
+<tr>
+<td><code>DesignAutomation.runsettings</code></td>
+<td>Revit 2027 cloud engine</td>
+<td>None set</td>
+</tr>
+</tbody>
+</table>
+<p>Each template sets <code>TreatNoTestsAsError</code>, so a filter that matches nothing fails.</p>
+<p>Hosted test assemblies are NUnit libraries. Their payload leaves out the
+Newtonsoft.Json dependency of the local VSTest runner.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="../developing/testing-tools.html">Testing Tools</a>,
+<a href="../developing/test-fixtures.html">Test Fixtures</a>,
 <a href="build-pipeline.html#reload-contract">Reload contract</a></p>
 
 </article>

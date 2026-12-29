@@ -91,291 +91,171 @@ assembly  dbtools.dll
 entry     dbtools.App.Addin.AddinEntry
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>App starts and stops the product runtime. It gives each tool its own provider
-and collectible load context and composes the ribbon from published registrations. See
-<a href="../architecture/assembly-loading.html">Assembly Loading Contract</a> for
-the installed layout and the idle copy.</p>
+<p>App starts the add-in, registers tools and composes the Revit ribbon. Each
+tool gets a private service provider and a collectible load context, which
+lets its assemblies unload as a unit. A ribbon slot is a fixed App entry that
+routes native Revit callbacks to a registered command. App completes deferred
+startup when the Revit main window is available. At shutdown it withdraws
+routes and releases tool and host services.</p>
 <h2 id="structure">STRUCTURE</h2>
 <table>
 <thead>
 <tr>
-<th>Path under App</th>
-<th>Owner</th>
+<th>Where to look</th>
+<th>Responsibility</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>Addin/</code></td>
-<td><code>AddinEntry</code>, user data selection and idle acknowledgement.</td>
+<td><code>Addin/</code>, <code>Startup/</code></td>
+<td>Check entry conditions, select user data and start the runtime.</td>
 </tr>
 <tr>
-<td><code>Startup/</code>, <code>Lifecycle/</code>, <code>Shutdown/</code></td>
-<td>Startup phases, lifetime ownership and synchronous shutdown.</td>
-</tr>
-<tr>
-<td><code>Composition/ToolModule/</code></td>
-<td><code>AppToolModuleRegistrar</code> validates each tool provider and publishes its routes.</td>
-</tr>
-<tr>
-<td><code>Runtime/</code></td>
-<td><code>AppRuntimeInitializer</code> and the App service provider.</td>
+<td><code>Runtime/</code>, <code>Composition/ToolModule/</code></td>
+<td>Build the host and tool providers and publish tool routes.</td>
 </tr>
 <tr>
 <td><code>Ribbon/</code></td>
-<td>Native command slots, control plans, retained panel validation and settings subscriptions.</td>
+<td>Plan, validate and bind native controls.</td>
 </tr>
 <tr>
 <td><code>Ribbon/Reload/</code></td>
-<td><code>ReloadTools</code>, the one host reload operation, its staging, switch and collection sequence, and the <strong>Reload Tools</strong> command.</td>
+<td><a href="app-reload.html">Stage, switch and collect tools</a> in the running host.</td>
+</tr>
+<tr>
+<td><code>Lifecycle/</code>, <code>Shutdown/</code></td>
+<td>Own startup rollback and synchronous shutdown.</td>
 </tr>
 </tbody>
 </table>
 <h2 id="contracts">CONTRACTS</h2>
-<ol>
-<li><code>AddinEntry</code> checks the idle condition before entering the non-inlined
-<code>AppStartupBoundary</code>. <code>AddinIdleTests</code> and <code>AddinUserDataTests</code> cover the
-entry conditions.</li>
-<li><code>AppToolModuleRegistrar</code> validates each tool before publication. Shipped
-tools register first. Each tool resolves its own services and keyed
-registrations. App reserves all of a tool's ribbon slots together after
-validation. <code>RibbonCommandSlots</code> orders tools by manifest <code>order</code> within
-each tier. Equal orders put modules first, by type name. It assigns each
-tool's slots by ribbon command ID. The pool has 64 slots. App keeps
-a live command's slot across a placement change and reclaims retired
-command slots after verified removal. App skips a tool when the pool
-lacks room for its command keys. Settings and Reload Tools use dedicated
-native command entries.</li>
-<li><code>RibbonControlPlanBuilder</code> produces the plan shared by validation and
-creation. With Reload Tools, it puts the Settings command and the
-<strong>Reload Tools</strong> command in one split button whose face stays on Settings
-(<code>IsSynchronizedWithCurrentItem</code> false). The split retains both native
-items when Settings is unavailable. It hides Settings and selects
-<strong>Reload Tools</strong> until Settings publishes. Recovery reuses the same items,
-so Dev Mode can compose the normal split on the next attach.
-<code>RibbonComposition</code> rejects duplicate composition and disposes its own
-subscriptions. <code>RibbonControlPlanBuilderTests</code> covers order and grouping.</li>
-<li><code>RibbonControlBuilder</code> validates retained controls before applying a
-plan. Append controls after the retained controls, or buttons after the
-retained items in a split button or pulldown. Preserve retained order,
-types, command bindings and stack membership and boundaries. A button
-uses one App slot class for both native callbacks. The plan stores decoded, frozen
-icon pairs. The ribbon state retains both Settings icon variants.
-Restart Revit if the validator reports
-<code>Restart Revit to load this ribbon definition.</code></li>
-<li><code>ToolRegistry.RetireAsync</code> withdraws the selected tool's routes and closes
-admission before canceling <code>ToolContext.Stopping</code>. The context withdraws
-contributions, closes its windows and notifications, and runs hook cleanup
-on a checked Revit turn. The context reports no failure itself.
-Whoever awaits the retirement reports it once: Reload Tools or the
-caller that discards the tool.
-The retirement task faults after cleanup attempts settle and before
-it waits for admitted work. The failed context remains quiesced.
-Its assembly stays loaded and its ID stays reserved while retirement is
-incomplete. After cleanup, lease drain and provider disposal succeed, the
-registry releases host caches and requests assembly unload. For a strict
-reload, the registry reserves the ID and source folder through the proof.</li>
-<li>After App startup, <code>AppToolModuleRegistrar</code> runs the tool's
-initial contribution, attaches its hooks on a Revit turn and registers
-its view-activation tasks. Task registration failure rejects the tool.
-App runs deferred contributions before admitting commands and enabling
-ribbon routes. Native and contextual commands share the registry's
-admission check. Contextual selection refreshes acquire a dispatch lease.
-Successful publication clears earlier errors for that tool ID.</li>
-<li><code>ReloadTools</code> serializes requests and logs their
-<code>ToolReloadTrigger</code>. The Settings split arrow queues the operation with
-<code>Ribbon</code> and displays one result banner. The modal Settings command closes
-and releases its window and settings packs. The host waits for that cleanup,
-queues the operation with <code>Settings</code>, and opens the active Settings command on
-a fresh Revit turn with the result for <strong>Tools</strong>. The reservation starts
-before the cleanup wait and ends when the reopened Settings receives the
-result. The native Settings entry stays unavailable during the reservation.
-<code>IReloadTools.ListTools</code> includes tools being retired and collected, and
-<code>IReloadTools.StateChanged</code> reports changes in availability or tool state.
-Both triggers stage replacements, attach hooks and publish native ribbon
-changes on queued Revit turns. Staging validates ribbon layout and images,
-the provider, sections, packs, warning IDs and alert body templates. Each
-tool completes retirement, collection and activation, or releases a failed
-replacement, before the next tool starts switching. Caller cancellation can
-stop a switch before retirement and waits for any staging callback already
-running. A failed pack cleanup blocks retirement of its owner.
-App validates saved settings and replays command-blocking warnings before
-admitting replacement commands. A validation error withdraws the replacement
-so a retry of the same image validates again. First admission of Settings runs
-its startup warning contribution. Replacing a loaded Settings tool keeps the
-warning state of the other tools.
-<code>RibbonPanelBuilder</code> creates panels and <code>RibbonControlPlanExecutor</code> creates
-controls, binds their slots and hides replaced items. The ribbon retains
-command presentation for peers in shared controls while their assemblies
-collect. A new stack requires two or three commands. A surviving stack
-command can remain available when its peers leave. Publication replaces
-the tool's presentation before notifying Settings. A failed publication
-closes dispatch, restores the prior shared controls, hides newly created
-panels and returns newly allocated slots once the new bindings are cleared.</li>
-<li>During the proof, retained buttons report that the tool is reloading.
-A failed collection hides the buttons and keeps their slots reserved.
-Withdrawing a command removes its presentation and refreshes any surviving
-pulldown header. A verified removal clears the buttons' bindings, hides
-them and releases their slots before App admits replacements that need
-more slots. A replacement that exhausts the remaining capacity leaves
-the running tool available. App refreshes the
-button text, tooltip and icons for a successful replacement. Reloading
-Settings also refreshes the warning icon.</li>
-</ol>
+<h3 id="when-can-a-tool-publish-commands">When can a tool publish commands?</h3>
+<p><code>AddinEntry</code> checks the idle condition before loading the non-inlined
+<code>AppStartupBoundary</code>. <code>AddinIdleTests</code> and <code>AddinUserDataTests</code>
+check entry conditions. See <a href="../architecture/assembly-loading.html">Assembly Loading Contract</a>
+for the installed layout and the idle copy.</p>
+<p><code>AppToolModuleRegistrar</code> validates each tool before reserving all its ribbon
+slots together. Each provider resolves its own services and keyed registrations.
+<code>RibbonCommandSlots</code> assigns 64 slots. Shipped tools come first. Each tier
+sorts by manifest <code>order</code>, then by module first and type name for ties.
+Each tool's commands sort by ID. Settings and Reload Tools have dedicated
+entries. App skips a tool if the pool cannot fit its command keys.</p>
+<p>For a tool published into a running App, the registrar runs its initial
+contribution, attaches hooks on a Revit turn and registers view-activation
+tasks. A task registration failure rejects the tool.
+Deferred contributions finish before App admits
+commands and enables ribbon routes. Native and contextual commands share
+admission. Contextual refresh acquires a dispatch lease. Successful publication
+clears earlier errors for the tool ID.</p>
+<h3 id="retained-ribbon-controls">Retained ribbon controls</h3>
+<p><code>RibbonControlPlanBuilder</code> gives validation and creation the same plan with
+decoded, frozen icon pairs. The ribbon retains both Settings icon variants.
+One slot class handles each button's native callbacks.</p>
+<p>With Reload Tools, App places both commands in a Settings split button with
+<code>IsSynchronizedWithCurrentItem</code> set to false. If Settings is unavailable, the
+split retains both items, hides Settings and selects <strong>Reload Tools</strong>.
+Recovery reuses both items. <code>RibbonComposition</code> rejects duplicate composition
+and owns its subscriptions. <code>RibbonControlPlanBuilderTests</code> covers grouping
+and order.</p>
+<p><code>RibbonControlBuilder</code> validates retained controls. Append a control after
+retained controls, or a button after the retained items of a split button or
+pulldown. Preserve retained order, types, bindings and stack boundaries and
+membership. App keeps a live command's slot through a placement change.
+Restart Revit if validation reports <code>Restart Revit to load this ribbon definition.</code></p>
 <h2 id="flow">FLOW</h2>
+<h3 id="how-does-app-start">How does App start?</h3>
 <ol>
 <li><code>AppStartupLifecycle</code> reads the version through
 <code>AppStartupHost.ReadVersionNumber</code> and parses the Revit year.
-<code>AppRuntimeInitializer</code> uses that year to initialize logging and services
-and configures the static window runtime. Tools resolve <code>RevitYearNumber</code> from
-their provider.</li>
+<code>AppRuntimeInitializer</code> initializes logging, services and the static
+window runtime. Tools resolve <code>RevitYearNumber</code> from their provider.</li>
 <li><code>AppStartupPreparationWorkflow</code> validates themes, prepares deferred
 startup, composes the ribbon, publishes initial effects and starts
 background startup.</li>
-<li><code>AppLifecycleCoordinator</code> publishes lifecycle state and owns cleanup
-of failed startup. <code>AppDeferredStartupWorkflow</code> applies the remaining
-effects when the main window becomes available.</li>
-<li><code>AppShutdownWorkflow</code> cancels Reload Tools through the registry's shutdown
-token. A caller off the known ribbon dispatcher waits up to two seconds for
-reload to stop. App retires created tool windows, cancels pending startup, releases
-handlers and detaches hooks. It
-disposes ribbon composition and resets banners before it retires tool contexts.
-Registry shutdown cancels pending contribution withdrawal. On the WPF
-dispatcher thread it releases cache entries for active, staged and retiring
-tool assemblies before requesting unload. A caller off the dispatcher
-requests unload without queuing cache cleanup. Tool cleanup and admitted
-work can finish draining after the host services are disposed.
-The <strong>Tool contexts</strong> step counts every held retirement that has failed,
-including one Reload Tools or startup rejection already reported, which it
-logs again. A retirement still running, including one Reload Tools
-started, logs its failure when it ends, unless the shutdown drain already
-logged every cause. <code>AppLoggingRuntimeFactory</code> routes each error logged
-after logging teardown to <code>dbtools.Fallback.log</code>; an error logged while
-teardown starts can reach both logs.
-<code>AppRuntimeHostLifecycle.ShutdownHost</code> disposes the runtime before
-<code>WindowStaticRuntime.Reset</code> retires dispatcher work. Shutdown then releases
-cache entries for App and Core in the collectible add-in context on the
-WPF thread before the host unloads that context.</li>
+<li><code>AppLifecycleCoordinator</code> publishes lifecycle state and owns failed-startup
+cleanup. <code>AppDeferredStartupWorkflow</code> applies the remaining effects when
+the main window is available.</li>
+</ol>
+<h3 id="what-does-shutdown-release">What does shutdown release?</h3>
+<ol>
+<li><code>AppShutdownWorkflow</code> releases deferred UI handlers, cancels reload
+through the registry's shutdown token and retires tool windows.
+Off the known ribbon dispatcher, shutdown waits up to 30 seconds for reload.</li>
+<li>App detaches hooks, cancels startup and resets the main-window owner.
+It gives unfinished startup work up to five seconds to end.</li>
+<li>App disposes ribbon composition and resets banners. The registry cancels
+pending contribution withdrawal and retires tool contexts. On the WPF
+dispatcher, it releases caches for active, staged and retiring assemblies
+before requesting unload. Off that dispatcher it requests unload without
+queuing cache cleanup.</li>
+<li><code>AppRuntimeHostLifecycle.ShutdownHost</code> disposes the runtime, then
+<code>WindowStaticRuntime.Reset</code> retires dispatcher work. On the WPF thread,
+shutdown releases collectible App and Core cache entries before the host
+unloads the add-in context. Tool cleanup and admitted work can still drain.</li>
 </ol>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
-<p><code>AppStartupPreparationReporter</code> records the failing phase. For failures
-outside normal logging, see <a href="../troubleshooting.html#runtime">Startup and theme failures</a>.</p>
+<p><code>AppStartupPreparationReporter</code> records the failing phase. See
+<a href="../troubleshooting.html#runtime">Startup and theme failures</a> for failures
+outside normal logging.</p>
+<p>The <strong>Tool contexts</strong> step counts and logs a retained failed retirement,
+including one already reported by reload or startup rejection. A retirement
+that is still running reports its failure when it ends unless the shutdown
+drain already reported every cause. See <a href="core-logging.html#diagnostics">Core Logging</a>
+for errors after logging teardown.</p>
 <h2 id="tests">TESTS</h2>
 <pre><code class="lang-bash">dotnet test src/dbtools.App/Tests/dbtools.App.Pure.Tests.csproj
 dotnet test src/dbtools.App/Tests/dbtools.App.Local.Tests.csproj -p:RevitYear=2026
 dotnet test src/dbtools.App/Tests/dbtools.App.HostedTurns.Local.Tests.csproj -p:RevitYear=2026
 </code></pre>
-<p><code>AppToolModuleContextTests</code> covers private service resolution, slot exhaustion
-and refusal through a retired slot. <code>DistributionCompositionTests</code> composes
-the shipped catalog.</p>
-<p><code>RibbonTestServices</code> uses the App settings and ribbon registrations.
-Each provider supplies a ribbon target, a tool registry and a temporary
-settings path. It registers one <code>RibbonComposition</code>.</p>
+<p><code>AppToolModuleContextTests</code> checks private resolution, slot exhaustion and
+refusal through a retired slot. <code>DistributionCompositionTests</code> composes
+the shipped catalog. <code>RibbonTestServices</code> uses product registrations with
+one ribbon target, tool registry, temporary settings path and
+<code>RibbonComposition</code> per provider.</p>
 <h3 id="hosted-composition">Hosted composition</h3>
-<p><code>AppHostedComposition.EnsureRuntime</code> starts the App against an isolated
-ribbon target and completes its hooks and deferred startup. It replaces an
-owned lifecycle when the test profile or the shipped tools directory changes.
-<code>ShutdownRuntime</code> releases the lifecycle that hosted composition started.</p>
-<p>For a fixture that needs its own service provider, use
-<code>CreateLoggingRuntime</code> after the Revit year is initialized. Pass that
-runtime to <code>BuildServiceProvider</code> while the hosted App is running. The
-provider borrows the published Revit call-gate task. The optional
-<code>configure</code> callback configures host services before tool composition.
-<code>configureTool</code> receives the tool ID and the tool's service collection
-after host services are imported. Replace or decorate registrations before
-App builds the tool provider.
-<code>CompleteInRevitCallback</code> pumps the Revit dispatcher while a native fixture
-callback waits for tool retirement or publication. It services pending
-call-gate work when supplied with the callback's application and task.
-It uses a ten-second timeout, including waits from other threads.
-Hosted Turns fixtures await retirement on the running dispatcher.
-Both entry points fail when App skips a tool during registration. <code>EnsureRuntime</code> also checks the
-tool startup contributions. Dispose the provider and logging runtime in
-the fixture. See
-<a href="../developing/testing-tools.html#hosted-app-runtime">Hosted App runtime</a>.</p>
-<p><code>StageAppStartupProbe</code> in <code>AppStartupProbe.targets</code> places the
-<code>dbtools.App.StartupProbe</code> assembly in its own folder under the test
-output's <code>tools/</code> root. <code>EmbedAppStartupProbeDropIn</code> includes the drop-in
-probe as a resource in the Hosted Turns test assembly because the daemon
-preloads managed inputs. <code>AppStartupHostedTurnTests</code> extracts the resource
-to the private profile's <code>tools/&lt;year&gt;/</code> directory before starting App.
-It creates and activates a temporary 3D view in the staged project.
-It selects a structural framing element for the availability check.
-It reads the <code>RibbonPanel</code>, <code>PushButton</code> and underlying Autodesk.Windows
-item on Revit API turns. The fixture calls the availability and command
-classes named by the button. It checks that the retired route refuses
-execution, the shipped route still runs, and the retained drop-in button
-routes to the replacement. It reads project information to confirm each
-successful command.
-It checks that the replacement hook attaches and detaches on Revit API turns.
-Cleanup restores the previous view and selection and deletes the temporary view.
-On timeout, the fixture reports the step and task status. Startup timeouts
-include Idling and startup probe state. Ribbon timeouts include slot numbers,
-the published tool generation, and call-gate state.</p>
-<p><code>App_detaches_a_staged_generation_after_idle</code> loads a writable copy of App,
-Core, and the shipped tools while sharing Presentation with the host. It
-starts the add-in on a Revit API turn, waits 10 seconds without opening a
-tool window, and shuts down on a later API turn. It checks collection and
-deletes the staged files after product shutdown and unload. The case has a
-150-second deadline.</p>
-<p><code>ReloadToolsHostedTurnTests</code> starts App from a private copy of the shipped
-tool folders with automatic view updates disabled in its test profile. It
-selects a spot elevation, replaces the Elevation Tags DLL, and invokes
-<strong>Reload Tools</strong> through its native binding in the Settings split button
-during Revit Idling.
-It checks collection of the old tool context and assembly, restoration of the
-contextual button for the existing selection, and execution through the
-retained <strong>Align Elevation Tags</strong> button. It runs <strong>Disallow Join</strong> against the
-same Framing Joins provider and verifies both beam ends.</p>
-<p><code>ReloadTools_adds_moves_removes_and_reuses_native_ribbon_slots</code> uses the same
-native reload entry with three drop-in probe images. It invokes the added
-command, moves it into a newly created panel and split button, then verifies
-that removal hides the button and that a later tool runs through the
-reclaimed slot. It invokes each hidden binding to verify that it refuses
-execution after reuse. <code>ReloadTools_queues_the_settings_trigger_and_returns_results_without_a_banner</code>
-loads and removes a distinct probe through queued turns and checks its native
-command and per-tool results. It also checks Settings availability during reload.
-<code>SettingsWindowFactoryTests</code> covers pending edits on Close and Reload Changed
-Tools, and opening <strong>Tools</strong> with results while another section has an active
-warning.</p>
-<h3 id="release-checks">Release checks</h3>
-<p>For tab selection and clicking, use an interactive Revit session with the
-add-in installed. Open a disposable model, select the <strong>dbtools</strong> tab, and
-click a tool whose prerequisites the model meets. Check the tool's
-documented result. See <a href="../../user-guide/getting-started.html#run-a-tool">Ribbon</a>.</p>
-<p>Before starting Revit, <a href="../../user-guide/adding-tools.html">install a drop-in tool</a>
-and prepare a second build with the same command keys and a distinguishable
-command result. Run the following checks in one Revit session. Use the
-<strong>Settings</strong> arrow &gt; <strong>Reload Tools</strong> for each reload, except where a step
-names <strong>Reload Changed Tools</strong>.</p>
-<ol>
-<li>Open <strong>Global Mapper</strong>, replace the drop-in DLL with the second build, and
-click <strong>Reload Tools</strong>. The banner lists both tool versions. Run the
-retained tool button and verify the second build's result. Check that the
-open Global Mapper window still responds.</li>
-<li>Replace the drop-in DLL with an invalid DLL and click <strong>Reload Tools</strong>.
-The banner reports the cause. The tool button still runs the second build.</li>
-<li>Move the drop-in tool folder out of the drop-in directory and click
-<strong>Reload Tools</strong>. Check that the tool's buttons are hidden.</li>
-<li>Drop in a valid tool with a new tool ID and a new ribbon command key, then
-click <strong>Reload Tools</strong>. Check that the command appears on its declared
-panel and that clicking it runs the tool.</li>
-<li>Click the <strong>Settings</strong> arrow &gt; <strong>Reload Tools</strong>, then check that the face
-still reads <strong>Settings</strong> and that clicking it opens Settings. In the
-<strong>Tools</strong> section, check the drop-in tool's version and source, replace the
-drop-in DLL, then click <strong>Reload Changed Tools</strong>. Settings closes and
-reopens with every section collapsed. Open <strong>Tools</strong> and check the
-replacement version and reload result.</li>
-<li>Start Revit with a drop-in tool that declares <code>reload: restart-only</code>.
-Check the restart sentence in its command tooltip. Replace its DLL and
-click <strong>Reload Tools</strong>. Verify that the banner calls for a restart and
-the retained button still runs the original version. Restart Revit and
-check that the command runs the replacement.</li>
-</ol>
-<p>See <a href="../../user-guide/reload-tools.html">Reload Tools</a> for message details.</p>
+<p><code>AppHostedComposition.EnsureRuntime</code> starts App with an isolated ribbon and
+completes hooks and deferred startup. It replaces its runtime if the profile
+or the shipped tools directory changes. <code>ShutdownRuntime</code> releases the
+lifecycle it started.</p>
+<p>For a separate fixture provider, call <code>CreateLoggingRuntime</code> after year
+initialization and pass it to <code>BuildServiceProvider</code> while App runs. The provider
+borrows the published gate task. <code>configure</code> sets up host services before tool
+composition. <code>configureTool</code> receives the tool ID and service collection after
+host service import. Dispose the fixture provider and logging runtime.</p>
+<p><code>CompleteInRevitCallback</code> pumps the dispatcher for publication or retirement.
+It services gate work when given the callback application and gate task.
+The default timeout is 30 seconds, including waits on other threads.
+Deferred startup uses <code>DeferredStartupTimeout</code> (115 seconds). Hosted Turns
+fixtures await retirement on the running dispatcher. Both composition
+entry points fail if App skips a tool. <code>EnsureRuntime</code> also checks tool
+startup contributions. See <a href="../developing/test-fixtures.html#hosted-app-runtime">Hosted App runtime</a>.</p>
+<h3 id="what-do-the-native-startup-fixtures-prove">What do the native startup fixtures prove?</h3>
+<p><code>StageAppStartupProbe</code> in <code>AppStartupProbe.targets</code> stages the shipped probe
+under the test output's <code>tools/</code>. <code>EmbedAppStartupProbeDropIn</code> embeds the
+drop-in in the Hosted Turns assembly for daemon preload. The fixture extracts
+it to the private profile's <code>tools/&lt;year&gt;/</code> before startup.</p>
+<p><code>AppStartupHostedTurnTests</code> creates and activates a temporary 3D view and
+selects structural framing for availability. On Revit turns it reads the
+<code>RibbonPanel</code>, <code>PushButton</code> and Autodesk.Windows item and calls the native
+availability and command classes. It checks refusal on a retired route,
+execution on the shipped and replacement routes, and their writes to project
+information. It checks replacement hook attachment and detachment on API turns.
+Cleanup restores the view and selection and deletes the temporary view.</p>
+<p>Timeouts report step and task status. Startup also reports Idling and probe
+state. Ribbon timeouts add slot numbers, the published tool generation and gate
+state.</p>
+<p><code>App_detaches_a_staged_generation_after_idle</code> starts a writable copy of App,
+Core and the shipped tools with shared Presentation. It waits ten seconds
+without opening a tool window, shuts down on a later API turn, checks
+collection and deletes the staged files. Its deadline is 150 seconds.</p>
+<p>For a ribbon click check, open a disposable model in interactive Revit with
+the add-in installed. Select <strong>dbtools</strong>, click a tool whose prerequisites the
+model meets and check its documented result. See <a href="../../user-guide/getting-started.html#run-a-tool">Run a tool</a>
+and the <a href="app-reload.html#release-checks">reload checks</a>.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="../architecture/overview.html">Architecture overview</a>,
 <a href="../developing/hooks.html">Hooks</a>,
-<a href="../architecture/build-pipeline.html#reload-contract">Build Pipeline</a></p>
+<a href="app-reload.html">App Reload Tools</a></p>
 
 </article>
 

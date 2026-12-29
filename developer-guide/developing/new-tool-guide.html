@@ -84,77 +84,242 @@
 <h1 id="creating-a-tool">Creating a Tool</h1>
 
 <h2 id="name">NAME</h2>
-<p>creating a tool - add a tool assembly and register its entry points</p>
+<p>creating a tool - add a tool to the dbtools repository</p>
 <h2 id="synopsis">SYNOPSIS</h2>
 <pre><code class="lang-text">src/Tools/&lt;Category&gt;/&lt;Tool&gt;/dbtools.&lt;Tool&gt;.csproj
 src/Tools/&lt;Category&gt;/&lt;Tool&gt;/manifest.yml
-src/Tools/&lt;Category&gt;/&lt;Tool&gt;/App/Composition/
+src/Tools/&lt;Category&gt;/&lt;Tool&gt;/App/Composition/&lt;Tool&gt;Command.cs
+src/Tools/&lt;Category&gt;/&lt;Tool&gt;/Assets/&lt;iconBaseKey&gt;_icon.png
 </code></pre>
+<h2 id="description">DESCRIPTION</h2>
+<p>A tool is one .NET project that builds one DLL. The project holds a command
+class, a <code>manifest.yml</code> that describes the tool and its buttons, and an icon.
+The compiler embeds the manifest in the DLL. At startup, the <code>dbtools.App</code>
+host reads the manifest and adds the button to the ribbon.</p>
+<p>The build finds each tool project under <code>src/Tools/</code> that sets
+<code>DBT_IsToolAssembly</code>. The tool ships with the product, so no list of tools
+needs a change. Add the
+project to <code>dbtools.sln</code> to see it in an IDE.</p>
+<p>The steps below add a tool named <code>SelectWalls</code> that selects the walls in the
+active view. For a tool that is not part of the product, use
+<a href="external-tool.html">Standalone tools</a>.</p>
 <h2 id="prerequisites">PREREQUISITES</h2>
-<p>For a project outside this repository, use the <a href="external-tool.html">standalone tool guide</a>.</p>
-<p>Use the SDK in <code>global.json</code> and the project rules in
-<code>docs/CANON.md</code>. Read <a href="../architecture/overview.html">Architecture overview</a>
-for the assembly boundaries.</p>
+<ul>
+<li>To build: Linux, native Windows or WSL 2 with the SDK in <code>global.json</code>. Run
+<code>dotnet build build/Build.proj -t:Preflight</code> to find a missing tool.</li>
+<li>To load the tool: a native Windows computer with Revit.</li>
+<li><code>docs/CANON.md</code> for folders, namespaces and names. The build reports many of
+its rules as errors.</li>
+</ul>
 <h2 id="steps">STEPS</h2>
 <ol>
-<li>Create <code>src/Tools/&lt;Category&gt;/&lt;Tool&gt;/dbtools.&lt;Tool&gt;.csproj</code>. Set
-<code>DBT_IsToolAssembly</code> to <code>true</code>. Set <code>TargetFramework</code> to
-<code>$(DBT_RevitTargetFramework)</code> and <code>DBT_RevitHostIdentity</code> to
-<code>$(DBT_DesktopRevitHostIdentity)</code>.
-Reference Core and use the repository's Revit reference packages. Use
-public Core and Presentation APIs only. Keep tool capabilities in
-<code>Features/</code> and manifest entry points in <code>App/Composition/</code>. For a tool
-with raw views, enable WPF, reference Presentation and set
-<code>&lt;EnableDefaultPageItems&gt;false&lt;/EnableDefaultPageItems&gt;</code>. Embed the views
-with explicit logical names. See <a href="../architecture/theme-system.html">Theme System</a>.</li>
-<li>Add <a href="../reference/manifest-yml.html">manifest.yml</a> beside the project.
-Name the assembly, panel and commands. Embed one
-<code>&lt;iconBaseKey&gt;_icon.png</code> per icon key with an <code>.Icons.</code> segment in
-its logical resource name.</li>
-<li>Add a public concrete <code>ToolCommand</code> with a public parameterless
-constructor and implement <code>RunAsync</code>. App supplies the native Revit
-entry point. Keep the default <code>runProfile</code>, <code>InlineUi</code>, for work in the
-active Revit callback. Set <code>QueuedModeless</code> only to start work with
-<code>RevitCallGateMode.ForceQueue</code> that runs after <code>RunAsync</code> returns. Do not
-await that work in <code>RunAsync</code>: Revit waits for the command and cannot
-start it. A modeless window that outlives the run
-<a href="external-tool.html#keep-a-window-open">creates its own run scope</a>.
-Resolve services from <code>ICommandContext</code>.</li>
-<li>Access the document inside the run scope's <code>IRevitCallGate</code>. Use
-<code>ITransactionRunner</code> for model writes. See
-<a href="../architecture/revit-execution-and-progress-overlay.html">Revit Execution and Progress Overlay</a>
-for the gate and transaction rules.</li>
-<li>Add a <code>ToolModule</code> when
-the tool contributes <a href="settings-packs.html">settings packs</a> or
-<a href="hooks.html">hooks</a>. For a window, open a registered
-<a href="modularity.html#tool-window-sessions">tool-window session</a> and
-<a href="sandbox-integration.html#register-a-window">register its preview</a>.</li>
-<li>Place tests under the tool's <code>Tests/</code> directory. Exclude its sources
-from the product assembly with <code>&lt;Compile Remove=&quot;Tests\**\*.cs&quot; /&gt;</code>.
-Use <code>dbtools.&lt;Tool&gt;.Pure.Tests.csproj</code> for Windows Pure tests and
-<code>dbtools.&lt;Tool&gt;.Local.Tests.csproj</code> for behavior that requires the Revit API.</li>
-<li>Run each test project directly with <code>dotnet test</code>. Hosted projects take
-<code>-p:RevitYear=2026</code> or <code>-p:RevitYear=2027</code>. For fixtures that require separate
-Revit turns, use a <code>HostedTurns.Local.Tests.csproj</code> project. See
-<a href="testing-tools.html#daemon-adapter-test-projects">Daemon adapter test projects</a>.</li>
-</ol>
-<p>The build stages every tool project selected by <code>DBT_IsToolAssembly</code>.
-The <a href="../architecture/build-pipeline.html#reload-contract">tool lifecycle test</a>
-covers these projects automatically.</p>
-<h2 id="reload-rules">RELOAD RULES</h2>
-<p>Strict tools use source-generated JSON metadata and avoid thread-static
-fields, thread storage that can retain tool values, and async-local change
-handlers. A tool that declares <code>reload: restart-only</code> can use those features.
-All other <a href="../architecture/reloadable-addin-contract.html#rules">admission rules</a>
-apply to the tool and its managed dependencies.</p>
-<h2 id="check">CHECK</h2>
+<li><p>In <code>src/Tools/Common/</code>, create <code>SelectWalls/dbtools.SelectWalls.csproj</code>. The
+category folder is <code>Common</code>, <code>Structural</code>, <code>Experimental</code> or <code>Services</code>.</p>
+<pre><code class="lang-xml">&lt;Project Sdk=&quot;Microsoft.NET.Sdk&quot;&gt;
+  &lt;PropertyGroup&gt;
+    &lt;DBT_IsToolAssembly&gt;true&lt;/DBT_IsToolAssembly&gt;
+    &lt;TargetFramework&gt;$(DBT_RevitTargetFramework)&lt;/TargetFramework&gt;
+    &lt;DBT_RevitHostIdentity&gt;$(DBT_DesktopRevitHostIdentity)&lt;/DBT_RevitHostIdentity&gt;
+    &lt;ImplicitUsings&gt;enable&lt;/ImplicitUsings&gt;
+    &lt;RootNamespace&gt;dbtools.SelectWalls&lt;/RootNamespace&gt;
+  &lt;/PropertyGroup&gt;
+  &lt;PropertyGroup Condition=&quot;'$(DBT_RevitHostIdentity)'!=''&quot;&gt;
+    &lt;NoWarn&gt;$(NoWarn);MA0098;CA1725;CA1068;MSB3277&lt;/NoWarn&gt;
+    &lt;SupportedOSPlatformVersion&gt;6.1&lt;/SupportedOSPlatformVersion&gt;
+  &lt;/PropertyGroup&gt;
+  &lt;ItemGroup&gt;
+    &lt;Compile Remove=&quot;Tests\**\*.cs&quot; /&gt;
+    &lt;ProjectReference Include=&quot;..\..\..\dbtools.Core\dbtools.Core.csproj&quot; /&gt;
+    &lt;ProjectReference Include=&quot;..\..\..\dbtools.Presentation\dbtools.Presentation.csproj&quot; /&gt;
+    &lt;EmbeddedResource Include=&quot;Assets\*.png&quot;&gt;
+      &lt;Link&gt;Resources\Icons\%(Filename)%(Extension)&lt;/Link&gt;
+    &lt;/EmbeddedResource&gt;
+  &lt;/ItemGroup&gt;
+&lt;/Project&gt;
+</code></pre>
+<p>The <code>Link</code> puts the <code>.Icons.</code> segment in the resource name, which the icon
+loader requires.</p>
+</li>
+<li><p>Create <code>manifest.yml</code> beside the project.</p>
+<pre><code class="lang-yaml">id: dbtools.SelectWalls
+assembly: dbtools.SelectWalls
+toolVersion: 1.0.0
+minimumDbtoolsVersion: 1.2.0
+order: 0
+panel: dbtools Common
+tool:
+  ribbonTools:
+    - internalName: dbtools.SelectWalls
+      commandType: dbtools.SelectWalls.App.Composition.SelectWallsCommand
+      runProfile: InlineUi
+      displayText: &quot;Select\nWalls&quot;
+      iconBaseKey: select_walls
+      tooltip: &quot;Select the walls in the active view&quot;
+      controlKind: PushButton
+      order: 90
+</code></pre>
+<p><a href="../reference/manifest-yml.html#options">Manifest options</a> describes each key.</p>
+</li>
+<li><p>Add a square PNG at <code>Assets/select_walls_icon.png</code>. The file name is the
+<code>iconBaseKey</code> with <code>_icon.png</code>. dbtools scales it to 16 and 32 pixels.</p>
+</li>
+<li><p>Create <code>App/Composition/SelectWallsCommand.cs</code>. A command is a public,
+concrete <code>ToolCommand</code> with a public parameterless constructor.</p>
+<pre><code class="lang-csharp">using Autodesk.Revit.DB;
+using dbtools.Core.Tools.Commands;
+using dbtools.Core.Tools.Commands.Context;
+
+namespace dbtools.SelectWalls.App.Composition;
+
+public sealed class SelectWallsCommand : ToolCommand
+{
+    protected override Task RunAsync(ICommandContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var document = context.Document;
+        var view = document.ActiveView;
+        if (!FilteredElementCollector.IsViewValidForElementIteration(document, view.Id))
+        {
+            context.ShowWarningBanner(&quot;Select Walls&quot;, &quot;Open a model view and try again.&quot;);
+            return Task.CompletedTask;
+        }
+
+        using var elements = new FilteredElementCollector(document, view.Id);
+        var walls = elements.OfClass(typeof(Wall)).ToElementIds();
+        if (walls.Count == 0)
+            context.ShowWarningBanner(&quot;Select Walls&quot;, &quot;The active view contains no walls.&quot;);
+        else
+            context.UIDocument.Selection.SetElementIds(walls);
+        return Task.CompletedTask;
+    }
+}
+</code></pre>
+</li>
+<li><p>From the repository root, build the product for one Revit year. The build
+also checks the tool's manifest, icon, command type and reload rules.</p>
 <pre><code class="lang-bash">dotnet build build/Build.proj -p:RevitYear=2026
 </code></pre>
-<p>The build checks the staged DLL's manifest and its resources.
-Compile and run the affected fixtures using <a href="testing-tools.html">Testing Tools</a>.</p>
+<p>The tool is in
+<code>.artifacts/dist/Release/2026/tools/dbtools.selectwalls/dbtools.SelectWalls.dll</code>.</p>
+<p>To see it in Revit without an installer, go to
+<a href="#try-a-change-in-a-running-revit">Try a change in a running Revit</a>.</p>
+</li>
+<li><p>Commit the change. On native Windows, build the installer from the clean
+checkout. This builds both Revit years.</p>
+<pre><code class="lang-bash">dotnet build build/Build.proj -t:BuildInstaller -p:Version=1.2.0
+</code></pre>
+</li>
+<li><p>Close Revit and run <code>.artifacts/release-assets/dbtools-Setup-1.2.0.exe</code>. This
+replaces the installed dbtools.</p>
+</li>
+<li><p>Start Revit and open a model view with walls. On the <strong>dbtools</strong> tab, in the
+<strong>dbtools Common</strong> panel, choose <strong>Select Walls</strong>.</p>
+</li>
+</ol>
+<p>Do not copy the tool folder of a repository build into <code>%APPDATA%\dbtools\tools\</code>.
+The tool references the exact Core and Presentation versions of its own build.
+dbtools refuses it when the installed versions are lower.</p>
+<h3 id="try-a-change-in-a-running-revit">Try a change in a running Revit</h3>
+<p><strong>Dev Mode</strong> of dbtools-daemon loads your build into Revit and reloads it after each
+build. It needs Windows with the daemon and its Studio app. Without the daemon, use the
+installer in steps 6 to 8.</p>
+<ol>
+<li>Build one year as in step 5.</li>
+<li>In Studio, open <strong>Dev Mode</strong>. For that year, enter the full path of
+<code>.artifacts\dist\Release\2026\dbtools.dll</code> and choose <strong>Save</strong>.</li>
+<li>Start Revit with the launch button on that page, such as <strong>Launch 2026</strong>. The
+installed dbtools stays idle in this Revit. In a Revit that you start another way, it
+loads as usual, and Dev Mode refuses the second copy.</li>
+<li>Choose <strong>Inject</strong> on the Revit instance.</li>
+<li>After each build, choose <strong>Reload</strong>. To reload without a click, turn on <strong>Auto inject</strong> and
+<strong>Hot reload</strong>. If you build in WSL, choose <strong>Reload</strong> yourself, because Studio can miss
+the change.</li>
+</ol>
+<p>Restart Revit after a change to <code>dbtools.Presentation</code>. Dev Mode keeps that assembly loaded.</p>
+<h2 id="extend-the-tool">EXTEND THE TOOL</h2>
+<h3 id="where-does-the-code-go">Where does the code go?</h3>
+<p>Keep the classes that the manifest names in <code>App/Composition/</code>. Put each user
+capability in <code>Features/</code>. Use only the public API of Core and Presentation.</p>
+<h3 id="how-does-a-command-reach-revit">How does a command reach Revit?</h3>
+<ul>
+<li>Resolve services from <code>ICommandContext</code>.</li>
+<li>Access the document inside the <code>IRevitCallGate</code> of the run scope.</li>
+<li>Use <code>ITransactionRunner</code> for model writes.</li>
+</ul>
+<p><a href="../architecture/revit-execution-and-progress-overlay.html">Revit Execution and Progress Overlay</a>
+gives the gate and transaction rules.</p>
+<h3 id="how-do-i-show-a-result">How do I show a result?</h3>
+<p>Use <code>context.ShowWarningBanner</code> for a warning. For a success message, see
+<a href="external-tool.html#report-a-result">Report a result</a>.</p>
+<h3 id="which-run-profile-does-a-command-need">Which run profile does a command need?</h3>
+<p>Keep <code>InlineUi</code>, the default, for work inside the active Revit callback.</p>
+<p>Set <code>QueuedModeless</code> only when the command starts work with
+<code>RevitCallGateMode.ForceQueue</code> that runs after <code>RunAsync</code> returns. Do not await
+that work in <code>RunAsync</code>. Revit waits for the command, so the work could not
+start.</p>
+<p>A modeless window that outlives the run
+<a href="external-tool.html#keep-a-window-open">creates its own run scope</a>.</p>
+<h3 id="how-do-i-add-a-window">How do I add a window?</h3>
+<ol>
+<li>In the project, set <code>UseWPF</code> to <code>true</code> and <code>EnableDefaultPageItems</code> to
+<code>false</code>.</li>
+<li>Embed the raw XAML view with an explicit logical name. See
+<a href="../architecture/theme-system.html#tool-views">Tool views</a>.</li>
+<li>Open it through a registered
+<a href="modularity.html#tool-window-sessions">tool-window session</a>.</li>
+<li><a href="sandbox-integration.html#register-a-window">Register its preview</a> in the
+Sandbox.</li>
+</ol>
+<h3 id="when-does-a-tool-need-a-module">When does a tool need a module?</h3>
+<p>Add a <code>ToolModule</code> when the tool contributes <a href="settings-packs.html">settings packs</a>
+or <a href="hooks.html">hooks</a>. Name it in the manifest key <code>moduleType</code>.</p>
+<h3 id="what-must-a-tool-avoid-to-stay-reloadable">What must a tool avoid to stay reloadable?</h3>
+<p>By default, a tool can unload while Revit runs. It uses source-generated JSON
+metadata. It avoids thread-static fields, thread storage that can retain tool
+values, and async-local change handlers. A tool that declares
+<code>reload: restart-only</code> can use these features.</p>
+<p>All other <a href="../reference/reload-rules.html#rules">reload rules</a>
+apply to every tool and its managed dependencies.</p>
+<h2 id="check">CHECK</h2>
+<p>Place tests under the tool's <code>Tests/</code> directory.</p>
+<table>
+<thead>
+<tr>
+<th>Project</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dbtools.&lt;Tool&gt;.Pure.Tests.csproj</code></td>
+<td>Behavior that does not need Revit.</td>
+</tr>
+<tr>
+<td><code>dbtools.&lt;Tool&gt;.Local.Tests.csproj</code></td>
+<td>Behavior that needs the Revit API.</td>
+</tr>
+<tr>
+<td><code>dbtools.&lt;Tool&gt;.HostedTurns.Local.Tests.csproj</code></td>
+<td>Fixtures that need separate Revit turns.</td>
+</tr>
+</tbody>
+</table>
+<p>Run each project with <code>dotnet test</code>. Projects that run in Revit also take the
+year:</p>
+<pre><code class="lang-bash">dotnet test src/Tools/Common/SelectWalls/Tests/dbtools.SelectWalls.Pure.Tests.csproj
+dotnet test src/Tools/Common/SelectWalls/Tests/dbtools.SelectWalls.Local.Tests.csproj -p:RevitYear=2026
+</code></pre>
+<p><a href="testing-tools.html#daemon-adapter-test-projects">Daemon adapter test projects</a>
+describes the project setup. The
+<a href="../architecture/build-pipeline.html#reload-contract">tool lifecycle test</a> loads,
+unloads and reloads every tool project, with no change to the test.</p>
 <h2 id="see-also">SEE ALSO</h2>
-<p><a href="modularity.html">Modularity</a>, <a href="../documentation.html">Documentation</a>,
-<a href="../architecture/build-pipeline.html#reload-contract">Reload contract</a></p>
+<ul>
+<li><a href="../architecture/overview.html">Architecture overview</a> for the assembly boundaries</li>
+<li><a href="modularity.html">Modularity</a> for modules and services</li>
+<li><a href="testing-tools.html">Testing Tools</a> for test selection</li>
+<li><a href="../documentation.html">Documentation</a> for the tool's own pages</li>
+</ul>
 
 </article>
 

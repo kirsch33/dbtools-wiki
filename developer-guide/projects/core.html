@@ -91,379 +91,247 @@ assembly  dbtools.Core.dll
 targets   net10.0-windows, net10.0
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>Core gives App and tool assemblies the same command lifecycle, Revit execution
-services and settings services. Tools use its public types and members.
-The portable target compiles the explicit source list in the project file.</p>
+<p>Core supplies the services that App and tools share. A tool context owns one
+loaded tool and its services. A lease keeps that context alive while work uses it.
+When App admits a command, Core creates a run scope to own its services and Revit
+access. Retirement closes admission, releases registrations and waits for leases
+before unloading the tool.</p>
 <h2 id="structure">STRUCTURE</h2>
 <table>
 <thead>
 <tr>
-<th>Path under Core</th>
-<th>Owner</th>
+<th>Where to look</th>
+<th>Responsibility</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>Tools/</code></td>
-<td>Tool discovery, registry, command preflight, hooks and unload proof.</td>
+<td>Find and register tools, admit commands and prove unload.</td>
 </tr>
 <tr>
 <td><code>Revit/</code></td>
-<td>Run scopes, call gates, transaction services and shared parameter operations.</td>
+<td>Scope Revit API access, transactions and shared parameter operations.</td>
 </tr>
 <tr>
 <td><code>Settings/</code></td>
-<td>Typed sections, pack contexts, persistence and change notifications.</td>
+<td>Register settings packs, persist typed options and publish changes. See <a href="../developing/settings-packs.html">Settings Packs</a> and <a href="../developing/settings-window.html">Settings Window</a>.</td>
 </tr>
 <tr>
-<td><code>Logging/Runtime/</code>, <code>Logging/Composition/</code></td>
-<td>Serilog runtime, recording-level switch and service registration.</td>
+<td><code>UI/</code>, <code>Alert/</code>, <code>Notifications/</code></td>
+<td>Own <a href="core-notifications.html">tool windows, alerts and banners</a>.</td>
 </tr>
 <tr>
-<td><code>Logging/Files/</code>, <code>Logging/Retention/</code></td>
-<td>Session log files and shared file retention.</td>
-</tr>
-<tr>
-<td><code>Logging/Trace/</code></td>
-<td>Background trace writer, segment rolling and failure captures.</td>
-</tr>
-<tr>
-<td><code>Logging/LoggerWindow/</code>, <code>Logging/Sinks/</code></td>
-<td>Log window, entry buffering and sink listeners.</td>
-</tr>
-<tr>
-<td><code>SafeExecution/</code></td>
-<td>Command outcomes, run logging scope and failure reporting.</td>
-</tr>
-<tr>
-<td><code>UI/</code>, <code>Progress/</code></td>
-<td>Registered window sessions, dispatcher operations and progress overlays.</td>
+<td><code>Logging/</code>, <code>SafeExecution/</code></td>
+<td>Own <a href="core-logging.html">logging and failure captures</a>.</td>
 </tr>
 <tr>
 <td><code>ProfileCap/</code></td>
-<td><code>ProfileCapTriangulator</code>, which fills member profile loops with the even-odd rule for the SGT and ERFT 3D previews. It owns the LibTessDotNet merge.</td>
+<td><code>ProfileCapTriangulator</code> fills SGT and ERFT member profile loops with the even-odd rule and uses the LibTessDotNet merge.</td>
 </tr>
 </tbody>
 </table>
+<p>The portable target compiles the explicit source list in the project file.</p>
 <h2 id="contracts">CONTRACTS</h2>
-<h3 id="logging">Logging</h3>
-<p><code>SettingsFlags.RecordingLevel</code> sets the minimum severity for kept files
-and the Log window. Each Revit session loads the saved level at startup and
-when Settings opens. Saving applies the level to that session.</p>
-<p><code>DebugModeState</code> holds Debug Mode for the session and is the only writer of
-its saved value, the <code>Core.DebugMode</code> section. Startup reads it with
-<code>LoadSaved</code>. <code>SetAsync</code> changes the state at once and saves it off the calling
-thread; saves run in order and each writes the state current when it runs, so
-the saved value ends as the last one set. A Settings save, a General settings
-reset, Reset All and settings recovery call <code>SetAsync</code>.
-<code>LoggerWindowSurfaceSession.Show</code> calls <code>TurnOnAsync</code>, which logs a failed save
-as a Warning. The Settings Debug Mode switch follows a change made while the
-window is open unless it holds an unsaved edit. Turning the state off closes an
-open Log window. Settings shows <strong>Open Log</strong> only while the state is on.</p>
-<p><code>LogRetention.CleanupOldLogFilesAsync</code> runs in the background after session
-log creation and manual log switches. A pass covers all switches before it
-starts. Cleanup holds <code>logs/retention.lock</code> exclusively during the scan and
-deletions. It retries a busy lock for up to one second. After a sharing
-violation it records the retry at Information and tries once more while the
-session is open. The current log and other open files count toward the limits and stay
-on disk. <code>LoggingRuntime</code> records a Warning for a failed scan or deletion
-and for each open file a limit would remove, at any recording level.</p>
-<p>Trace capture and flush run independently of session cleanup. On exit the
-runtime waits up to 1.5 seconds for cleanup and its final warnings, then
-up to two seconds for the trace writer.</p>
-<p>The trace receives Debug and higher events. Writers open distinct segments
-of up to 20 MB. Trace retention shares the 100 MB and 2-day limits across
-all processes that use the log directory. Retention reserves the full size
-of each open segment to let writers append without a shared lock.
-<code>TraceLogSink</code> records a Warning in the session log, once for each file and
-cause, when a scan fails or a trace or failure file stays past a limit.
-When the record queue fills, the writer reports the count of dropped records
-on its next write. Failure captures have separate admission to the queue.</p>
-<p><code>SafeExecutor</code> uses its correlation ID as the run ID in the Serilog scope. The queued
-Revit call gate carries that scope to the callback it executes. Kept file tags
-show eight characters. Trace records and failure
-headers keep the full ID. A capture includes tagged records for the run
-and its descendants, and untagged records between its start and end times.
-When a nested failure propagates, the outermost failing run owns the capture.
-The kept log names the file after publication.</p>
-<h4 id="log-levels">Log levels</h4>
-<p>Product builds disable <code>CA1873</code> because the trace records Debug events in every
-Revit session.</p>
+<h3 id="toolcommand">ToolCommand</h3>
+<p>Override <code>RunAsync</code>. Override <code>IsCommandAvailableCore</code> for command-specific
+availability, such as selection. Commands require an active document unless
+they override <code>RequiresActiveDocument</code>.</p>
+<p>App supplies the native entry class. <code>CommandContextFactory</code> checks admission
+before opening the run scope. Use <code>ICommandContext.Resolve&lt;T&gt;()</code> for scoped
+services, <code>Tool</code> for the owner and <code>CancellationToken</code> for cancellation.
+<code>ISafeExecutor</code> reports refusals and failures. The native command returns
+<code>Result.Cancelled</code> for either.</p>
+<p>Use <code>ToolContext.Id</code> for tool identity. <code>ToolContext.Resolve&lt;T&gt;()</code> uses
+the tool's private root provider and rejects run-scoped services. Use
+<code>ToolContext.Stopping</code> to observe retirement.</p>
+<h4 id="which-revit-versions-support-an-operation">Which Revit versions support an operation?</h4>
+<p>Define each <code>RevitCapability</code> at the operation's owner. Call <code>RequiresYear</code>
+with <code>RevitYearNumber.Value</code>, or <code>RevitYearNumber.BuildYear</code> in native
+adapters. Use <code>Unsupported</code> when no supported year offers the operation.
+Keep compiler guards around native API references.</p>
+<p>An unavailable capability gives <code>Requires Revit &lt;minimum&gt; or later.</code> or
+<code>Revit does not allow &lt;operation&gt;.</code> Use <code>GetReason(subject)</code> to name the
+subject of a minimum-year reason in prose. Bind the action's disabled state
+and use <code>DisabledReasonBehavior.ToolTip</code> to display its reason.</p>
+<h3 id="tool-unload">Tool unload</h3>
+<p>The catalog reads ID, Revit year, tool version and minimum dbtools version
+from PE metadata. It checks compatibility before assigning IDs and prefers
+shipped tools to compatible drop-ins with the same ID.
+<code>ToolFolder.Fingerprint</code> hashes the names and content of top-level DLLs
+in ordinal path order.</p>
+<p><code>ToolRegistry.TryBeginIdleRetirement</code> checks for leases and closes admission
+under one lock. A busy tool stays registered. Window sessions hold leases
+until they release their views and callbacks. Background work calls
+<code>ToolContext.TryAcquireLease</code> and disposes the lease on exit. A null lease
+means retirement has started.</p>
+<p>After teardown, the registry requests unload and releases the ID for ordinary
+publication. Strict reload reserves the ID and source folder through collection
+proof. See <a href="app-reload.html">Reload Tools</a> for publication and refusal.</p>
+<p>Retirement flushes trace writers asynchronously. On Windows it refreshes
+type descriptors and releases host caches on the dispatcher. It removes
+references to retiring assemblies from WPF assembly-name and BAML namespace
+caches, binding tables, inactive collection views and private TypeDescriptor
+caches. It matches an inactive view by its view, collection or current item type.</p>
+<p>A failed flush or cache release logs a warning. If a private member has an
+unexpected shape, the tool skips that cache and logs a warning. Unload
+continues if the dispatcher registry rejects or aborts cache release.</p>
+<p><code>ToolUnloadProof</code> checks weak references to the context and each assembly.
+A collection round collects, waits for finalizers and collects again.
+The proof runs up to ten rounds. A reload in Revit gives them 30 seconds, and
+other callers get ten seconds by default. If time expires with live references,
+the proof attempts one more round with a ten-second budget.
+A timed-out round keeps the single collection slot until it finishes.</p>
+<p>With a dispatcher callback, the proof refreshes type descriptors and releases
+caches before each ordinary round. The third and later ordinary rounds wait
+750 ms for deferred dispatcher work. UI Automation clients remain connected.
+A live reference blocks strict replacement. See
+<a href="../architecture/reloadable-addin-contract.html#a-tool-will-not-unload">A tool will not unload</a>.</p>
+<p><code>ToolRegistry.Dispose</code> withdraws registrations and requests unload of each
+tool context, including contexts with unfinished retirement. Shutdown leaves
+collection to work outside the shutdown callback.</p>
+<h3 id="dispatcher-operation-retirement">Dispatcher operation retirement</h3>
+<p>Resolve <code>IWpfDispatcher</code> from the tool provider. Posts link the caller token
+with <code>ToolContext.Stopping</code>. Retirement aborts pending operations and lets
+callbacks that started finish. The tool dispatcher refuses work after
+<code>Stopping</code> is canceled. Window retirement callbacks release UI state on the
+owning dispatcher.</p>
+<p><code>WpfDispatcher</code> registers callbacks with <code>DispatcherOperationRegistry</code>.
+App shutdown drops pending callbacks and releases their references.</p>
 <table>
 <thead>
 <tr>
-<th>Level</th>
-<th>Record</th>
+<th>Call</th>
+<th>Retirement behavior</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Error</td>
-<td>A failed operation or lost result. Pass the exception at the boundary that reports the failure. A layer that passes the same failure to that boundary leaves the Error record to the boundary.</td>
+<td><code>Post</code></td>
+<td>Rejection or a dropped callback leaves the returned task pending.</td>
 </tr>
 <tr>
-<td>Warning</td>
-<td>A completed operation with a deviation the tool does not report, or a discarded invalid file or cache.</td>
+<td><code>Queue</code></td>
+<td>Returns a dispatcher operation and rejects submission after retirement.</td>
 </tr>
 <tr>
-<td>Information</td>
-<td>One outcome with counts per completed user operation, saved settings, or a session start or stop.</td>
+<td><code>Invoke</code></td>
+<td>Rejects submission after retirement and reports retirement to a waiting caller.</td>
 </tr>
 <tr>
-<td>Debug</td>
-<td>Decisions, inputs, counts and timings for diagnosis. Summarize repetitive work and record individual batch failures with their relevant IDs. Pass the exception for a handled failure that leaves the result intact.</td>
+<td><code>InvokeAsync</code></td>
+<td>Reports rejection or a dropped callback to a host cleanup caller.</td>
 </tr>
 </tbody>
 </table>
-<p>Use Debug for a refusal, empty selection, missing match or cancellation
-that the tool reports. Keep the exception when a catch handles the cancellation
-or refusal. Feedback may suffice for conditions without an exception. Omit
-temporary probes, routine success steps that throw on failure, duplicate
-reports and records without a reader. Use structured message templates with
-named properties.</p>
-<h3 id="toolcommand">ToolCommand</h3>
-<p><code>ToolContext.Id</code> identifies the tool. <code>ToolContext.Resolve&lt;T&gt;()</code> resolves
-from its private root provider and rejects run-scoped services.
-<code>ToolContext.Stopping</code> is canceled when App retires the context.
-<code>RevitYearNumber.Value</code> gives the host release year.</p>
-<p><code>RevitCapability</code> represents an available operation or a refusal with a reason.
-Each tool defines its own capabilities at the owning concept. Use
-<code>RequiresYear</code> with the host year (or <code>RevitYearNumber.BuildYear</code> in native
-adapters), and <code>Unsupported</code> when no supported year exposes the operation.
-Their reasons are “Requires Revit {minimum} or later.” and “Revit does not
-allow {operation}.” Use <code>GetReason(subject)</code> in prose to name the operation
-when the reason requires a minimum year. Guard only native API references with the compiler
-symbol. Bind unavailable actions to their reason and disabled state;
-<code>DisabledReasonBehavior.ToolTip</code> shows the reason on disabled controls.</p>
-<p>A <code>ToolCommand</code> overrides <code>RunAsync</code> and can override
-<code>IsCommandAvailableCore</code> to check the current selection. A command requires
-an active document by default. An application-wide command overrides
-<code>RequiresActiveDocument</code>. App supplies the Revit entry class and checks
-admission before <code>CommandContextFactory</code> opens the run scope.
-<code>ICommandContext.Resolve&lt;T&gt;()</code> resolves from that scope. The context also
-exposes the owning <code>Tool</code> and the run's <code>CancellationToken</code>.
-<code>ISafeExecutor</code> reports refusals and failures. Revit receives
-<code>Result.Cancelled</code> in both cases.</p>
-<h3 id="tool-unload">Tool unload</h3>
-<p>The catalog reads the tool ID, Revit year, tool version and minimum dbtools
-version from PE metadata. It checks year and version compatibility before
-assigning IDs. Shipped folders take precedence over compatible drop-ins with
-the same ID.
-<code>ToolFolder.Fingerprint</code> hashes the file name and bytes of each top-level DLL
-in ordinal path order.</p>
-<p><code>ToolRegistry.TryBeginIdleRetirement</code> checks the lease count and closes
-admission under the same lock. A busy tool stays registered. The window
-factory holds a lease until each session releases its view and callbacks.
-Background work uses <code>ToolContext.TryAcquireLease</code> and disposes the lease
-after it finishes or cancels. A null lease means that retirement has started.</p>
-<p>Successful teardown releases the tool ID for publication after requesting
-unload. Retirement flushes the trace writers asynchronously. On Windows it
-refreshes type descriptors and releases private caches on the host dispatcher.
-It removes entries for the retiring assemblies from WPF's assembly name and
-BAML namespace caches, binding tables, inactive collection views, and private
-TypeDescriptor caches. Inactive views are matched by their view, collection
-or current item type. A trace or cache release failure logs a warning.
-If the dispatcher registry rejects or aborts cache release, tool unload
-proceeds.
-If a private member changes shape, it skips that cache and logs a warning.
-<code>ToolUnloadProof</code> checks weak references for at most ten collection rounds
-within ten seconds. Each round collects, waits for finalizers and collects
-again. When the caller supplies a dispatcher step, the proof refreshes type
-descriptors and releases cache entries before each round. The third and later
-rounds allow deferred dispatcher work time to finish. UI Automation clients
-remain connected. A live reference to the retiring context or any of its
-assemblies prevents replacement. A collection round keeps its slot until it
-finishes, even if the proof times out.</p>
-<p><code>ToolRegistry.Dispose</code> withdraws all registrations and unloads each tool context
-even if retirement is unfinished. Assembly collection runs outside shutdown.</p>
-<h3 id="dispatcher-operation-retirement">Dispatcher operation retirement</h3>
-<p>A tool can resolve <code>IWpfDispatcher</code> from its provider. Its dispatcher
-posts link the caller token with the tool's stopping token.
-<code>IWpfDispatcher.Queue</code> returns a dispatcher operation. Tool retirement
-aborts its pending operations and lets callbacks that started finish.
-When <code>ToolContext.Stopping</code> is canceled, <code>IWpfDispatcher</code> refuses new work.
-Window retirement callbacks run on the owning dispatcher and release UI
-state directly there.
-<code>WpfDispatcher</code> registers queued callbacks with <code>DispatcherOperationRegistry</code>.
-App shutdown drops pending callbacks and releases their references. A
-<code>Post</code> rejected or dropped at retirement leaves its returned task pending.
-<code>Queue</code> and <code>Invoke</code> reject calls after retirement, and a waiting <code>Invoke</code>
-receives a retirement exception. Host cleanup uses <code>InvokeAsync</code> to get the
-same exception when retirement rejects or drops its callback.
-<code>DispatcherOperationRegistryTests</code> and
-<code>WpfDispatcherPostTests</code> cover these behaviors.
-<code>WpfDispatcher.IsAvailable</code> reports whether both the dispatcher and its
-operation registry accept work. <code>WpfDispatcher.IsPaintingProgress()</code> reports
-whether the current thread is inside a progress paint frame.</p>
-<h3 id="tool-windows-and-notifications">Tool windows and notifications</h3>
-<p>Resolve <code>ToolWindowFactory</code>, <code>IAlertService</code> and <code>NotificationBannerService</code>
-from the tool provider. <code>ToolWindowFactory</code> applies an explicit
-<code>ToolWindowOptions.OwnerWindow</code> before shell initialization. The standard
-initializer uses the process owner policy when no owner is supplied.
-<code>IWindowOwnerHandleProvider.TryGetExistingOwnerHandle</code> reads an existing HWND
-synchronously on the calling thread. It returns zero when no handle is available.
-Retirement closes registered child windows before their owners. It also closes
-alerts that use the tool's body templates and cancels queued banner deliveries.
-Reload Tools keeps open rows that have actions and replaces those actions with
-Core callbacks that report the retirement; a kept row takes a new report ID
-and no key, so no later request merges into it. It removes closing rows and rows
-without actions. Host shutdown removes the tool's banner rows.
-Banner keys identify rows within the tool and
-owner window. A <code>NotificationBannerOccasion</code> is one tool invocation or one host
-event: the outermost <code>SafeExecutor</code> run of an asynchronous flow. Nested runs,
-such as the admission and execution runs of each view-activation task in one
-model open, and Revit call-gate callbacks queued from it belong to the same
-occasion. Input in a modal tool window starts its own occasions.
-<code>NotificationBannerHostRegistry.Show</code> captures the current occasion on the
-calling thread. Ordinary reports match by tool, kind, title and message.
-Exception reports use the exception instance as their identity. Refusals
-match by their warning content. Supply the same <code>reportId</code> for a report
-shared by Tool and Core. <code>ShowToastActions</code> requires a key or a report ID.
-Use a new ID for each operation result so that each row keeps its own actions.
-The registry reserves an identity before delivery and remembers it only
-after a strip shows the report. Competing deliveries wait and retry if the
-reservation fails. Repeats of a shown report in the same occasion are
-suppressed, also after its row closes. Keyed, immediate and prompt requests
-are not deduplicated by occasion. Within a strip, the same report identity
-or key from the same tool updates the open row. <code>AlertServiceFactory</code> uses a lazy window registry and queries
-template providers when the alert needs them. Use the
-<code>NotificationBannerService</code> instance to show prompts and toasts. A tool window
-resolves <code>NotificationBannerNotifierFactory</code>
-(<code>NotificationBannerService.CreateNotifier</code>) for a notifier that shows banners
-over that window and keeps the calling tool's lifetime. SGT uses it for its
-window; Settings shows feedback over its own window while it is open and over
-Revit after it closes, and the Combined Foundation Tags pack shows its
-Install/Repair feedback over the window that hosts the pack. In tool windows,
-the banner strip overlays the top of the owner's client area, including the
-navigation pane. For the Revit window, the strip reads the active document
-frame from Revit's <code>UIFramework.MainWindow</code> on each reposition. It uses the
-frame when it is visible in the main window and has room for a banner row. The
-next choices are the owner's client area below the measured ribbon and the full
-client area. If the area below the ribbon has room for a row, the banner
-stays there even when the visible client area is narrow. <code>ShowPrompt</code> brings
-the current pick instruction into view and closes it when the last caller
-releases it. The Revit pick starts without waiting for layout. The pointer
-pauses lifetimes over the strip. A failed move hides the strip until it can
-follow the owner again.</p>
-<p><code>NotificationBannerPlacement</code> places the strip 16 DIP below the top of the
-anchor area clipped to the monitor work area. The strip is centered in that
-visible area, at most 900 DIP wide and at least 16 DIP from each side. It
-shifts left or narrows to leave up to 150 DIP for the ViewCube and navigation
-bar at the right edge of the Revit view area. It gives up that space as needed
-to keep 240 DIP for the banner when the view is wide enough. The position
-stays in screen pixels up to native placement, so an owner and a banner on monitors
-with different DPI scales stay aligned; only the banner width and the height
-cap are in DIP. On every reposition the anchor recomputes the height cap: the
-owner cap (<code>NotificationBannerOwnerBoundsReader</code>), and no taller than that
-visible part less 32 DIP, converted to the banner's own DPI scale. The whole
-strip, with its overflow row, stays under the cap. When rows do not fit, the
-scroll viewport is sized to a whole number of rows and the rest scroll; a
-scroll position can leave a row partly in view. A row's lifetime runs only
-while at least half of it is in the viewport. A row counts as seen while it is
-in view, and after it leaves the view when its content was in view for 1 s.
-When a window closes on its own, the rows nobody saw move to the next owner;
-the strip of the default owner has no next owner, so its rows close with it;
-seen rows and keyed rows close with the window, since only the window's own
-source can dismiss a keyed row. A keyed update with new content is unseen
-again. Dismissing a keyed banner whose cause is resolved closes it at once,
-even under the pointer, and the pointer entering the strip does not restore
-it. When the cap leaves no room for one row above the overflow row, the strip
-shows no content; when the visible part leaves no room inside the gutter, the
-banner is hidden.
-Notification banners show and receive mouse clicks without taking foreground
-activation. The progress overlay is a control inside its host window.
-<code>FilePicker</code> uses the WPF owner or the active native owner directly. For other
-native owners, it creates a hidden owner window.</p>
+<p><code>WpfDispatcher.IsAvailable</code> checks both the dispatcher and its registry.
+<code>WpfDispatcher.IsPaintingProgress()</code> checks whether the calling thread is
+inside a progress paint frame. <code>DispatcherOperationRegistryTests</code> and
+<code>WpfDispatcherPostTests</code> cover retirement.</p>
 <h3 id="document-change-stamps">Document change stamps</h3>
-<p><code>DocumentChangeStamp.SubscribeWorksharing</code> observes successful reloads and
-synchronizations after the stamp advances. It passes the affected <code>Document</code>
-to each synchronous observer. Core logs the failing method's declaring type
-and name and continues delivery.
-Dispose the subscription to stop delivery before tool retirement. Retirement
-removes observers registered through the tool provider.
-<code>DocumentChangeStampTests</code> checks delivery after a failure and after retirement.</p>
+<p><code>DocumentChangeStamp.SubscribeWorksharing</code> passes the affected <code>Document</code> to
+synchronous observers after a successful reload or synchronization advances the
+stamp. A throwing observer logs its declaring type and method. Delivery continues.</p>
+<p>Dispose the subscription to stop delivery. Tool retirement removes observers
+registered through that tool provider. <code>DocumentChangeStampTests</code> checks
+delivery after a failure and after retirement.</p>
 <h3 id="shared-parameter-migration">Shared parameter migration</h3>
 <p><code>SharedParameterMigration.Migrate</code> replaces a project parameter and carries
-its values into the replacement. A GUID correction keeps the binding kind
-and categories, including values on unplaced types. Foundation Tags sets
-<code>requireInstanceBinding</code> to copy type values to instances. Conversion
-refuses a type value without a placement. <code>CarryToTarget</code> carries the
-schedule fields and view filter rules to the target and reads them back
-(<code>SharedParameterScheduleSnapshot</code>, <code>SharedParameterFilterSnapshot</code>). It
-refuses a filter it cannot carry. Revit removes the source's fields from a
-schedule with a combined field, a calculated field or an unsupported filter
-value; <code>SharedParameterUseScan</code> marks those fields <code>Recreate</code> and sets
+its values. A GUID correction keeps the binding kind and categories, including
+values on unplaced types. Foundation Tags sets <code>requireInstanceBinding</code> to
+copy type values to instances. Conversion refuses a type value without a placement.</p>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>CarryToTarget</code></td>
+<td>Carries schedule fields and view filter rules to the target and reads them back through <code>SharedParameterScheduleSnapshot</code> and <code>SharedParameterFilterSnapshot</code>. Refuses a filter it cannot carry.</td>
+</tr>
+<tr>
+<td><code>RemoveWithParameter</code></td>
+<td>Deletes the source with its schedule fields and affected rule sets. If the target is bound, keeps its definition and combines the binding categories.</td>
+</tr>
+</tbody>
+</table>
+<p>A combined field, calculated field or unsupported filter value can prevent
+carrying a schedule's source fields. Revit removes those fields with the source.
+<code>SharedParameterUseScan</code> marks them <code>Recreate</code> with a
 <code>SharedParameterScheduleField.CarryBlockReason</code>. <code>SharedParameterRepairPrompt</code>
-lists them before the user confirms; Cancel is the default button. With
-<code>RemoveWithParameter</code>, Revit deletes the schedule fields and the affected
-rule sets with the source. <code>CheckMigrate</code> rolls back its trial changes.
-<code>RemoveWithParameter</code> can use a bound target. It keeps the target definition
-and combines the binding categories. <code>Migrate</code> deletes specified empty
-duplicates in the same transaction as the source.</p>
-<p><code>SharedParameterRepairBatch.Plan</code> groups changes that share a family,
-a label and its possible hosts, a nested definition, a project binding or
-a schedule or filter dependency. <code>SharedParameterFamilyMigration.Repair</code>
-opens one transaction group per set inside a group for the whole repair.
-A migration refusal leaves that set intact and names the retained project
+lists them before confirmation and defaults to <strong>Cancel</strong>.</p>
+<p><code>CheckMigrate</code> rolls back its trial changes. <code>Migrate</code> deletes specified
+empty duplicates in the same transaction as the source.</p>
+<p><code>SharedParameterRepairBatch.Plan</code> groups changes that share a family, a label
+and its possible hosts, a nested definition, a project binding or a schedule or
+filter dependency. <code>SharedParameterFamilyMigration.Repair</code> opens one
+transaction group per set inside a group for the repair.</p>
+<p>A migration refusal leaves its set intact and names the retained project
 parameters. Cancellation, unexpected errors and cleanup failures roll back
 the whole repair. <code>SharedParameterFamilyMigration.Migrate</code> requires every
-family in its plan to pass.
-<code>LinkedHostsWithValues</code> reports the linked hosts whose values a label move
-could lose, including hosts Revit cannot read. Use
-<code>SharedParameterTagSnapshot.Capture</code> before a repair and <code>FindDifference</code>
-before commit. <code>FindDifference</code> requires the same open project and returns a
-description of the first unexpected change, including the tag ID and readable
-text when applicable. It returns <code>null</code> when no unexpected change occurs.
-<code>SharedParameterTagSnapshotTests</code> checks the document boundary.
-<code>SharedParameterUseScan.FindWithProgress</code> accepts cancellation and reports
-family scan progress. <code>SharedParameterUseReport</code> exposes the families,
-schedules, filters and bindings in the repair snapshot by identity.
-<code>SharedParameterMigrationTests</code> and
-<code>SharedParameterFamilyMigrationTests</code> exercise the migration and refusal paths.
-See <a href="../tools/structural/foundation-tags.html#prerequisites-and-repair">Combined Foundation Tags</a>
-for a caller.</p>
+family in its plan to pass.</p>
+<p>Use <code>SharedParameterUseScan.FindWithProgress</code> for a cancellable family scan
+with progress. <code>SharedParameterUseReport</code> identifies the scanned families,
+schedules, filters and bindings. <code>LinkedHostsWithValues</code> names linked hosts
+whose values a label move could lose, including hosts Revit cannot read.</p>
+<p>Capture tags with <code>SharedParameterTagSnapshot.Capture</code> before repair. Call
+<code>FindDifference</code> on the same open project before commit. It returns the
+first unexpected change, with tag ID and readable text where available, or
+<code>null</code>. <code>SharedParameterTagSnapshotTests</code> checks the document boundary.
+<code>SharedParameterMigrationTests</code> and <code>SharedParameterFamilyMigrationTests</code>
+exercise migration and refusal.</p>
 <h2 id="data">DATA</h2>
-<p><code>AppPaths</code> resolves <code>settings.&lt;year&gt;.json</code>, <code>logs/</code>, <code>cache/&lt;tool&gt;/</code> and
-drop-in tools under <code>tools/&lt;year&gt;/</code> relative to the user data directory.
-Tool data uses <code>&lt;tool&gt;/</code> below the same directory. Temporary tool files use
-<code>dbtools/&lt;tool&gt;/</code> below the system temp directory. The directory names use
-lowercase tool IDs.
-See <a href="../troubleshooting.html#logs">Logs</a> for diagnostic paths.</p>
-<p><code>GetInstalledAppDirectory</code> and <code>GetBundleManifestPath</code> resolve the installed
-binaries and Revit registration from the Windows roaming profile. The user
-data override applies only to the user data directory.</p>
-<h2 id="diagnostics">DIAGNOSTICS</h2>
-<p><code>BufferedLogSink</code> stores exception text and renders structured tool values
-before it records the event. It preserves scalar values used by the logger
-window to display execution phases, elapsed time and correlation IDs.</p>
-<p><code>FailureDetails.Format</code> includes Revit's blocking failure descriptions in
-messages for transaction failures, including those wrapped by another exception.
-The transaction exception retains the full diagnostics for logging.
-For other exceptions, the formatter adds a separate root-cause paragraph when
-the context has text after the cause or leaves the cause out.</p>
-<p>The logger window's Source column uses <code>MarqueeText</code> (Presentation). Text that
-does not fit is shortened in the middle. While <code>IsActive</code> (row hover or
-selection) is true, the text runs as a looping ticker; <code>AnimationsEnabled</code>
-follows <code>SystemParameters.ClientAreaAnimationKey</code>. The ticker stops when its
-row leaves the viewport or unloads.</p>
+<table>
+<thead>
+<tr>
+<th>Path below the user data directory</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>settings.&lt;year&gt;.json</code></td>
+<td>Settings for one Revit year.</td>
+</tr>
+<tr>
+<td><code>logs/</code></td>
+<td><a href="core-logging.html">Diagnostic files</a>.</td>
+</tr>
+<tr>
+<td><code>cache/&lt;tool&gt;/</code>, <code>&lt;tool&gt;/</code></td>
+<td>Cache and persistent tool data.</td>
+</tr>
+<tr>
+<td><code>tools/&lt;year&gt;/</code></td>
+<td>Drop-in tools for one Revit year.</td>
+</tr>
+</tbody>
+</table>
+<p><code>AppPaths</code> uses lowercase tool IDs for directory names. Tool temporary files
+go under <code>dbtools/&lt;tool&gt;/</code> below the system temporary directory by default.
+<code>GetInstalledAppDirectory</code> and <code>GetBundleManifestPath</code> use the Windows roaming
+profile. A user data override leaves those installed paths unchanged.</p>
 <h2 id="tests">TESTS</h2>
 <pre><code class="lang-bash">dotnet test src/dbtools.Core/Tests/dbtools.Core.Portable.Pure.Tests.csproj
 dotnet test src/dbtools.Core/Tests/dbtools.Core.Pure.Tests.csproj
 dotnet test src/dbtools.Core/Tests/dbtools.Core.Local.Tests.csproj -p:RevitYear=2026
 dotnet test src/dbtools.Core/Tests/dbtools.Core.HostedTurns.Local.Tests.csproj -p:RevitYear=2026
 </code></pre>
-<p><code>CommandTestServices</code> uses the command, settings and hook runtime
-registrations for preflight and hook fixtures. Service disposal checks that
-the default settings file and recovery copies are absent.
-<code>CommandPreflightTests</code> read flags through <code>SettingsProvider</code> with invalid
-data in the tool's section.
-The fixtures check that preflight leaves the file unchanged.
-<code>ViewActivationTaskTests</code> change the file between admissions to check
-that execution uses the settings read by its own admission.
-<code>SettingsWarningValidatorTests</code> resolve the warning service and its publisher
+<p><code>CommandTestServices</code> uses the product command, settings and hook
+registrations. Disposal checks that the default settings file and recovery
+copies are absent. <code>CommandPreflightTests</code> reads flags through
+<code>SettingsProvider</code> and checks that preflight leaves invalid tool settings
+untouched.</p>
+<p><code>ViewActivationTaskTests</code> changes the settings file between admissions and
+checks that execution uses its own admission's settings.
+<code>SettingsWarningValidatorTests</code> resolves the warning service and publisher
 from <code>AddDbtSettingsServices</code>.</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="../architecture/revit-execution-and-progress-overlay.html">Revit Execution and Progress Overlay</a>,
+<a href="../tools/structural/foundation-tags.html#prerequisites-and-repair">Combined Foundation Tags repair</a>,
 <a href="../developing/modularity.html">Modularity</a>,
 <a href="app.html">App</a></p>
 

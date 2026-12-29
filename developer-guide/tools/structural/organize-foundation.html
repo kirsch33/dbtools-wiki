@@ -84,17 +84,26 @@
 <h1 id="dbtools.organizefoundationtypes">dbtools.OrganizeFoundationTypes</h1>
 
 <h2 id="name">NAME</h2>
-<p>dbtools.OrganizeFoundationTypes - name, mark and merge foundation types</p>
+<p>dbtools.OrganizeFoundationTypes - name, mark, and merge foundation types</p>
 <h2 id="synopsis">SYNOPSIS</h2>
 <pre><code class="lang-text">source    src/Tools/Structural/OrganizeFoundationTypes/ (manifest.yml)
 assembly  dbtools.OrganizeFoundationTypes
-entry     OrganizeFoundationTypesCommand
+entry     OrganizeFoundationTypesToolModule
+command   OrganizeFoundationTypesCommand (InlineUi)
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>The organizer renames foundation types, sets their <code>Type Mark</code> and merges
-types with equal dimensions. The <a href="../../../user-guide/tools/organize-foundation.html">user page</a>
-lists the families and output formats.</p>
+<p>Organize Foundation Types standardizes four structural foundation families by
+naming types from their dimensions, assigning sequential <code>Type Mark</code> values,
+and merging duplicate types with identical stored dimensions.</p>
+<p><code>OrganizeFoundationTypesCommand</code> resolves <code>OrganizeFoundationTypesWorkflow</code>
+from the tool's inline run scope. On a run, the workflow chooses whether to
+overwrite or preserve existing marks, <code>FoundationTypePlanner</code> computes merges,
+marks, and renames in ascending size order, and <code>FoundationTypeOrganizer</code>
+applies the edits inside one Revit transaction group. See the
+<a href="../../../user-guide/tools/organize-foundation.html">user page</a> for families and
+output formats.</p>
 <h2 id="structure">STRUCTURE</h2>
+<p>Paths are under <code>src/Tools/Structural/OrganizeFoundationTypes/</code>.</p>
 <table>
 <thead>
 <tr>
@@ -105,61 +114,54 @@ lists the families and output formats.</p>
 <tbody>
 <tr>
 <td><code>App/Composition/</code></td>
-<td><code>OrganizeFoundationTypesCommand</code> declares its workflow with <code>CommandService</code> and resolves it from the tool's inline run. The module contributes the Sandbox alerts.</td>
+<td><code>OrganizeFoundationTypesCommand</code> declares its workflow with <code>[CommandService]</code> and resolves it from the inline run. <code>OrganizeFoundationTypesToolModule</code> contributes Sandbox alert cases.</td>
 </tr>
 <tr>
 <td><code>Features/FoundationType/</code></td>
-<td><code>OrganizeFoundationTypesWorkflow</code> chooses the policy. <code>FoundationTypePlanner</code> selects renames and merges. <code>FoundationTypeOrganizer</code> reads and edits Revit types.</td>
+<td><code>OrganizeFoundationTypesWorkflow</code> selects the policy and formats results. <code>FoundationTypePlanner</code> plans renames and merges. <code>FoundationTypeOrganizer</code> reads and edits Revit types.</td>
 </tr>
 <tr>
 <td><code>Features/TypeMark/</code></td>
-<td><code>TypeMarkPolicy</code> selects overwrite or preserve. <code>TypeMarkGenerator</code> makes the marks.</td>
+<td><code>TypeMarkPolicy</code> chooses overwrite or preserve. <code>TypeMarkGenerator</code> produces sequential marks.</td>
 </tr>
 </tbody>
 </table>
 <h2 id="contracts">CONTRACTS</h2>
-<ol>
-<li><code>CollectTypes</code> matches <code>FamilySymbol</code> types in the document by category
-and exact family name using <code>StringComparison.Ordinal</code>.</li>
-<li>The workflow prompts only when a collected type has a nonblank
-<code>Type Mark</code>. <strong>Cancel</strong> or closing the alert returns before the workflow
-calls <code>FoundationTypeOrganizer.Run</code>. <code>OrganizeFoundationTypesWorkflowTests</code>
-checks the choices and dismissal. <code>OrganizeFoundationTypesTests</code> checks
-the resulting types for each policy and for <strong>Cancel</strong>.</li>
-<li>Inside <code>dbtools - Organize Foundation Types</code>, the organizer calls
-<code>ApplyAtomicTypeChange</code> once for each retained type with a name or mark change.
-<code>MergeInstances</code> calls it once per duplicate source type for all its
-<code>ChangeTypeId</code> calls. <code>TransactionExecutor.RunSubTransaction</code> handles each
-nested call.
-<code>OrganizeFoundationTypesTests.Workflow_WhenTypeRenameFails_KeepsSourceAndReportsSkippedType</code>
-checks the skip reported for a rejected name.</li>
-<li>A merge requires all dimensions to have values. Overwrite groups by exact
-stored dimensions. Preserve also groups by exact mark. Blank types join a
-marked group when the size has one distinct mark. The merge target is the
-type with the lowest element ID. In Preserve groups with marked types, the
-target is the marked type with the lowest element ID. <code>MergeInstances</code>
-must succeed before the organizer deletes a source type. The organizer
-merges the group before attempting to rename the target.
-<code>FoundationTypePlannerTests</code> checks the mark and dimension rules.
-<code>OrganizeFoundationTypesTests</code> checks that placed pier and footing
-instances survive a merge and reference the retained type. It also checks
-that the retained pier type can take the name of the merged type.</li>
-<li>The organizer tracks occupied names per Revit family without regard to
-case. Deletion or rename releases that type's claim. If another type
-keeps the name, it remains occupied. A proposed name collision leaves
-the target name and mark intact and names the holder in the skip detail.
-<code>OrganizeFoundationTypesTests.Run_WhenAnotherSizeHoldsTheProposedName_RefusesThatRename</code>
-checks a name held by a distinct size group.</li>
-</ol>
+<ul>
+<li><strong>Family matching.</strong> <code>CollectTypes</code> matches <code>FamilySymbol</code> types by category
+and exact family name (<code>StringComparison.Ordinal</code>).</li>
+<li><strong>Mark-policy prompt.</strong> The workflow prompts only when at least one collected
+type has a nonblank <code>Type Mark</code>. Clicking <strong>Cancel</strong> or closing the alert
+returns before <code>FoundationTypeOrganizer.Run</code>
+(<code>OrganizeFoundationTypesWorkflowTests</code>, <code>OrganizeFoundationTypesTests</code>).</li>
+<li><strong>Subtransactions.</strong> Inside <code>dbtools - Organize Foundation Types</code>,
+<code>ApplyAtomicTypeChange</code> runs once per retained type with a name or mark
+change, and <code>MergeInstances</code> runs it once per duplicate source type for all
+<code>ChangeTypeId</code> calls, each routed through
+<code>TransactionExecutor.RunSubTransaction</code>
+(<code>OrganizeFoundationTypesTests.Workflow_WhenTypeRenameFails_KeepsSourceAndReportsSkippedType</code>).</li>
+<li><strong>Merge rules.</strong> Merging requires all dimension parameters to hold values.
+Overwrite groups by exact stored dimensions; Preserve also groups by exact
+mark, letting blank types join a marked group when that size has one distinct
+mark. The merge target is the lowest element ID in the group. In Preserve, a
+group with marked types uses the lowest marked ID instead. <code>MergeInstances</code>
+must succeed before deleting a source type, and merges run before renaming
+the target (<code>FoundationTypePlannerTests</code>, <code>OrganizeFoundationTypesTests</code>).</li>
+<li><strong>Name claims.</strong> Occupied names track per Revit family case-insensitively.
+Deletion or rename releases that type's claim unless another type holds the
+name. Collisions leave the target name and mark intact and name the holder in
+the skip detail
+(<code>OrganizeFoundationTypesTests.Run_WhenAnotherSizeHoldsTheProposedName_RefusesThatRename</code>).</li>
+</ul>
 <h2 id="flow">FLOW</h2>
 <ol>
-<li><p><code>ResolveTypeMarkPolicy</code> maps <strong>Overwrite Existing Marks</strong> and
-<strong>Preserve Existing Marks</strong> to <code>TypeMarkPolicy</code>. With all marks blank,
-<code>Execute</code> selects <code>OverwriteExistingTypeMarks</code> directly.</p>
+<li><p><code>ResolveTypeMarkPolicy</code> maps <strong>Overwrite Existing Marks</strong> and <strong>Preserve
+Existing Marks</strong> to <code>TypeMarkPolicy</code>. When all marks are blank, <code>Execute</code>
+uses <code>OverwriteExistingTypeMarks</code> without prompting.</p>
 </li>
-<li><p>Each family scheme supplies the dimension parameters, sort key, mark
-generator and name format. The organizer sorts the types in ascending
-order for each family and uses the element ID to break ties.</p>
+<li><p>Each family scheme defines its dimension parameters, sort key, mark prefix,
+and name format. Types sort ascending per family with element ID breaking
+ties:</p>
 <table>
 <thead>
 <tr>
@@ -172,7 +174,7 @@ order for each family and uses the element ID to break ties.</p>
 <tr>
 <td><code>Foundation Pier</code></td>
 <td><code>b</code>, <code>h</code></td>
-<td><code>b</code> × <code>h</code>, then the dimensions in key order</td>
+<td><code>b</code> × <code>h</code>, then dimensions in key order</td>
 </tr>
 <tr>
 <td><code>Foundation Pier - Round</code></td>
@@ -182,46 +184,59 @@ order for each family and uses the element ID to break ties.</p>
 <tr>
 <td><code>Footing-Rectangular</code>, <code>Pile Cap-Rectangular</code></td>
 <td><code>Width</code>, <code>Length</code>, <code>Foundation Thickness</code></td>
-<td>The dimensions in key order</td>
+<td>Dimensions in key order</td>
 </tr>
 </tbody>
 </table>
 </li>
 <li><p>Preserve reserves existing marks across all four families and processes
-marked types before blank types. Overwrite assigns marks in size order
-and reserves the old mark of a type when a rename or merge fails.
-Rename and merge callbacks apply each change once.</p>
+marked types before blank types. Overwrite assigns marks in size order. A
+failed merge or rename reserves the skipped type's nonblank mark against
+later allocations and reports a conflict if another type already received
+that mark.</p>
 </li>
-<li><p>The workflow shows renamed, merged and skipped counts and any mark-only
-updates. An empty run shows <code>No foundation types changed.</code> If a skipped
-type keeps a mark already assigned in the run, the dialog reports
-the mark and both original display names with IDs.</p>
+<li><p>The workflow displays renamed, mark-only, merged, and skipped counts (or
+<code>No foundation types changed.</code> on an empty run), plus up to 5 skipped
+samples and up to 5 mark conflicts naming both original display names and
+IDs.</p>
 </li>
 </ol>
 <h2 id="data">DATA</h2>
-<p><code>FoundationTypeOrganizer.SetParam</code> requires writable text storage for an
-assigned <code>Type Mark</code> and reports a rejected write.
-<code>FormatLength</code> requests <code>UnitTypeId.FeetFractionalInches</code> for the name.
-Grouping uses the stored dimensions to preserve instance geometry. If a
-dimension is missing or unreadable, the rename stops before the organizer
-writes the name or mark. The skip detail identifies the parameter.
-The organizer shares the warning defined by <a href="foundation-tags.html#data">dbtools.FoundationTags</a>.</p>
+<ul>
+<li><code>FoundationTypeOrganizer.SetTypeMark</code> writes <code>ALL_MODEL_TYPE_MARK</code>, rejects
+missing or read-only parameters, and throws if Revit refuses the value.</li>
+<li><code>FormatLength</code> formats names with <code>UnitTypeId.FeetFractionalInches</code>; missing
+or unreadable dimensions stop the rename before writing name or mark and
+identify the parameter. Grouping uses raw stored dimensions to preserve
+geometry.</li>
+<li>The organizer shares the <code>core.structural.combined_tags</code> warning owned by
+<a href="foundation-tags.html#data">dbtools.FoundationTags</a>.</li>
+</ul>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
-<p><code>[OrganizeFoundations]</code> reports renamed, mark-only, merged and skipped counts
-at Information. Debug records skipped type samples and exceptions with their
-display names and IDs. A deletion exception aborts the transaction. Debug
-records the affected foundation type, and the command boundary logs the original exception.</p>
+<ul>
+<li><code>[OrganizeFoundations]</code> logs renamed, mark-only, merged, and skipped counts
+at Information, and collected counts, skipped samples, and exceptions (with
+display names and IDs) at Debug.</li>
+<li>A deletion exception logs the affected type at Debug and rethrows to abort
+the transaction; the command boundary logs the original exception.</li>
+</ul>
 <h2 id="tests">TESTS</h2>
 <pre><code class="lang-bash">dotnet test src/Tools/Structural/OrganizeFoundationTypes/Tests/dbtools.OrganizeFoundationTypes.Pure.Tests.csproj
 dotnet test src/Tools/Structural/OrganizeFoundationTypes/Tests/dbtools.OrganizeFoundationTypes.Local.Tests.csproj -p:RevitYear=2026
 </code></pre>
-<p><code>TypeMarkGeneratorTests</code> checks numbering. <code>OrganizeFoundationTypesTests</code>
-requires <code>dbtools_test_model.rvt</code>. It uses a pier made from a Structural
-Column family template and the model's <code>Footing-Rectangular</code> family. It
-resolves the workflow from the App run scope for the ribbon command.
-The tool provider supplies the fixture's mark-policy prompt and result alert.</p>
+<ul>
+<li><code>TypeMarkGeneratorTests</code>, <code>FoundationTypePlannerTests</code>, and
+<code>OrganizeFoundationTypesWorkflowTests</code> cover pure numbering, grouping, and
+policy selection.</li>
+<li><code>OrganizeFoundationTypesTests</code> requires <code>dbtools_test_model.rvt</code>, builds a
+<code>Foundation Pier</code> from <code>Structural Column.rft</code> alongside the model's
+<code>Footing-Rectangular</code> family, resolves the workflow from the App run scope
+(and exercises the live ribbon command), and injects alert doubles through
+the tool provider.</li>
+</ul>
 <h2 id="see-also">SEE ALSO</h2>
-<p><a href="../../developing/feature-warnings.html">Feature Warnings</a>,
+<p><a href="../../../user-guide/tools/organize-foundation.html">Organize Foundation Types</a>,
+<a href="../../developing/feature-warnings.html">Feature Warnings</a>,
 <a href="../../developing/testing-tools.html">Testing Tools</a></p>
 
 </article>

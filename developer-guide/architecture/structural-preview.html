@@ -90,16 +90,17 @@
 assembly  dbtools.Presentation.dll
 entry     StructuralPreview3DFactory.Attach
 chrome    PreviewToolbar, PreviewLegend, PreviewTooltip, EmptyState (Components.xaml)
-colors    ThemeBrushKeys.Preview* (Brushes.Dark.xaml, Brushes.Light.xaml)
+colors    ThemeBrushKeys.Preview*, Info, Warning (Brushes.Dark.xaml, Brushes.Light.xaml)
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>ERFT and SGT send scene records to the Presentation viewport and receive
-pointer events. The viewport owns the graphics device, scene elements,
-camera, lights, materials, edge lines, tooltip and input
-handlers. A tool supplies geometry, one <code>StructuralPreviewTone</code> per mesh,
-pickability, tooltip text and emphasis; it chooses no color, material or
-camera.</p>
-<p>Every preview draws the same way:</p>
+<p>ERFT and SGT display 3D framing by sending immutable <code>StructuralScene3D</code> records to a shared Presentation viewport (<code>StructuralPreview3D</code>) and handling pointer events (<code>Clicked</code>, <code>HoverChanged</code>).
+The viewport owns the HelixToolkit SharpDX graphics device, meshes, edge lines, lights, camera, overlay tooltip and input bindings.
+A tool supplies geometry, a semantic <code>StructuralPreviewTone</code> per mesh, pickability, tooltip text and emphasis; it chooses no color, material or camera.</p>
+<p>Each mesh is either a framing member (<code>StructuralMeshRole.Member</code>) or translucent background geometry (<code>StructuralMeshRole.Context</code>).
+<code>Home</code> is the fitted three-quarter camera pose calculated from the scene bounds and exterior direction.
+See <a href="structural-preview-testing.html">Structural Preview Rendering and Tests</a> for Direct3D requirements, <code>IsScenePresented</code> readiness, Sandbox capture behavior and the test suites.</p>
+<h3 id="visual-rules">Visual rules</h3>
+<p>Every preview renders with the same materials, lighting and camera fit:</p>
 <table>
 <thead>
 <tr>
@@ -110,43 +111,39 @@ camera.</p>
 <tbody>
 <tr>
 <td>Background</td>
-<td>The theme <code>SurfaceCard</code> fill, the card fill of Settings.</td>
+<td>The theme <code>SurfaceCard</code> fill (the Settings card fill).</td>
 </tr>
 <tr>
 <td>Toolbar and legend</td>
-<td>Cards on the <code>PreviewOverlay</code> fill with a <code>Divider</code> edge, set apart from the viewport fill in both themes (<code>PreviewToolbar</code>, <code>PreviewLegend</code>).</td>
+<td>Cards on <code>PreviewOverlay</code> fill with a <code>Divider</code> border (<code>PreviewToolbar</code>, <code>PreviewLegend</code>).</td>
 </tr>
 <tr>
 <td>Lights</td>
-<td>A key light that follows the camera from above its left shoulder, a weak fill from the sky and an ambient term (<code>StructuralPreviewLighting</code>).</td>
+<td>Camera-following key light from above the left shoulder, weak sky fill and an ambient term (<code>StructuralPreviewLighting</code>).</td>
 </tr>
 <tr>
 <td>Surfaces</td>
-<td>Members opaque in their tone with low specular light; context as translucent glass. Shading splits at faces that meet at 30 degrees or more and stays smooth across shallower facets (<code>StructuralPreviewGraphics.CreateShadingMesh</code>). 4x MSAA.</td>
+<td>Opaque members with low specular highlight; translucent glass context meshes. Shading stays smooth at a normal dot product of <code>0.8660254</code> or higher and splits below that threshold (<code>StructuralPreviewGraphics.CreateShadingMesh</code>). Default 4x MSAA (<code>StructuralPreview3DOptions.Msaa</code> accepts 0, 2, 4 or 8).</td>
 </tr>
 <tr>
 <td>Edges</td>
-<td>Feature edges at the same 30 degree angle on every member (<code>PreviewEdge</code>, a 30 % dark line that shades a fold without hiding the face) and context mesh (<code>PreviewContextEdge</code>). The edges of a mesh fade out as its cross-section, the two shorter sides of its box along its principal axes measured across its long side as seen in the current view (the narrower side when seen end-on), spans fewer render-target pixels, from 24 to 6 pixels, so a small, distant or edge-on member shows its faces, not a dark smear (<code>StructuralPreviewEmphasisPolicy.EdgeSizeFade</code>).</td>
+<td>Boundary edges and folds below the <code>0.8660254</code> normal dot product threshold on members (<code>PreviewEdge</code>, 30% dark line) and context meshes (<code>PreviewContextEdge</code>). Edges fade out as the mesh cross-section (the two shorter principal-axis sides projected across the long side, or the narrower side when seen end-on) shrinks from 24 to 6 render-target pixels (<code>StructuralPreviewEmphasisPolicy.EdgeSizeFade</code>).</td>
 </tr>
 <tr>
-<td>Selection</td>
-<td>The tone stays; a <code>PreviewSelection</code> tint and a 2 px outline over the feature edges. Row and segment selection look the same.</td>
+<td>Selection and hover</td>
+<td>Selection keeps the tone, adds a <code>PreviewSelection</code> tint and draws a 2 px outline over feature edges; row and segment selection match. Hover applies a weaker <code>PreviewSelection</code> tint.</td>
 </tr>
 <tr>
-<td>Hover</td>
-<td>A weaker <code>PreviewSelection</code> tint.</td>
-</tr>
-<tr>
-<td>Siblings, dimmed</td>
+<td>Siblings and dimmed</td>
 <td>Siblings fade slightly; dimmed meshes fade to ghosts. Their edges fade with them.</td>
 </tr>
 <tr>
 <td>Guides</td>
-<td>Line sets, such as SGT opening extents, in <code>PreviewGuide</code>.</td>
+<td>Line sets (such as SGT opening extents) drawn in <code>PreviewGuide</code>.</td>
 </tr>
 <tr>
-<td>Home</td>
-<td>A three-quarter view 30 degrees off the exterior side and 22 degrees down. Without an exterior side, the side across the principal plan axis of the scene vertices, so that axis runs across the screen. The scene vertices span 84 % of the full view on its binding axis, centered, for the aspect ratio of its projection; where the near plane or the minimum distance stops the camera first, they span less. The fitted pose is checked as Helix draws it: every point lies inside the clip volume of its single-precision view-projection matrix, or the camera backs away until it does. An up direction along the view, within a thousandth of a radian, is replaced by a perpendicular. The camera limits widen to keep that fit and a later Zoom to Fit, also across a resize. Home and Zoom to Fit stop a ViewCube turn in progress.</td>
+<td>Home camera</td>
+<td>Three-quarter view 30 degrees off <code>ExteriorNormal</code> and 22 degrees down, or across the principal plan axis when no exterior normal is given. Scene vertices span 84% of the binding viewport axis, centered, stopping earlier if twice the near plane or minimum distance limits the camera. Verified against Helix's single-precision clip volume (backing off up to 64 steps). Up directions within 0.001 rad of the view vector switch to a perpendicular. Limits widen to keep the fit and later <strong>Zoom to Fit</strong> across resizes. <strong>Home</strong> and <strong>Zoom to Fit</strong> stop an active ViewCube turn.</td>
 </tr>
 </tbody>
 </table>
@@ -161,7 +158,7 @@ camera.</p>
 <tbody>
 <tr>
 <td>Attachment and cleanup</td>
-<td><code>StructuralPreview3DFactory</code> and <code>StructuralPreview3D</code></td>
+<td><code>StructuralPreview3DFactory</code>, <code>StructuralPreview3D</code>, <code>DisabledStructuralPreview3D</code>, <code>StructuralPreviewDevice</code></td>
 </tr>
 <tr>
 <td>Scene contract</td>
@@ -193,18 +190,16 @@ camera.</p>
 </tr>
 <tr>
 <td>Overlay</td>
-<td>Orbit marker and tooltip on the overlay canvas: a member on hover, a context mesh on click; <code>StructuralPreviewTooltipPlacement</code></td>
+<td>Orbit marker and tooltip on the overlay canvas (<code>StructuralPreviewTooltipPlacement</code>)</td>
 </tr>
 <tr>
 <td>Legend</td>
-<td><code>StructuralPreviewLegendEntry</code>, <code>StructuralPreviewToneSwatch</code>, the <code>PreviewLegend</code> style</td>
+<td><code>StructuralPreviewLegendEntry</code>, <code>StructuralPreviewToneSwatch</code>, <code>PreviewLegend</code></td>
 </tr>
 </tbody>
 </table>
-<p>Both tools fill the ends of extruded members with
-<code>dbtools.Core.ProfileCap.ProfileCapTriangulator</code>, so a wide-flange end keeps
-its recesses and a hollow section its hole. It lives in Core because the SGT
-scene builders also compile for the portable target, which has no Presentation.</p>
+<p>Both tools cap extruded member ends with <code>dbtools.Core.ProfileCap.ProfileCapTriangulator</code> so wide-flange recesses and hollow-section holes stay intact.
+It lives in Core because SGT scene builders compile for the portable <code>net10.0</code> target, which does not reference Presentation.</p>
 <table>
 <thead>
 <tr>
@@ -216,194 +211,61 @@ scene builders also compile for the portable target, which has no Presentation.<
 <tbody>
 <tr>
 <td>SGT</td>
-<td><code>PreviewRoleTones</code>: Girt, Header, Sill, Left Jamb, Right Jamb to <code>Category1</code> to <code>Category5</code>; wall layers to <code>Context</code>, the selected layer to <code>ContextActive</code>. The elevation, the section (wall layers included), the handles and the segment flyout swatches use the same tones.</td>
+<td><code>PreviewRoleTones</code>: Girt, Header, Sill, Left Jamb and Right Jamb map to <code>Category1</code> through <code>Category5</code>; wall layers map to <code>Context</code> and the selected layer to <code>ContextActive</code>. Elevation, section wall layers, section girt and opening profiles, handles and segment flyout swatches share these tones.</td>
 <td>Roles</td>
 </tr>
 <tr>
 <td>ERFT</td>
-<td><code>PreviewStatusTones</code>: <code>Pending</code> to <code>Info</code> (the theme <code>Info</code> brush), <code>No Change</code> to <code>Neutral</code>, <code>Waiting</code> to <code>Warning</code> (the theme <code>Warning</code> brush), <code>Error</code> to <code>Error</code>; the target to <code>Context</code>.</td>
+<td><code>PreviewStatusTones</code>: <code>Pending</code> to <code>Info</code>, <code>No Change</code> to <code>Neutral</code>, <code>Waiting</code> to <code>Warning</code>, <code>Error</code> to <code>Error</code>; target geometry to <code>Context</code>.</td>
 <td>Status</td>
 </tr>
 </tbody>
 </table>
 <h2 id="contracts">CONTRACTS</h2>
-<ol>
-<li>Call <code>Attach</code> on the host dispatcher with an empty <code>ContentControl</code>.
-Any overlay canvas must share the dispatcher. Use the returned
-<code>IStructuralPreview3D</code> on that thread, including disposal. Without an
-overlay canvas the preview shows no orbit marker and no tooltip.</li>
-<li><code>SetScene</code> validates the scene and keeps its immutable vertex and index
-arrays without a copy. The presenter retains equivalent geometry and
-updates changed tones, roles and pickability separately. <code>SetEmphasis</code> applies appearance changes by mesh ID.</li>
-<li>Only meshes marked <code>IsPickable</code> participate in picking. Picking chooses
-the closest eligible member and context hits
-independently. The world point comes from the member hit when one
-exists, or from the context hit otherwise. A missed pick has no world
-point. <code>StructuralPreviewPickingTests</code> checks these choices.</li>
-<li>Scene updates refit Home when <code>Bounds</code>, the geometry or <code>ExteriorNormal</code> changes. While
-the user has not moved the camera, the view moves to the new Home;
-otherwise the camera stays, kept inside the new limits. A viewport resize
-refits Home and the viewport's reset pose, and moves only a camera still
-at Home. <strong>Zoom to Fit</strong> fits the scene the same way, keeps the view
-angle and leaves Home unchanged. <strong>Home</strong> refits Home to
-the current viewport shape. A fit keeps every point beyond the near
-plane and inside the distance limits.
-Scene positions and bounds are relative to <code>StructuralScene3D.Origin</code>, a
-world point that the tool adapter subtracts in double precision before it
-converts them to single precision (SGT <code>StructuralPreviewSceneAdapter</code>,
-ERFT <code>PreviewProjector</code>: the center of the scene bounds), so a model far
-from the world origin, such as one in survey coordinates, keeps its detail.
-The presenter draws, fits and picks in these scene-local coordinates.
-<code>Clicked</code> and <code>HoverChanged</code> report world points as <code>StructuralPoint3D</code>
-and <code>TryProjectToViewport</code> takes one, converted through the origin in
-double precision; <code>Vector3</code> is always scene-local. Every scene change that
-refits, moves or clears the camera first stops a ViewCube turn. A new origin
-moves a camera the user placed, its orbit pivot and its rotation point with
-it, so the view stays where it was; a camera the user has not moved returns
-to Home. The viewport host consumes the mouse back and forward buttons,
-and the viewport consumes Backspace, before Helix sees them, so that Helix
-neither restores a camera from its history, which can hold a pose from
-before an origin change, nor turns the ViewCube. Ctrl+E runs <strong>Zoom to
-Fit</strong> in place of Helix's Zoom Extents. The viewport has no Ctrl+left or
-Ctrl+middle double-click gesture; the toolbar holds <strong>Zoom to Fit</strong> and
-<strong>Home</strong>. The ViewCube stays at its place; its mover is off.</li>
-<li>A color theme change recolors the scene, edges, guides, outline, orbit
-marker, tooltip and legend. Each theme defines every <code>Preview*</code> brush.</li>
-<li>A preview places <code>PreviewToolbar</code> at the top right of the viewport with
-<code>IconOnlyButton</code> glyphs E799 (<strong>Zoom to Fit</strong>) and E80F (<strong>Home</strong>), and a
-<code>PreviewLegend</code> at the bottom left. The empty state uses <code>EmptyState</code>;
-the unavailable state uses <code>EmptyState</code> with the warning glyph E7BA.</li>
-</ol>
+<h3 id="attachment-and-scene-updates">Attachment and scene updates</h3>
+<ul>
+<li><strong>Single UI thread.</strong> Call <code>Attach</code> on the host dispatcher with an empty <code>ContentControl</code>. Any overlay canvas must share that dispatcher. Use the returned <code>IStructuralPreview3D</code> (including <code>Dispose</code>) only on that thread. Without an overlay canvas, the preview shows no orbit marker and no tooltip.</li>
+<li><strong>Zero-copy scene retention.</strong> <code>SetScene</code> validates the scene and retains its immutable vertex and index arrays without copying. Equivalent geometry stays mounted while changed tones, roles and pickability update in place. <code>SetEmphasis</code> applies appearance changes by mesh ID.</li>
+</ul>
+<h3 id="picking">Picking</h3>
+<ul>
+<li><strong>Independent member and context hits.</strong> Only meshes with <code>IsPickable</code> set participate in picking. Picking resolves the closest eligible member hit and context hit independently.</li>
+<li><strong>World point selection.</strong> The reported world point comes from the member hit when present, otherwise from the context hit. A missed pick reports no world point (<code>StructuralPreviewPickingTests</code>).</li>
+</ul>
+<h3 id="coordinates-camera-and-input">Coordinates, camera and input</h3>
+<ul>
+<li><strong>Double-precision origin subtraction.</strong> Scene positions and bounds are relative to <code>StructuralScene3D.Origin</code>, a world point that the tool adapter subtracts in double precision before converting to single precision (bounds center in SGT <code>StructuralPreviewSceneAdapter</code> and ERFT <code>PreviewProjector</code>). Subtracting the scene origin before converting reduces rounding error from large world-coordinate offsets.</li>
+<li><strong>Coordinate types.</strong> The presenter draws, fits and picks in scene-local <code>Vector3</code> coordinates. <code>Clicked</code> and <code>HoverChanged</code> report world <code>StructuralPoint3D</code> coordinates, and <code>TryProjectToViewport</code> accepts a world <code>StructuralPoint3D</code>, converting through <code>Origin</code> in double precision.</li>
+<li><strong>Home refit and origin rebasing.</strong> Scene updates refit Home when <code>Bounds</code>, geometry or <code>ExteriorNormal</code> changes. While the user has not moved the camera, the view moves to the updated Home; otherwise the camera stays inside the updated limits. When <code>Origin</code> shifts, a user-placed camera, its orbit pivot and its rotation point shift with it so the view stays put, while an unmoved camera returns to Home.</li>
+<li><strong>Resize and camera actions.</strong> A viewport resize refits Home and the reset pose, moving only a camera still at Home. <strong>Zoom to Fit</strong> fits the scene at the current view angle without changing Home. <strong>Home</strong> refits Home to the current viewport shape. Every fit keeps all points beyond the near plane and within distance limits. Every scene change that refits, moves or clears the camera stops any ViewCube turn in progress.</li>
+<li><strong>Blocked Helix shortcuts.</strong> The viewport host consumes mouse back and forward buttons and the viewport consumes Backspace before Helix receives them, preventing Helix from restoring pre-origin camera history or turning the ViewCube. <code>Ctrl+E</code> runs <strong>Zoom to Fit</strong> instead of Helix Zoom Extents. <code>Ctrl+left</code> and <code>Ctrl+middle</code> double-click gestures are absent, and the ViewCube mover is disabled.</li>
+</ul>
+<h3 id="themes-and-viewport-chrome">Themes and viewport chrome</h3>
+<ul>
+<li><strong>Live theme switching.</strong> A color theme change recolors meshes, edges, guides, selection outlines, the orbit marker, the tooltip and the legend. Each theme defines every <code>Preview*</code> brush plus <code>Info</code> and <code>Warning</code> (<code>StructuralPreviewThemeColorsTests</code>).</li>
+<li><strong>Standard overlay chrome.</strong> Place <code>PreviewToolbar</code> at the top right with <code>IconOnlyButton</code> glyphs <code>E799</code> (<strong>Zoom to Fit</strong>) and <code>E80F</code> (<strong>Home</strong>), and <code>PreviewLegend</code> at the bottom left.</li>
+<li><strong>Empty and unavailable placeholders.</strong> Both tools show the unavailable state with <code>EmptyState</code> and warning glyph <code>E7BA</code>. <code>EmptyState</code> defaults to glyph <code>E8A5</code>; ERFT overrides its empty-scene placeholder to <code>E7B8</code>, while SGT has no separate 3D empty-scene placeholder.</li>
+</ul>
 <h2 id="flow">FLOW</h2>
 <ol>
-<li>Attach the presenter and register its disposal with the window session.</li>
-<li>Call <code>SetScene</code>, then <code>SetEmphasis</code> as selection changes. The presenter
-applies hover itself.</li>
-<li>Read <code>Clicked</code> and <code>HoverChanged</code> for picks. The tooltip shows the
-hovered member's text, or the text of the mesh a click hit until the
-pointer leaves it; hovering a context mesh alone shows nothing. Use
-<code>TryProjectToViewport</code> to map a world point to viewport coordinates.</li>
-<li>Dispose the presenter when the session closes. It releases its input
-and theme subscriptions and graphics state. It clears host content only
-while the host still holds its viewport.</li>
+<li>Attach the presenter with <code>StructuralPreview3DFactory.Attach</code> and register disposal with the window session.</li>
+<li>Call <code>SetScene</code> to supply geometry, then <code>SetEmphasis</code> as selection changes. The presenter applies hover styling internally.</li>
+<li>Subscribe to <code>Clicked</code> and <code>HoverChanged</code> for picks. The tooltip displays the hovered member's text, or a clicked mesh's text until the pointer leaves it; hovering a context mesh alone shows no tooltip. Call <code>TryProjectToViewport</code> to map a world point to viewport coordinates.</li>
+<li>Dispose the presenter when the session closes. Disposal detaches input and theme subscriptions, releases graphics resources and clears host content only if the host still holds its viewport.</li>
 </ol>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
-<p>Attachment precondition failures throw. A graphics-library load failure
-returns a disabled presenter. Other viewport initialization failures release
-the resources and return an <code>Unavailable</code> presenter. Read <code>Status.Reason</code>
-and subscribe to <code>Diagnostic</code> for the initialization error.</p>
-<p>A render or device failure moves a ready presenter to <code>Unavailable</code>.
-It stops rendering and picking, queues resource release for after the
-failing callback, and reports an error.</p>
+<ul>
+<li>Attachment precondition failures throw.</li>
+<li>A graphics-library load failure returns a disabled presenter (<code>DisabledStructuralPreview3D</code>). Other initialization failures release resources and return an <code>Unavailable</code> presenter. Read <code>Status.Reason</code> and subscribe to <code>Diagnostic</code> for initialization errors.</li>
+<li>A render or device failure moves a ready presenter to <code>Unavailable</code>, stops rendering and picking, queues resource release after the failing callback and emits an error diagnostic.</li>
+</ul>
 <h2 id="tests">TESTS</h2>
-<p><code>StructuralPreview3DFactoryTests</code> and <code>StructuralPreview3DTests</code> run in
-Presentation Pure, without a shown window. <code>StructuralPreviewEmphasisPolicyTests</code>
-checks which states draw the selection outline; <code>StructuralPreviewGraphicsTests</code>
-checks the shading split, the small and narrow faces it keeps, the feature
-edges, the drawn segments of a guide line set and the cross-section of a
-diagonal member and of a panel seen edge-on, face-on and end-on; <code>StructuralPreviewLightingTests</code> checks the key light;
-<code>StructuralPreviewCameraMathTests</code> and <code>StructuralPreviewCameraSessionTests</code>
-check the centered fit, a fit far from the origin inside all six planes of the
-view Helix builds, the view-volume test, the limits a fit widens, the Home azimuth of a diagonal scene, the refit on resize, a scene that
-cannot be fitted and Zoom to Fit. <code>StructuralPreview3DTests</code>
-checks the click and hover input path, Ctrl+E, the absence of Helix's
-double-click fit and reset gestures, Backspace, the tooltip element, the theme change
-and release. <code>StructuralPreviewThemeColorsTests</code> checks that each
-theme defines every tone. No test checks a color or an on-screen size or
-position; the geometry tests check world-space extents, centers and the share
-of the view a fit fills. The
-Sandbox cases below check native picking and the tooltip in a shown window.</p>
-<table>
-<thead>
-<tr>
-<th>Sandbox case</th>
-<th>Shows</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>dbtools.SGT.preview-3d</code></td>
-<td>The SGT unavailable state, then an attached empty viewport.</td>
-</tr>
-<tr>
-<td><code>dbtools.SGT.preview-3d-scene</code></td>
-<td>The SGT sample wall, girts and openings with the first girt row selected.</td>
-</tr>
-<tr>
-<td><code>dbtools.SGT.preview-3d-scene-light</code></td>
-<td>The same scene in the Light theme.</td>
-</tr>
-<tr>
-<td><code>dbtools.SGT.preview-3d-wall-layer</code></td>
-<td>A click on the exterior wall layer; the case fails unless the text shows its material, thickness and offset.</td>
-</tr>
-<tr>
-<td><code>dbtools.SGT.preview-3d-hover</code></td>
-<td>The pointer over the selected girt; the case fails unless the girt's text shows.</td>
-</tr>
-<tr>
-<td><code>dbtools.SGT.preview-3d-scene-narrow</code></td>
-<td>After the sample scene is presented, the scene in a viewport host narrowed to 60 % of its width; the case fails unless the host narrows, a frame of the new size is presented and the 3D image shows a drawn scene (<code>SandboxWindowContext.ShowsDrawnScene</code>). When the preview reports the unavailable state before the narrowing, the case shows it and does not narrow; once narrowed, the case accepts only a drawn scene.</td>
-</tr>
-<tr>
-<td><code>dbtools.ERFT.Main</code></td>
-<td>The ERFT unavailable state.</td>
-</tr>
-<tr>
-<td><code>dbtools.ERFT.preview-3d-scene</code></td>
-<td>The ERFT sample roof framing with the first beam selected.</td>
-</tr>
-<tr>
-<td><code>dbtools.ERFT.preview-3d-scene-light</code></td>
-<td>The same scene in the Light theme.</td>
-</tr>
-</tbody>
-</table>
-<p>Each scene case waits until <code>IsScenePresented</code> holds and the 3D image shows a
-drawn scene (<code>SandboxWindowContext.ShowsDrawnScene</code>), or the unavailable
-placeholder is visible, so a blank readback fails the case; the narrow case accepts the placeholder only before it
-narrows the host. The wait counts the state when it holds after a frame
-and again after the layout and render work queued behind that frame has run,
-within 10 seconds. The Sandbox waits for the same state again before it writes
-the capture and when it finishes checking the window. A preview that reports
-the unavailable state (its device or first frame failed) shows the placeholder,
-and the case passes both waits without a scene frame, unless the narrow case has
-narrowed the host; that is the result on a machine without a hardware adapter. A preview that stays available but presents no
-frame within the 10 seconds fails the case with a timeout.</p>
-<p><code>IsScenePresented</code> holds after a render that Helix drew, with rendering on and
-an initialized buffer, into the WPF buffer the surface shows, while that
-surface stays visible and attached and its buffer keeps its back buffer at the
-size Helix allocates for the current layout and DPI, and when the bounds of some mesh with a triangle to
-draw, or of some guide line set with a segment to draw, meet the view frustum
-Helix built for that render. It certifies a completed draw of the current scene
-after framing; it does not prove that a given camera pose covers any pixels
-with geometry, since bounds can meet the frustum while the geometry inside
-them misses it. Any scene change (geometry, appearance, emphasis, hover, theme, edge fade),
-camera change, viewport size change or new render target clears it until the
-next such render, and the presenter asks Helix for that render. Hiding,
-detaching or replacing the surface clears it too, and showing it again asks
-for a new render. Helix sets the back buffer with the software fallback, so
-WPF can read a back buffer it retains while the hardware front buffer is
-unavailable; the fallback still needs the hardware Direct3D 9Ex device of
-step 2 below. When the front buffer is lost and Helix releases the back buffer
-of the shown image without a replacement, the preview turns unavailable; the
-same holds when Helix fails to build a new image after the front buffer returns.
-Helix also renders after each resize without further input. The 3D
-surface renders only when two steps succeed on the machine:</p>
-<ol>
-<li><code>Attach</code> creates a Direct3D 11 device, on a hardware adapter or on WARP.
-A failure shows the unavailable state at once.</li>
-<li>The first frame shares the render target with WPF through a hardware
-Direct3D 9Ex device (<code>D3DImage</code>). With no hardware adapter, as in a
-session on the basic display driver, the frame fails and the preview
-turns unavailable.</li>
-</ol>
-<p>A capture (<code>--capture-windows</code>) draws the window with <code>RenderTargetBitmap</code>.
-Helix enables the <code>D3DImage</code> software fallback, so the capture holds the
-last presented frame. A capture on a machine with a hardware adapter shows the
-scene; on the basic display driver it shows the unavailable state.</p>
+<pre><code class="lang-bash">dotnet test src/dbtools.Presentation/Tests/dbtools.Presentation.Pure.Tests.csproj
+</code></pre>
+<p>See <a href="structural-preview-testing.html">Structural Preview Rendering and Tests</a> for the 12 Presentation Pure test fixtures, Direct3D readiness rules and the nine Sandbox cases.</p>
 <h2 id="see-also">SEE ALSO</h2>
-<p><a href="../projects/presentation.html">Presentation</a>,
+<p><a href="structural-preview-testing.html">Structural Preview Rendering and Tests</a>,
+<a href="../projects/presentation.html">Presentation</a>,
 <a href="theme-system.html">Theme System</a>,
 <a href="../tools/structural/sgt.html">Super Girt Tool</a>,
 <a href="../tools/experimental/erft.html">Extreme Roof Framing Tool</a></p>

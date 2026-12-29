@@ -89,56 +89,44 @@
 <pre><code class="lang-text">dotnet build build/Build.proj [-t:TARGET] [-p:NAME=VALUE]...
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>Install the .NET SDK 10.0.401 or a newer 10.0 patch in the 10.0.4xx feature
-band. Install Git LFS before cloning and run <code>sh .githooks/install</code>
-in the clone to activate pre-push checks and the Git LFS hook.
-Run the build from the repository root on Linux, native Windows or
-WSL 2. The default <code>BuildAll</code> target builds and validates both Release
-distributions and packs their Tool SDKs. It writes the release build record when the Git checkout
-is clean and stays at the same commit throughout the build.</p>
-<p>Set <code>-p:RevitYear=2026</code> or <code>-p:RevitYear=2027</code> to stage and validate the
-product for one year. In this mode <code>BuildAll</code> includes staged metadata and
-reload contract checks and packs the selected Tool SDK. Leave <code>RevitYear</code> unset for the two-year validation
-and release build record.</p>
-<p>Content versions include the .NET SDK version. Builds of the same commit with
-different SDK patches have different content versions.</p>
-<p><code>Directory.Build.props</code> defines the <code>NoWarn</code> list that every project shares.
-Project files append their own codes to it.</p>
-<h2 id="tool-sdk">TOOL SDK</h2>
-<p><code>BuildAll</code> writes <code>dbtools.ToolTemplates.&lt;version&gt;.nupkg</code>,
-<code>dbtools.ToolSdk.Revit2026.&lt;version&gt;.nupkg</code> and
-<code>dbtools.ToolSdk.Revit2027.&lt;version&gt;.nupkg</code> under <code>.artifacts/nuget/</code>,
-replacing previous SDK packages for the years built.
-The template creates a <a href="../developing/external-tool.html">standalone tool</a>.
-Each year-specific package contains the C# tool analyzers, the manifest
-generator, the MSBuild targets and the Core and Presentation references under
-<code>ref/net10.0-windows7.0/</code>. The reference assemblies use CLR assembly version
-<code>4.0.0.0</code>. The installed product supplies their implementations.</p>
-<p>The build checks the SDK API against the staged assemblies for the same Revit
-year. When <code>build/ToolSdk/Baseline.props</code> pins a release, .NET package
-validation compares each selected SDK with the corresponding package in
-<code>vendor/ToolSdkBaseline/</code>. The pin specifies the released version and the
-Revit years in that release. A missing package or changed Revit dependency
-pin fails validation. The build checks for dropped years against the full
-supported set, even when building one year.</p>
-<p>Removing a supported Revit year requires a higher product major version.
-For a reviewed API break, place the ApiCompat suppression XML beside the
-baseline packages as
-<code>dbtools.ToolSdk.Revit&lt;year&gt;.&lt;baseline&gt;-to-&lt;candidate&gt;.xml</code>. The build applies
-it only to that package pair on a higher major version. When advancing the
-baseline, replace the pinned packages and remove the previous transition
-files.</p>
-<h2 id="preflight">PREFLIGHT</h2>
+<p>Use <code>build/Build.proj</code> for repository-wide builds and staging. Run it from the
+repository root on Linux, native Windows or WSL 2.</p>
+<p>Without a target it runs <code>BuildAll</code>. That target compiles the product, stages it under
+<code>.artifacts/dist/</code>, validates the staged files and packs the Tool SDKs, the packages for
+tools outside this repository. <code>RevitYear</code> limits it to one year. Leave it unset for a
+release: only the two-year build from a clean Git checkout writes the release build
+record <code>.artifacts/build.json</code>.</p>
+<p>See <a href="../architecture/build-pipeline.html">Build Pipeline</a> for what each stage checks and
+guarantees.</p>
+<h2 id="prerequisites">PREREQUISITES</h2>
+<ol>
+<li><p>Install the .NET SDK 10.0.401 or a later 10.0.4xx patch.
+The .NET host checks the SDK range in <code>global.json</code> before MSBuild runs.</p>
+</li>
+<li><p>Install Git LFS, then clone the repository.</p>
+<pre><code class="lang-bash">git lfs install
+git clone https://github.com/kirsch33/dbtools.git
+cd dbtools
+</code></pre>
+</li>
+<li><p>Run <code>sh .githooks/install</code> in the clone. It activates the pre-push checks and the Git
+LFS hook.</p>
+</li>
+<li><p>On Linux and macOS, install PowerShell (<code>pwsh</code>).</p>
+</li>
+<li><p>Check the machine:</p>
 <pre><code class="lang-text">dotnet build build/Build.proj -t:Preflight
 </code></pre>
-<p><code>Preflight</code> checks Git LFS (<code>git lfs version</code>), Git LFS model hydration
-(<code>git lfs ls-files</code>), and PowerShell (<code>pwsh</code>) on Linux and macOS. The .NET host
-checks <code>global.json</code> before MSBuild runs. <code>Preflight</code> does not probe fleet or
+</li>
+</ol>
+<p><code>Preflight</code> checks Git LFS (<code>git lfs version</code>), the content of the LFS model files
+(<code>git lfs ls-files</code>) and <code>pwsh</code>. It reports every failed check in one run, with
+instructions to install and retry. It installs nothing, and it does not check fleet or
 documentation tools.</p>
-<p>When a required prerequisite is missing or unhydrated, <code>Preflight</code> reports every
-failing check in one run with install and retry instructions and performs no
-automatic installation.</p>
+<p>The .NET SDK version is part of each content version. Two SDK patches therefore give the
+same commit different content versions.</p>
 <h2 id="options">OPTIONS</h2>
+<h3 id="targets">Targets</h3>
 <table>
 <thead>
 <tr>
@@ -149,39 +137,43 @@ automatic installation.</p>
 <tbody>
 <tr>
 <td><code>BuildAll</code></td>
-<td>Stage and validate both Revit years and pack their Tool SDKs. Write the release build record from a clean Git checkout.</td>
-</tr>
-<tr>
-<td><code>BuildToolSdk</code></td>
-<td>Stage the selected years, validate their Tool SDK packages, and write them to <code>.artifacts/nuget/</code>.</td>
+<td>Stage and validate the selected years and pack their Tool SDKs. For both years and a clean Git checkout, write the release build record.</td>
 </tr>
 <tr>
 <td><code>BuildApp</code></td>
 <td>Compile and stage the product.</td>
 </tr>
 <tr>
-<td><code>RestoreProduct</code></td>
-<td>Restore the production graph from NuGet.</td>
-</tr>
-<tr>
-<td><code>BuildTests</code></td>
-<td>Compile the Pure, Local and Design Automation test graphs.</td>
-</tr>
-<tr>
-<td><code>BuildSelectedPureTests</code>, <code>BuildSelectedLocalTests</code>, <code>BuildSelectedDesignAutomationTests</code></td>
-<td>Compile projects selected by <code>TestProjects</code>.</td>
+<td><code>BuildToolSdk</code></td>
+<td>Stage the selected years, validate their Tool SDK packages, and write them to <code>.artifacts/nuget/</code>.</td>
 </tr>
 <tr>
 <td><code>BuildSandbox</code></td>
 <td>Compile and stage the standalone Sandbox.</td>
 </tr>
 <tr>
+<td><code>BuildTests</code></td>
+<td>Compile the test graphs for the selected years. Design Automation is included only for 2027.</td>
+</tr>
+<tr>
+<td><code>BuildSelectedPureTests</code>, <code>BuildSelectedLocalTests</code>, <code>BuildSelectedDesignAutomationTests</code></td>
+<td>Compile the projects named in <code>TestProjects</code>.</td>
+</tr>
+<tr>
+<td><code>RestoreProduct</code></td>
+<td>Restore the production graph from NuGet.</td>
+</tr>
+<tr>
 <td><code>ValidateStagedYears</code></td>
-<td>Stage the selected years and check their content versions, assembly metadata, compiled tool manifests and reload contract on the same product images.</td>
+<td>Stage the selected years and <a href="../architecture/build-pipeline.html#what-does-validation-check">validate</a> them.</td>
 </tr>
 <tr>
 <td><code>ValidateStagedProduct</code></td>
-<td>Stage both Release years and check resource URIs, staged metadata, byte-identical Presentation assemblies and the reload contract.</td>
+<td>Stage and validate both Release years. Also check resource URIs in source and that Presentation is byte-identical in both years.</td>
+</tr>
+<tr>
+<td><code>ValidateComponentResourceUris</code></td>
+<td>Check component resource URI interpolation in product source.</td>
 </tr>
 <tr>
 <td><code>BuildBundle</code></td>
@@ -189,18 +181,29 @@ automatic installation.</p>
 </tr>
 <tr>
 <td><code>BuildInstaller</code></td>
-<td>Run the release build, build its bundle and compile the installer on native Windows with <code>ISCC.exe</code> from the <code>Tools.InnoSetup</code> package pinned in <code>Directory.Packages.props</code>. Requires a clean Git checkout and <code>-p:Version</code>.</td>
+<td>Run the release build, build its bundle and compile the installer. Requires native Windows, a clean Git checkout, an explicit <code>Version</code>, Release configuration, both years and <code>DryRun=false</code>. The compiler is <code>ISCC.exe</code> from the <code>Tools.InnoSetup</code> package pinned in <code>Directory.Packages.props</code>.</td>
 </tr>
 <tr>
-<td><code>ValidateComponentResourceUris</code></td>
-<td>Check component resource URI interpolation in product source.</td>
+<td><code>Preflight</code></td>
+<td>Check the prerequisites.</td>
 </tr>
 <tr>
-<td><code>Clean</code>, <code>Info</code></td>
-<td>Remove build output or print the effective configuration.</td>
+<td><code>Info</code></td>
+<td>Print the effective configuration.</td>
+</tr>
+<tr>
+<td><code>Clean</code></td>
+<td>Remove build output.</td>
 </tr>
 </tbody>
 </table>
+<p><code>BuildBundle</code> checks the staged file set, the product version and Revit years in
+<code>build.json</code>, and the <code>AppVersion</code> in <code>PackageContents.xml</code> against the version embedded
+in staged Core for each year. <code>DryRun=true</code> runs all of these checks.</p>
+<p><code>Clean</code> removes <code>.artifacts/</code> and the <code>*_wpftmp.csproj</code> files under <code>src/</code> and
+<code>testing/</code>. It requires <code>DryRun=false</code> and does not compile the build tasks. It does not
+touch <code>.worktrees/</code>, <code>build/</code>, <code>docs/</code>, <code>vendor/</code> or <code>.git/</code>.</p>
+<h3 id="properties">Properties</h3>
 <table>
 <thead>
 <tr>
@@ -227,19 +230,70 @@ automatic installation.</p>
 </tr>
 <tr>
 <td><code>TestProjects</code></td>
-<td>Exact project filename stems. Use <code>%2C</code> between stems in a command-line value.</td>
+<td>Exact project file names without the extension. Write <code>%2C</code> between names on a command line.</td>
 </tr>
 </tbody>
 </table>
-<p><code>dotnet build build/Build.proj -t:Clean</code> removes <code>.artifacts/</code> and
-<code>*_wpftmp.csproj</code> files under <code>src/</code> and <code>testing/</code>. It requires <code>DryRun=false</code>,
-runs without compiling the build tasks, and does not touch <code>.worktrees/</code>,
-<code>build/</code>, <code>docs/</code>, <code>vendor/</code> or <code>.git/</code>.</p>
-<p><code>BuildBundle</code> checks the staged file set, <code>build.json</code> product version and
-Revit years, and <code>PackageContents.xml</code>'s <code>AppVersion</code> against the product
-version embedded in staged Core for each year, including with <code>DryRun=true</code>.
-It writes <code>sourceCommit</code> and the Tool SDK image paths into
-<code>installer-defines.json</code>.</p>
+<p><code>Directory.Build.props</code> defines the <code>NoWarn</code> list that every project shares. Project
+files append their own codes to it.</p>
+<h2 id="tool-sdk">TOOL SDK</h2>
+<p>The Tool SDK lets a <a href="../developing/external-tool.html">standalone tool</a> compile against
+dbtools without its source. <code>BuildAll</code> writes these packages under <code>.artifacts/nuget/</code>
+and replaces earlier packages of the years built:</p>
+<table>
+<thead>
+<tr>
+<th>Package</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dbtools.ToolSdk.Revit2026.&lt;version&gt;.nupkg</code>, <code>dbtools.ToolSdk.Revit2027.&lt;version&gt;.nupkg</code></td>
+<td>The C# tool analyzers, the manifest generator, the MSBuild targets, and the Core and Presentation references under <code>ref/net10.0-windows7.0/</code></td>
+</tr>
+<tr>
+<td><code>dbtools.ToolTemplates.&lt;version&gt;.nupkg</code></td>
+<td>The project template for a standalone tool</td>
+</tr>
+</tbody>
+</table>
+<p>The reference assemblies have the CLR assembly version <code>4.0.0.0</code>. The installed product
+supplies their implementations.</p>
+<h3 id="how-is-the-sdk-api-checked">How is the SDK API checked?</h3>
+<p>The build compares each SDK with the staged assemblies of the same Revit year.</p>
+<p>It also compares the SDK with a released one, the <em>baseline</em>. <code>build/ToolSdk/Baseline.props</code>
+names the baseline version and its Revit years, and <code>vendor/ToolSdkBaseline/</code> holds its
+packages. If no baseline is set, the build says so and skips this comparison. With a
+baseline:</p>
+<ul>
+<li>.NET package validation compares each selected SDK year that has a pinned package.</li>
+<li>A product version lower than the baseline fails.</li>
+<li>A missing package or a changed Revit dependency pin fails validation.</li>
+<li>A dropped Revit year needs a higher product major version. The build checks the full
+supported set for this, even when it builds one year.</li>
+</ul>
+<h3 id="how-is-an-api-break-accepted">How is an API break accepted?</h3>
+<p>An API break needs a reviewed decision and a higher major version. Put the .NET API compatibility suppression XML beside the baseline packages.
+Use this file name.</p>
+<pre><code class="lang-text">dbtools.ToolSdk.Revit&lt;year&gt;.&lt;baseline&gt;-to-&lt;candidate&gt;.xml
+</code></pre>
+<p>The build applies the file only to that pair of versions. When you advance the baseline,
+replace the pinned packages and remove the earlier transition files.</p>
+<h2 id="git-hook-dispatchers">GIT HOOK DISPATCHERS</h2>
+<p><code>sh .githooks/install</code> sets <code>core.hooksPath</code> to <code>.githooks</code> in the clone. That
+replaces an existing hook directory for every hook. To keep your own dispatcher,
+do not run it. Do this instead:</p>
+<ol>
+<li>Find the hook directory in use with
+<code>git config --show-origin --get core.hooksPath</code>.</li>
+<li>From the repository root, call <code>.githooks/pre-push &quot;$@&quot;</code> in the dispatcher.
+Pass it the whole ref list on standard input, and return its nonzero exit
+status to Git.</li>
+<li>If another hook also reads the ref list, save the list once and give each
+hook the same input.</li>
+</ol>
+<p>The hook runs <code>git lfs pre-push</code> after the fast checks, so do not call it again.</p>
 <h2 id="exit-status">EXIT STATUS</h2>
 <p><code>dotnet build</code> returns zero when the requested targets succeed. A failed build
 or validation target returns a nonzero exit status and a diagnostic.</p>
@@ -254,15 +308,15 @@ or validation target returns a nonzero exit status and a diagnostic.</p>
 <tbody>
 <tr>
 <td><code>global.json</code></td>
-<td>Minimum .NET SDK patch and feature band.</td>
-</tr>
-<tr>
-<td><code>.buildkite/pipeline.yml</code></td>
-<td>Build service step for the newest waiting push of each branch: <code>dotnet build build/Build.proj</code>, then the <a href="../developing/testing-tools.html#portable-tests">portable tests</a>. The Build suite includes the staged product checks and excludes <code>TestArtifacts</code>. Every suite runs even after a failed one; any failure fails the job. A job cut off by an agent stop or a lost machine runs again, at most twice.</td>
+<td>.NET SDK version and patch policy.</td>
 </tr>
 <tr>
 <td><code>Version.props</code></td>
 <td>Default product version.</td>
+</tr>
+<tr>
+<td><code>.buildkite/pipeline.yml</code></td>
+<td><a href="#build-service">Build service</a> step.</td>
 </tr>
 <tr>
 <td><code>.artifacts/dist/&lt;Configuration&gt;/&lt;year&gt;/</code></td>
@@ -270,27 +324,27 @@ or validation target returns a nonzero exit status and a diagnostic.</p>
 </tr>
 <tr>
 <td><code>.artifacts/runs/&lt;run-id&gt;/build.log</code></td>
-<td>Plain-text build log (ANSI escapes removed) for one invocation of <code>build/Build.proj</code>.</td>
+<td>Plain-text log of a logged build run.</td>
 </tr>
 <tr>
 <td><code>.artifacts/build.json</code></td>
-<td>Release commit, product version and Revit years.</td>
+<td>Release build record with the commit, product version and Revit years. Release source capture and staged validation delete the earlier record when they run.</td>
 </tr>
 <tr>
 <td><code>.artifacts/bundle/app/&lt;year&gt;/</code></td>
 <td>Unsigned DLLs for each Revit year.</td>
 </tr>
 <tr>
-<td><code>.artifacts/release-assets/dbtools-&lt;version&gt;.bundle.zip</code></td>
-<td>Signed DLLs in <code>app/&lt;year&gt;/</code> and Revit registrations in <code>dbtools.bundle/</code>.</td>
-</tr>
-<tr>
 <td><code>.artifacts/bundle/dbtools.bundle/</code></td>
-<td><code>PackageContents.xml</code> and installer templates for the per-year <code>.addin</code> files.</td>
+<td><code>PackageContents.xml</code> and installer templates for the <code>.addin</code> file of each year.</td>
 </tr>
 <tr>
 <td><code>.artifacts/bundle/installer-defines.json</code></td>
 <td>Installer source path, source commit, product files, version, Revit years and Tool SDK image paths.</td>
+</tr>
+<tr>
+<td><code>.artifacts/release-assets/dbtools-&lt;version&gt;.bundle.zip</code></td>
+<td>Signed DLLs in <code>app/&lt;year&gt;/</code> and Revit registrations in <code>dbtools.bundle/</code>.</td>
 </tr>
 <tr>
 <td><code>.artifacts/release-assets/dbtools-Setup-&lt;version&gt;.exe</code></td>
@@ -298,14 +352,22 @@ or validation target returns a nonzero exit status and a diagnostic.</p>
 </tr>
 <tr>
 <td><code>.artifacts/release-assets/dbtools-codesign.cer</code></td>
-<td>Public signing certificate copied during release signing.</td>
+<td>Public signing certificate, copied during release signing.</td>
 </tr>
 <tr>
 <td><code>.artifacts/release-assets/SHA256SUMS</code></td>
-<td>SHA-256 checksums for the six signed release assets.</td>
+<td>SHA-256 checksums of the six release files.</td>
 </tr>
 </tbody>
 </table>
+<h3 id="build-service">Build service</h3>
+<p>The build service runs <code>dotnet build build/Build.proj</code> and then the
+<a href="../developing/testing-tools.html#portable-tests">portable tests</a>. Its Build suite includes
+the staged product checks and leaves out <code>TestArtifacts</code>.</p>
+<ul>
+<li>If <code>BuildAll</code> succeeds, all five suites run even if one fails. Any build or test failure fails the job.</li>
+<li>Buildkite retries a stopped worker or a lost machine at most twice.</li>
+</ul>
 <h2 id="examples">EXAMPLES</h2>
 <p>Stage a Debug build for Revit 2026.</p>
 <pre><code class="lang-bash">dotnet build build/Build.proj -t:BuildApp -p:RevitYear=2026 -p:Configuration=Debug

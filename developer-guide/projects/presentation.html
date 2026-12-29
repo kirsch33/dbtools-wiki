@@ -91,104 +91,165 @@ assembly  dbtools.Presentation.dll
 target    net10.0-windows
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>Presentation owns the WPF types and compiled resources shared by App, Core
-and the tools. Its project declares no reference to Revit, App, Core or a
-tool assembly.</p>
+<p>Presentation owns shared WPF controls, window shells and compiled resources.
+These types stay loaded while App replaces tool assemblies. When a tool opens
+a window, Presentation loads the tool's view into a shared shell. Core owns
+the registered session and asks Presentation to release the view at retirement.</p>
 <h2 id="structure">STRUCTURE</h2>
 <table>
 <thead>
 <tr>
-<th>Path under Presentation</th>
-<th>Owner</th>
+<th>Where to look</th>
+<th>Responsibility</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>Resources/</code>, <code>Themes/</code></td>
-<td>Compiled theme dictionaries, theme keys and component URIs.</td>
+<td>Compiled dictionaries, keys and component URIs.</td>
 </tr>
 <tr>
 <td><code>ToolLoad/</code></td>
-<td>The stable <code>ToolLoadContext</code> type for collectible tool assemblies.</td>
+<td>Stable <code>ToolLoadContext</code> for collectible tool assemblies.</td>
 </tr>
 <tr>
-<td><code>ToolWindows/</code></td>
-<td>Shells, raw XAML loading, reflection and view teardown.</td>
-</tr>
-<tr>
-<td><code>Views/</code></td>
-<td>Scoped converters, selectors, behaviors and child views.</td>
+<td><code>ToolWindows/</code>, <code>Views/</code></td>
+<td>Shells, raw XAML loading, view scopes and teardown.</td>
 </tr>
 <tr>
 <td><code>Behaviors/</code></td>
-<td>Shared WPF behaviors and visual and logical tree traversal.</td>
+<td>Reusable WPF behavior and tree traversal.</td>
 </tr>
 <tr>
 <td><code>Logging/LoggerWindow/</code></td>
-<td>Log window XAML, message trimming and fly-out, source marquee and auto-scroll.</td>
+<td>Log window XAML, fly-out, source marquee and auto-scroll.</td>
+</tr>
+<tr>
+<td><code>Settings/</code>, <code>Alert/</code>, <code>Notifications/</code></td>
+<td>Shared settings controls, alert views and the banner strip.</td>
 </tr>
 <tr>
 <td><code>StructuralPreview/</code></td>
-<td>The shared 3D viewport. See <a href="../architecture/structural-preview.html">Structural Preview</a>.</td>
-</tr>
-<tr>
-<td><code>Settings/</code>, <code>Alert/</code>, <code>Logging/</code>, <code>Notifications/</code></td>
-<td>Shared surfaces.</td>
+<td>Shared <a href="../architecture/structural-preview.html">3D viewport</a>.</td>
 </tr>
 </tbody>
 </table>
 <h2 id="contracts">CONTRACTS</h2>
-<ol>
-<li>The project lists compiled WPF pages explicitly. The properties, controls
-and XAML resources that WPF must keep across reloads belong in Presentation.</li>
-<li><code>ToolWindowHost</code> owns the stable shell and view graph. Core's
-<code>ToolWindowFactory</code> registers a session in the product generation.
-<code>ToolWindowTeardown</code> releases view resources, bindings and handlers on
-retirement. It quiesces grid bindings before ending cell and row edits.
-Its XML remarks describe how retained UI Automation peers
-can extend the lifetime of controls or items. See
-<a href="../architecture/theme-system.html#tool-views">Tool views</a>.</li>
-<li>The project owns the HelixToolkit and SharpDX merges. Tool code uses
+<h3 id="what-can-survive-tool-reload">What can survive tool reload?</h3>
+<p>The project references no Revit, App, Core or tool assembly. It lists
+compiled WPF pages explicitly. Put properties, controls and resources that
+WPF must retain across reload in this assembly.</p>
+<p><code>ToolWindowHost</code> owns the shell and view graph. <code>ToolWindowTeardown</code>
+releases resources, bindings and handlers on retirement. It pauses grid
+bindings before ending cell and row edits. Retained UI Automation peers can
+extend the lifetime of controls or their items. See
+<a href="../architecture/theme-system.html#tool-views">Tool views</a>.</p>
+<p>Presentation owns the HelixToolkit and SharpDX merges. Tool code uses
 <code>IStructuralPreview3D</code> and its scene records. See
-<a href="../architecture/assembly-loading.html#merged-libraries">Merged libraries</a>.</li>
-<li><code>LoggerWindow.xaml</code> uses a fixed header and a virtualizing <code>ListView</code>.
-The header and row template share column widths. The trailing action
-column measures <strong>Open detailed log</strong> when a matching entry has a
-detailed log. Active column filters accent the header and fill its
-funnel glyph. <code>LogMessageText</code> reports when the row clips its message.
-<code>LogMessageFlyout</code> anchors a single scrollable popup to the row's
-button. It starts at the top of the message and closes on <strong>Esc</strong>,
-list scrolling, or a change that moves or removes its anchor row.
-Core's <code>LoggerWindowViewModel</code> filters retained entries before
-coalescing adjacent matches and owns selection and the detailed log
-command. The overflow button and the list share a <code>ContextMenu</code>.
-See <a href="../../user-guide/logs.html#use-the-log-window">Logs</a>.</li>
-</ol>
+<a href="../architecture/assembly-loading.html#merged-libraries">Merged libraries</a>.</p>
+<h3 id="how-does-the-log-table-display-a-row">How does the log table display a row?</h3>
+<table>
+<thead>
+<tr>
+<th>Element</th>
+<th>Behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>LoggerWindow.xaml</code></td>
+<td>The fixed header shares column widths with the virtualizing <code>ListView</code>. The trailing column measures <strong>Open detailed log</strong> when a matching entry has a capture. Active filters accent the header and fill its funnel.</td>
+</tr>
+<tr>
+<td><code>LogMessageText</code>, <code>LogMessageFlyout</code></td>
+<td>A clipped message offers one scrollable popup anchored to its row button. It opens at the start of the message and closes on <strong>Esc</strong>, list scrolling or loss or movement of the anchor row.</td>
+</tr>
+<tr>
+<td><code>MarqueeText</code></td>
+<td>The Source column shortens overflow in the middle. Hover or selection sets <code>IsActive</code>. Active overflow scrolls when Windows animations are on. <code>AnimationsEnabled</code> follows <code>SystemParameters.ClientAreaAnimationKey</code>. The ticker stops outside the viewport or on unload.</td>
+</tr>
+<tr>
+<td>Menu</td>
+<td>The overflow button and list share one <code>ContextMenu</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>See <a href="core-logging.html#diagnostics">Core Logging</a> for the log window's data
+and <a href="../../user-guide/logs.html#use-the-log-window">Logs</a> for its controls.</p>
 <h2 id="tests">TESTS</h2>
 <pre><code class="lang-bash">dotnet test src/dbtools.Presentation/Tests/dbtools.Presentation.Pure.Tests.csproj
 </code></pre>
-<p><code>ToolWindowXamlTests</code> covers raw view loading. <code>ToolWindowOwnershipTests</code>
-covers shell ownership. <code>WindowOwnerActivationTests</code> covers when the shell
-defers to WPF, selects an owner or re-enables one. <code>ToolWindowPlacementTests</code>
-uses supplied owner geometry to check work-area limits, monitor selection and DPI changes.
-<code>StableBehaviorReleaseTests</code> cancels dispatcher work during <code>OperationPosted</code>.
-<code>ColorPickerPopupTests</code> checks owner-window dismissal, attachment and release
-without showing the window.
-The <code>dbtools.Logger.Main</code> Sandbox case shows the log table.
-<code>dbtools.Logger.collapsed-run</code>, <code>dbtools.Logger.full-message</code> and
-<code>dbtools.Logger.detailed-log</code> show the row actions.
-<code>dbtools.Logger.time-filter</code>, <code>dbtools.Logger.level-filter</code> and
-<code>dbtools.Logger.source-filter</code> open the column filters.
-<code>dbtools.Logger.time-filter-active</code>, <code>dbtools.Logger.level-filter-active</code>
-and <code>dbtools.Logger.source-filter-active</code> show the active filters with
-their fly-outs closed.
-<code>dbtools.Logger.right-click-menu</code> shows the list's context menu.
-Logger auto-scroll and row-recycling interaction checks live in
-<code>WindowCatalogInteractionTests</code> under <code>dbtools.Sandbox.Pure.Tests</code>.
-The <code>dbtools.SGT.preview-3d</code> Sandbox case opens the internal viewport with
-its template resources; the <code>dbtools.SGT.preview-3d-scene</code> and
-<code>dbtools.ERFT.preview-3d-scene</code> cases draw a sample scene in it, and their
-<code>-light</code> variants draw it in the Light theme.</p>
+<table>
+<thead>
+<tr>
+<th>Test</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ToolWindowXamlTests</code></td>
+<td>Loads raw views.</td>
+</tr>
+<tr>
+<td><code>ToolWindowOwnershipTests</code>, <code>WindowOwnerActivationTests</code></td>
+<td>Check the shell owner, when activation defers to WPF, and when the shell selects or re-enables an owner.</td>
+</tr>
+<tr>
+<td><code>ToolWindowPlacementTests</code></td>
+<td>Uses supplied geometry for work-area limits, monitor selection and DPI changes.</td>
+</tr>
+<tr>
+<td><code>StableBehaviorReleaseTests</code></td>
+<td>Cancels dispatcher work during <code>OperationPosted</code>.</td>
+</tr>
+<tr>
+<td><code>ColorPickerPopupTests</code></td>
+<td>Checks owner-window dismissal, attachment and release without showing the window.</td>
+</tr>
+</tbody>
+</table>
+<p><code>WindowCatalogInteractionTests</code> in <code>dbtools.Sandbox.Pure.Tests</code> checks
+Logger auto-scroll and row recycling. The following Sandbox cases show
+the corresponding surfaces.</p>
+<table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Cases</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Log table</td>
+<td><code>dbtools.Logger.Main</code></td>
+</tr>
+<tr>
+<td>Row actions</td>
+<td><code>dbtools.Logger.collapsed-run</code>, <code>dbtools.Logger.full-message</code>, <code>dbtools.Logger.detailed-log</code></td>
+</tr>
+<tr>
+<td>Filter editors</td>
+<td><code>dbtools.Logger.time-filter</code>, <code>dbtools.Logger.level-filter</code>, <code>dbtools.Logger.source-filter</code></td>
+</tr>
+<tr>
+<td>Active filters with closed fly-outs</td>
+<td><code>dbtools.Logger.time-filter-active</code>, <code>dbtools.Logger.level-filter-active</code>, <code>dbtools.Logger.source-filter-active</code></td>
+</tr>
+<tr>
+<td>List menu</td>
+<td><code>dbtools.Logger.right-click-menu</code></td>
+</tr>
+<tr>
+<td>Viewport and template resources</td>
+<td><code>dbtools.SGT.preview-3d</code></td>
+</tr>
+<tr>
+<td>Sample scenes, with <code>-light</code> variants</td>
+<td><code>dbtools.SGT.preview-3d-scene</code>, <code>dbtools.ERFT.preview-3d-scene</code></td>
+</tr>
+</tbody>
+</table>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="../architecture/theme-system.html#resource-uris">Resource URIs</a>,
 <a href="../architecture/theme-system.html">Theme System</a></p>

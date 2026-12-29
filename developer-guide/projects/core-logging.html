@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+      <title>Core Logging | dbtools </title>
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <meta name="title" content="Core Logging | dbtools ">
+      
+      
+      <link rel="icon" href="../../images/favicon.ico">
+      <link rel="stylesheet" href="../../public/docfx.min.css">
+      <link rel="stylesheet" href="../../public/main.css?v=20261229b">
+      <meta name="docfx:navrel" content="../../toc.html">
+      <meta name="docfx:tocrel" content="../toc.html">
+      
+      <meta name="docfx:rel" content="../../">
+      
+      
+      
+      <meta name="loc:inThisArticle" content="In this article">
+      <meta name="loc:searchResultsCount" content="{count} results for &quot;{query}&quot;">
+      <meta name="loc:searchNoResults" content="No results for &quot;{query}&quot;">
+      <meta name="loc:tocFilter" content="Filter by title">
+      <meta name="loc:nextArticle" content="Next">
+      <meta name="loc:prevArticle" content="Previous">
+      <meta name="loc:themeLight" content="Light">
+      <meta name="loc:themeDark" content="Dark">
+      <meta name="loc:themeAuto" content="Auto">
+      <meta name="loc:changeTheme" content="Change theme">
+      <meta name="loc:copy" content="Copy">
+      <meta name="loc:downloadPdf" content="Download PDF">
+
+      <script type="importmap">{"imports": {"./../../public/main.js": "./../../public/main.js?v=20261229b"}}</script>
+      <script type="module" src="./../../public/docfx.min.js"></script>
+
+  </head>
+
+  <body class="tex2jax_ignore" data-layout="conceptual" data-yaml-mime="">
+    <header class="bg-body border-bottom">
+      <nav id="autocollapse" class="navbar navbar-expand-md" role="navigation">
+        <div class="container-xxl flex-nowrap">
+          <a class="navbar-brand" href="../../index.html">
+            <img id="logo" src="../../images/logo.png" alt="dbtools" width="32" height="32">
+            dbtools
+          </a>
+          <button class="btn btn-lg d-md-none border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navpanel" aria-controls="navpanel" aria-expanded="false" aria-label="Toggle navigation">
+            <i class="bi bi-three-dots"></i>
+          </button>
+          <div class="collapse navbar-collapse" id="navpanel">
+            <div id="navbar">
+              <form class="search" role="search" id="search">
+                <i class="bi bi-search"></i>
+                <input class="form-control" id="search-query" type="search" disabled placeholder="Search" autocomplete="off" aria-label="Search">
+              </form>
+            </div>
+          </div>
+        </div>
+      </nav>
+    </header>
+
+    <main class="container-xxl">
+      <div class="toc-offcanvas">
+        <div class="offcanvas-md offcanvas-start" tabindex="-1" id="tocOffcanvas" aria-labelledby="tocOffcanvasLabel">
+          <div class="offcanvas-header">
+            <h5 class="offcanvas-title" id="tocOffcanvasLabel">Table of Contents</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#tocOffcanvas" aria-label="Close"></button>
+          </div>
+          <div class="offcanvas-body">
+            <nav class="toc" id="toc"></nav>
+          </div>
+        </div>
+      </div>
+
+      <div class="content">
+        <div class="actionbar">
+          <button class="btn btn-lg border-0 d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#tocOffcanvas" aria-controls="tocOffcanvas" aria-expanded="false" aria-label="Show table of contents">
+            <i class="bi bi-list"></i>
+          </button>
+
+          <nav id="breadcrumb"></nav>
+        </div>
+
+        <article data-uid="">
+<h1 id="core-logging">Core Logging</h1>
+
+<h2 id="name">NAME</h2>
+<p>core logging - record session events, traces and failure captures</p>
+<h2 id="synopsis">SYNOPSIS</h2>
+<pre><code class="lang-text">assembly   dbtools.Core.dll
+runtime    LoggingRuntime
+run scope  SafeExecutor
+</code></pre>
+<h2 id="description">DESCRIPTION</h2>
+<p>Core records Serilog events for each Revit process. The session file and Log
+window use a shared recording level. A background writer keeps a more detailed
+trace in bounded files. A run ID identifies events from a command and the Revit
+callbacks it queues. On failure, Core can publish a capture of the events that
+explain the outcome.</p>
+<h2 id="contracts">CONTRACTS</h2>
+<h3 id="what-do-settings-and-debug-mode-change">What do Settings and Debug Mode change?</h3>
+<p><code>SettingsFlags.RecordingLevel</code> sets the minimum severity for session files
+and the Log window. The session loads the saved level at startup and when
+Settings opens. Saving applies the level to that session.</p>
+<p><code>DebugModeState</code> is the only writer of the <code>Core.DebugMode</code> section.
+Startup uses <code>LoadSaved</code>. <code>SetAsync</code> applies the state immediately and
+serializes saves off the caller thread. Each save writes the state at the
+time it runs. Settings Save, General reset, Reset All and settings recovery
+call <code>SetAsync</code>.</p>
+<p><code>LoggerWindowSurfaceSession.Show</code> calls <code>TurnOnAsync</code>, which warns if saving
+fails. The Settings switch follows session changes unless it holds an unsaved
+edit. Turning Debug Mode off closes the Log window. Settings shows <strong>Open Log</strong>
+only while Debug Mode is on.</p>
+<h3 id="how-does-retention-work">How does retention work?</h3>
+<p><code>SessionLogRetention</code> runs <code>LogRetention.CleanupOldLogFilesAsync</code> in the
+background after log creation and manual switches. One pass covers every
+switch that precedes it. A switch during a pass requests another pass.</p>
+<p>Cleanup holds <code>logs/retention.lock</code> exclusively during the scan and
+deletions. It waits up to one second for the lock. On a busy-directory
+result, it logs at Information and retries once while the session is open.
+The current log and other open logs count toward the limits and stay on disk.</p>
+<p>Trace retention reserves a full segment's size for each open segment. A
+writer can then append without holding the shared lock. If the record queue
+fills, the next write reports the number of dropped records. Failure capture
+requests enter the queue separately from ordinary records.</p>
+<p>Session cleanup and trace writing run independently. Shutdown gives session
+retention 1.5 seconds, cancels an unfinished scan and gives it another 250 ms
+to stop. The trace writer then has up to two seconds to drain.</p>
+<h3 id="log-levels">Log levels</h3>
+<p>The product disables <code>CA1873</code> in <code>.editorconfig</code> because the trace records
+Debug and higher in every Revit session.</p>
+<table>
+<thead>
+<tr>
+<th>Level</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Error</td>
+<td>A failed operation or lost result. Log the exception once at the reporting boundary.</td>
+</tr>
+<tr>
+<td>Warning</td>
+<td>A deviation the tool does not report or an invalid file or cache it discards.</td>
+</tr>
+<tr>
+<td>Information</td>
+<td>One outcome with counts per completed operation, saved settings, or a session start or stop.</td>
+</tr>
+<tr>
+<td>Debug</td>
+<td>Decisions, inputs, counts and timings. Summarize repeated work and include relevant IDs for individual batch failures.</td>
+</tr>
+</tbody>
+</table>
+<p>Use Debug for a reported refusal, empty selection, missing match or
+cancellation. Include the exception when a catch handles a refusal,
+cancellation or failure and leaves the result intact. Feedback can suffice
+when there is no exception. Use structured message templates with named
+properties. Omit temporary probes, routine success steps and duplicate reports.</p>
+<h2 id="flow">FLOW</h2>
+<h3 id="how-does-a-failure-capture-find-its-events">How does a failure capture find its events?</h3>
+<ol>
+<li><code>SafeExecutor</code> uses the correlation ID as the run ID in the Serilog scope.
+The queued Revit gate carries the scope to its callback.</li>
+<li>The trace keeps the full ID. Session file tags show eight characters.</li>
+<li>A capture takes events tagged for the run and its descendants, plus
+untagged events between its start and end times. The outermost failing run
+owns a propagated failure.</li>
+<li>The capture header keeps the full ID. The session log names the capture
+after publication.</li>
+</ol>
+<h2 id="data">DATA</h2>
+<p>Look in the trace for Debug events below the session recording level.</p>
+<table>
+<thead>
+<tr>
+<th>Path under the user data directory</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>logs/trace/trace-*.log</code></td>
+<td>Separate segments per writer, up to 20 MiB each. Processes share a 100 MiB and two-day limit.</td>
+</tr>
+<tr>
+<td><code>logs/failures/failure-*.log</code></td>
+<td>Captures named in the session log.</td>
+</tr>
+</tbody>
+</table>
+<p>MiB means 1,048,576 bytes. See <a href="../troubleshooting.html#logs">Logs</a> for
+session file paths and limits and <a href="core.html#data">Core</a> for the user data root.</p>
+<h2 id="diagnostics">DIAGNOSTICS</h2>
+<p><code>SessionLogRetention</code> warns at any recording level for failed scans or
+deletions and for another open file that a limit would remove. The caller's
+current log is exempt from removal warnings. <code>TraceLogSink</code> does the same
+for trace files and failure captures, once per path and error code.</p>
+<p>After logging teardown, App routes errors to <code>dbtools.Fallback.log</code>.
+An error at the start of teardown can reach both logs.</p>
+<p><code>FailureDetails.Format</code> shows blocking Revit failure descriptions, including
+from a wrapped transaction exception. The exception retains full diagnostics
+for logging. For other exceptions, the formatter gives the root cause its own
+paragraph if the context leaves it out or continues after it.</p>
+<p><code>BufferedLogSink</code> stores exception text, renders structured tool values and
+keeps the scalars used for phases, elapsed times and correlation IDs.
+<code>LoggerWindowViewModel</code> filters retained entries before merging adjacent
+matches and owns selection and the detailed log command. See
+<a href="presentation.html">Presentation</a> for the window's visual behavior.</p>
+<h2 id="see-also">SEE ALSO</h2>
+<p><a href="core.html">Core</a>,
+<a href="../developing/modularity.html#safe-execution">Safe execution</a>,
+<a href="../../user-guide/logs.html#use-the-log-window">Use the Log window</a></p>
+
+</article>
+
+
+        <div class="next-article d-print-none border-top" id="nextArticle"></div>
+
+      </div>
+
+      <div class="affix">
+        <nav id="affix"></nav>
+      </div>
+    </main>
+
+    <div class="container-xxl search-results" id="search-results"></div>
+
+    <footer class="border-top text-secondary">
+      <div class="container-xxl">
+        <div class="flex-fill">
+          dbtools - Revit Add-in Toolkit
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

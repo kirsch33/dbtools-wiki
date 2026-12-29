@@ -89,49 +89,58 @@
 <pre><code class="lang-text">source    src/Tools/Common/TDV/ (manifest.yml)
 assembly  dbtools.TDV
 entry     TdvToolModule
-commands  TdvImportCommand, TdvExportCommand
+commands  TdvImportCommand, TdvExportCommand (InlineUi)
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p><code>WindowSession</code> delegates library selection to <code>LibrarySelectionDialog</code>.
-It binds the Revit source and destination to a <code>TransferSession</code>.
-<code>TransferWindow</code> creates the modal in the command's tool context. Its
-progress and transfer sessions observe the command cancellation token.</p>
+<p>Transfer Drafting Views (TDV) copies Revit drafting views and their contents
+between the active project and a library <code>.rvt</code> file, either importing into
+the project or exporting to the library.</p>
+<p><code>WindowSession</code> opens <code>LibrarySelectionDialog</code>, opens the chosen library
+through <code>LibraryDocumentService</code>, and binds source and destination documents to
+<code>TransferSession</code>. <code>TransferWindow</code> hosts the modal dialog and <strong>Drafting View
+Library</strong> progress overlay in the command's inline run scope, observing the
+command cancellation token.</p>
+<p>Each Transfer run executes in its own <code>DestinationTransactionGroup</code> with one
+transaction per view. <strong>Done</strong> assimilates the outer <code>ModalEditSession</code>,
+keeping verified changes from the session in one Undo entry. See
+<a href="../../../user-guide/tools/tdv.html">Transfer Drafting Views</a> for user steps.</p>
 <h2 id="structure">STRUCTURE</h2>
+<p>Paths are under <code>src/Tools/Common/TDV/</code>.</p>
 <table>
 <thead>
 <tr>
-<th>Path under the tool source</th>
+<th>Path</th>
 <th>Owner</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>App/Composition/</code></td>
-<td><code>TdvToolModule</code> registers settings. <code>AddTdv</code> registers scoped services.</td>
+<td><code>TdvToolModule</code> registers settings, services (<code>AddTdv</code>), packs, and Sandbox cases. <code>AddTdv</code> registers singletons and scoped services.</td>
 </tr>
 <tr>
 <td><code>App/Sessions/</code></td>
-<td><code>TransferWindow</code> owns the window and its cleanup. <code>WindowSessionDialogRunner</code> collects the result and releases the session.</td>
-</tr>
-<tr>
-<td><code>Features/Library/</code></td>
-<td><code>LibraryCatalog</code> resolves paths. <code>LibrarySelectionDialog</code> builds the picker.</td>
+<td><code>TransferWindow</code> owns the modal window and cleanup. <code>WindowSession</code> and <code>WindowSessionDialogRunner</code> run the session and release.</td>
 </tr>
 <tr>
 <td><code>Features/Library/Operations/</code></td>
-<td><code>LibraryDocumentService</code> manages the library through <code>ILibraryDocumentApi</code>. <code>RevitLibraryDocumentApi</code> performs native document operations in the run scope.</td>
+<td><code>LibraryCatalog</code> resolves paths. <code>LibraryDocumentService</code> manages libraries through <code>ILibraryDocumentApi</code> (<code>RevitLibraryDocumentApi</code>).</td>
+</tr>
+<tr>
+<td><code>Features/Library/Workflow/</code></td>
+<td><code>LibrarySelectionDialog</code> and <code>LibrarySelectionWorkflow</code> run library selection.</td>
 </tr>
 <tr>
 <td><code>Features/Transfer/Domain/</code></td>
-<td><code>TransferDocumentHandle</code> identifies either document in a transfer.</td>
+<td><code>TransferDocumentHandle</code> identifies either document.</td>
 </tr>
 <tr>
 <td><code>Features/Transfer/Operations/</code></td>
-<td><code>RevitTransferDocumentHandle</code> binds a transfer handle to a Revit document.</td>
+<td><code>RevitTransferDocumentHandle</code> binds a handle to a Revit document.</td>
 </tr>
 <tr>
 <td><code>Features/Transfer/Execution/</code></td>
-<td>See <code>TransferExecutor.ApplySelectionAsync</code> and <code>DestinationTransactionGroup</code> (<code>RunItemAsync</code>, <code>FinalizeAsync</code>).</td>
+<td><code>TransferExecutor.ApplySelectionAsync</code> and <code>DestinationTransactionGroup</code> (<code>RunItemAsync</code>, <code>FinalizeAsync</code>).</td>
 </tr>
 <tr>
 <td><code>Features/Transfer/Operations/DraftingView/</code></td>
@@ -139,148 +148,127 @@ progress and transfer sessions observe the command cancellation token.</p>
 </tr>
 <tr>
 <td><code>Features/Preview/</code></td>
-<td><code>PreviewExporter</code>, <code>PreviewImageExporter</code> and <code>PreviewCache</code>.</td>
+<td><code>PreviewExporter</code>, <code>PreviewImageExporter</code>, and <code>PreviewCache</code>.</td>
 </tr>
 </tbody>
 </table>
-<p><code>DraftingViewWriter.CollectViewElementIds</code> compares <code>Category.Name</code> with the
-English keys in <code>s_skipCategoryNames</code>, so the check matches only those
-English names. See the same method for the <code>Viewport</code> type check and the
-<code>ExtentElem</code> substring check.</p>
+<p><code>DraftingViewWriter.CollectViewElementIds</code> skips English <code>Category.Name</code> keys
+in <code>s_skipCategoryNames</code>, <code>Viewport</code> instances, and elements whose name
+contains <code>ExtentElem</code>.</p>
 <h2 id="contracts">CONTRACTS</h2>
-<ol>
-<li><code>TransferExecutor.ApplySelectionAsync</code> checks the request token before it
-checks the Revit callback. It requires one continuous callback and refuses
-a shared source and destination before reporting progress.
-The Pure <code>TransferExecutorTests</code> checks pre-cancellation. The hosted
-<code>TransferExecutorTests</code> checks callback entry and the same-document refusal.</li>
-<li><code>DestinationTransactionGroup</code> uses the requested document even when another
-document is active. <code>EnsureOwns</code> rejects any other document.
-<code>DestinationTransactionGroup_BindsBeginItemAndFinalizeToOneNonActiveDocument</code>
-checks the binding.</li>
+<h3 id="execution-and-transaction-boundaries">Execution and transaction boundaries</h3>
+<ul>
+<li><code>TransferExecutor.ApplySelectionAsync</code> checks cancellation before the Revit
+callback, requires one continuous callback, and refuses identical source and
+destination documents before reporting progress (Pure and hosted
+<code>TransferExecutorTests</code>).</li>
+<li><code>DestinationTransactionGroup</code> writes only to its bound document even when
+another is active; <code>EnsureOwns</code> rejects other documents
+(<code>DestinationTransactionGroup_BindsBeginItemAndFinalizeToOneNonActiveDocument</code>).</li>
+<li><code>TransferRunState</code> counts and reports row successes only after <code>Committed</code>
+(<code>TransferCommitTests</code>). A failed row rolls back with Revit's blocking reason
+while successful rows commit (hosted <code>TransferExecutorTests</code>).</li>
+<li><code>RunSelectionAsync</code> checks Cancel before each view and after the final group
+health check, rolling back on Cancel or if starting the group fails after
+opening (<code>Transfer_WhenReporterCancelsDuringFirstRow_RollsBackAndStops</code>).
+<code>TransferDestinationChangesTests</code> checks totals and unverified changes;
+<code>TransferProjectorTests</code> checks conflict, rolled-back, and unknown outcomes.</li>
+</ul>
+<h3 id="naming-conflicts-and-view-types">Naming, conflicts, and view types</h3>
+<ul>
 <li>Projection and execution trim names with <code>TransferNameNormalizer</code>.
-<code>TransferProjector</code> uses one case-insensitive destination name set per
-conflict refresh. It reads the set when a checked row needs a lookup.
-<code>TransferExecutor</code> indexes destination names and view IDs once per run
-and updates the index after each successful item transaction.
-<code>TransferProjectorTests</code> checks the refresh read count.
-<code>DraftingViewReader_and_TransferCatalog_project_only_current_drafting_views</code>
-checks the catalog query and case-insensitive matching.
-<code>Transfer_WhenDuplicateDestinationNamesAreSelected_FailsWithoutCreatingRenamedCopies</code>
-and <code>Transfer_WhenDestinationNameExistsAndReplaceFalse_ReportsConflictWithoutCreatingView</code>
-check name rejection. See <code>TransferExecutor.TransferSelectionItemAsync</code>
-for validation and transaction order.</li>
-<li>For <code>Retain Original</code>, <code>TransferExecutor.ResolveDestinationType</code> lets
-<code>EnsureDestType</code> create a missing type. <code>TransferExecutorTests</code> checks that
-<code>EnsureDestType</code> creates a requested type and refuses a missing named type.</li>
-<li><code>TransferRunState</code> counts and reports row successes after <code>Committed</code>.
-<code>TransferCommitTests</code> checks success reporting after finalization.
-The hosted <code>TransferExecutorTests</code> checks that a row rollback reports
-Revit's reason and that the successful rows commit.
-<code>RunSelectionAsync</code> checks Cancel before each view and after the
-final transaction group health check. The executor rolls back the group
-when it observes Cancel or when starting the group fails after it opens.
-<code>Transfer_WhenReporterCancelsDuringFirstRow_RollsBackAndStops</code>
-checks rollback with one view and with another view pending.
-<code>TransferDestinationChangesTests</code> checks window totals and unverified changes.</li>
-</ol>
-<p><code>TransferProjectorTests</code> checks the conflict display and the display for
-rolled-back or unknown outcomes.</p>
+<code>TransferProjector</code> reads one case-insensitive destination name set per
+conflict refresh only when a checked row needs lookup
+(<code>TransferProjectorTests</code>).</li>
+<li><code>TransferExecutor</code> indexes destination names and IDs once per run and updates
+the index after each successful view.
+<code>DraftingViewReader_and_TransferCatalog_project_only_current_drafting_views</code>,
+<code>Transfer_WhenDuplicateDestinationNamesAreSelected_FailsWithoutCreatingRenamedCopies</code>,
+and
+<code>Transfer_WhenDestinationNameExistsAndReplaceFalse_ReportsConflictWithoutCreatingView</code>
+check projection and name rejection.</li>
+<li>For <strong>Retain Original</strong>, <code>TransferExecutor.ResolveDestinationType</code> lets
+<code>EnsureDestType</code> create a missing drafting view type while refusing a missing
+explicit named type (<code>TransferExecutorTests</code>).</li>
+</ul>
 <h2 id="flow">FLOW</h2>
 <ol>
-<li><code>LibrarySelectionWorkflow</code> opens the picker even when no configured path
-is valid. <code>LibrarySelectionDialog</code> offers <strong>Browse for File…</strong> in every case.
-When valid and invalid paths both exist, it reports the unavailable count.
-The file picker uses the alert's owner.
-Canceling the file picker leaves the alert open. Before validating the
-choice, the workflow rejects the active model and its central path.
-A browsed path applies to one workflow. <code>LibrarySelectionDialogTests</code>
-and <code>LibrarySelectionWorkflowTests</code> check the selection routes.</li>
-<li><code>LibraryDocumentService</code> checks the saved Revit year before opening.
-<code>RevitLibraryDocumentApi</code> refuses a library that is already open,
-including a local of the selected central model. TDV never takes
-ownership of a document returned from another window.
-After the open it holds the library in <code>ToolHeldDocuments</code>, so view-activation
-tasks do not run on it. Every close path releases it: save, synchronize,
-discard, a failed close and a close refused for the active document.
-<code>TransferWorkflowTests</code> checks the hold and each release route in Pure.
-<code>LibraryDocumentServiceTests</code> checks year refusal in Pure, and in Revit
-both open routes, that the activated library has the held key and, in
-Revit 2027, refusal of a Revit 2026 library before the <code>DocumentOpening</code>
-event.
-<code>TransferWindow.RunWithProgressAsync</code> shows <strong>Drafting View Library</strong> for
-library open, drafting view discovery, and release. It hides during the
-<strong>Transfer Drafting Views</strong> modal and returns after that window closes.
-<code>TransferWorkflowTests</code> checks progress around opening and release.
-Discovery observes Cancel before and after the catalog read.
-<code>TransferWindowTests</code> checks that cancellation skips the transfer modal.
-Retirement during discovery releases the library after the progress paint
-returns to the Revit callback.
-Revit owns the load-failure alert during discovery. The visible transfer
-shell owns the transfer result alert.
-Entering the result modal completes the shell's pending overlay hide.
-<code>TransferWindowTests</code> checks ownership and input blocking.</li>
-<li>Before releasing the library, <code>LibraryTransferWorkflow.ReactivateHostDocument</code>
-restores the project captured by the command if the active document changed.
-A preview export can activate the library, and Revit refuses to close the
-active document. The held library runs no view-activation task.</li>
-<li><code>ImportTransferWorkflow</code> closes the source without saving it.
-<code>ExportTransferWorkflow</code> saves or synchronizes once after <strong>Done</strong>
-confirms changes. An unverified result never permits a save. Every
-close uses <code>saveModified: false</code>, including after a failed save or sync.
-A cleanup error after a successful import, save or sync displays a warning.
-<code>TransferWorkflowTests</code> checks these routes.</li>
-<li>On retirement, <code>TransferWindow</code> defers library release until any active
-transfer ends. <code>TdvWindowViewModelTransferTests</code> checks the timing.
-<code>TransferWorkflowTests</code> checks release without queuing a call-gate operation.</li>
+<li><strong>Select library.</strong> <code>LibrarySelectionWorkflow</code> always opens
+<code>LibrarySelectionDialog</code> with <strong>Browse for File…</strong>, reporting the
+unavailable count when valid and invalid paths coexist. The file picker uses
+the alert's owner and leaves it open on Cancel. Before validation, the
+workflow rejects the active model and its central path. Browsed paths last
+one workflow (<code>LibrarySelectionDialogTests</code>, <code>LibrarySelectionWorkflowTests</code>).</li>
+<li><strong>Open library and hold.</strong> <code>LibraryDocumentService</code> checks the saved Revit
+year first. <code>RevitLibraryDocumentApi</code> refuses an already-open library
+(including locals of a selected central) and never adopts a document from
+another window. TDV registers the opened library in <code>ToolHeldDocuments</code>
+(blocking view-activation tasks) and releases it on every close path
+(<code>TransferWorkflowTests</code>, <code>LibraryDocumentServiceTests</code>, including Revit
+2027 refusing a Revit 2026 library before <code>DocumentOpening</code>).</li>
+<li><strong>Progress and modal.</strong> <code>TransferWindow.RunWithProgressAsync</code> shows
+<strong>Drafting View Library</strong> during open, discovery, and release, hiding during
+the transfer modal (<code>TransferWorkflowTests</code>). Discovery checks Cancel before
+and after reading the catalog, and canceling during discovery skips the
+transfer modal (<code>TransferWindowTests</code>). Revit owns load-failure alerts; the
+transfer shell owns the result alert and finishes any pending overlay hide
+on entry (<code>TransferWindowTests</code>).</li>
+<li><strong>Reactivate host and close.</strong> <code>LibraryTransferWorkflow.ReactivateHostDocument</code>
+restores the host project before close because preview export can activate
+the library and Revit refuses to close the active document.
+<code>ImportTransferWorkflow</code> closes without saving; <code>ExportTransferWorkflow</code>
+saves or syncs once after <strong>Done</strong> confirms verified changes. Every close
+uses <code>saveModified: false</code>. A failed save or sync still attempts one close
+and releases the library. Cleanup errors after a successful import, save,
+or sync show a warning (<code>TransferWorkflowTests</code>).</li>
+<li><strong>Retirement.</strong> During discovery, <code>TransferWindow</code> waits for discovery to
+return before releasing (<code>TransferWindowTests</code>). During an active transfer
+dialog, <code>TransferSession.RunAsync</code> defers release until the dialog returns
+(hosted <code>TransferWorkflowTests</code>). Pure <code>TransferWorkflowTests</code> checks
+release without queuing a call-gate operation.</li>
 </ol>
 <h2 id="data">DATA</h2>
-<p>The <code>core.library</code> pack binds <code>Core.MasterLibrary</code> to <code>LibraryOptions</code>.
-The <code>Files</code> list starts empty. Each <code>LibraryFile</code> entry has <code>MainPath</code>,
-<code>FallbackPath</code> and <code>Alias</code>. <code>LibraryCatalog</code> uses a valid fallback when
-the main path is missing or invalid. <code>LibrarySettingsContext.Load</code> skips
-fallback-only entries.</p>
-<p><code>LibrarySettingsContext</code> flags entries with a main path and no valid path.
-Each validation pass probes each configured path once and uses the results
-for both the warning decision and the tree indicators. Committed validation
-loads saved settings without constructing the tree.
-The <code>core.library.invalid</code> warning reports those entries in Settings and
-leaves both transfer commands available.</p>
-<p><code>ScratchPaths</code> places TDV scratch data under <code>%TEMP%\dbtools\tdv\</code>.
-<code>PreviewImageExporter</code> exports a PNG with
-a horizontal fit and a size setting of 1024 pixels. It takes the pane color
-from the PNG's upper-left pixel or from <code>ColorOptions.BackgroundColor</code> if the
-pixel is fully transparent. <code>PreviewCache</code> retains up to 32 paths and colors.
-It evicts the oldest inserted entry first. <code>TransferWindow.CleanupViewModel</code>
-requests directory cleanup on close. <code>PreviewCacheTests</code> checks the limit and
-directory deletion.</p>
-<p><code>LibraryDocumentService</code> creates each workshared local in a short, randomly
-named workspace under <code>ScratchPaths.LibraryLocalsRoot</code>. The short name leaves
-room for Revit's worksharing backup paths.
-<code>Workshared_library_removes_its_local_and_persists_changes_only_on_sync</code>
-checks the user worksets on open and reopen, saved views after sync and
-workspace removal after sync and discard closes. See
-<code>LibraryDocumentService.TryDeleteWorkspaceForLocalPath</code> for cleanup.</p>
+<ul>
+<li><strong>Settings:</strong> Pack <code>core.library</code> binds <code>Core.MasterLibrary</code> to
+<code>LibraryOptions</code> (<code>Files</code> starts empty; each <code>LibraryFile</code> holds <code>MainPath</code>,
+<code>FallbackPath</code>, <code>Alias</code>). <code>LibraryCatalog</code> falls back when <code>MainPath</code> is
+missing or invalid; <code>LibrarySettingsContext.Load</code> skips fallback-only
+entries. Validation probes each path once per pass (committed validation
+skips tree construction) and warns only when neither a configured main path
+nor its fallback is accessible; the warning and tree indicators share those
+probe results. <code>core.library.invalid</code> warns in Settings without disabling
+commands.</li>
+<li><strong>Scratch and previews:</strong> <code>ScratchPaths</code> uses <code>%TEMP%\dbtools\tdv\</code>.
+<code>PreviewImageExporter</code> exports a 1024-pixel horizontal-fit PNG and samples
+pixel <code>(0, 0)</code> (falling back to <code>ColorOptions.BackgroundColor</code> if
+transparent). <code>PreviewCache</code> holds 32 entries with FIFO eviction
+(<code>PreviewCacheTests</code>). On close, <code>TransferWindow.CleanupViewModel</code> attempts
+to delete the preview directory, logs cleanup failures at Debug, and disposes
+the view model.</li>
+<li><strong>Workshared locals:</strong> <code>LibraryDocumentService</code> creates locals in short
+random workspaces under <code>ScratchPaths.LibraryLocalsRoot</code> to protect Revit
+backup path length (<code>TryDeleteWorkspaceForLocalPath</code>;
+<code>Workshared_library_removes_its_local_and_persists_changes_only_on_sync</code>).</li>
+</ul>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
-<p>Match transfer logs by <code>RunId</code> and read <code>FinalizationOutcome</code>.
-Debug records the source and destination and the first 20 selected rows.
-Debug also records each failed view with its source ID, destination name
-and any element IDs from an override copy failure. Information records
-the finalized counts. A completed transfer with failed views records
-one Error with the first view exception. The result alert lists the
-per-view details. Preview failures and transfer cancellation go to Debug.
-<code>SaveAndCloseAsync_WhenSaveAndCloseBothFail_PreservesPrimaryThenClose</code>
-checks the order of errors when library save and close both fail.</p>
-<p><code>TransferException</code> carries a <code>TransferErrorCode</code>. Diagnose the stage named
-by the code and use the inner error for the Revit failure.
-<code>DraftingViewWriter</code> throws <code>DraftingViewCopyException</code> for a content-copy failure.
-Its message names no element. <code>TransferRunState.RecordFailure</code> stores its
-<code>ElementReference</code> in <code>TransferError.ElementReference</code>, and <strong>Copy Details</strong>
-appends it to the row. The <strong>Per-View Issues</strong> grid shows neither IDs nor
-references.
-<code>TransferRunState.RecordFailure</code> uses <code>FailureDetails.Format</code> to show Revit's
-blocking failure descriptions for transaction failures. The row shows an
-ordinary cause once when it already appears within the row message.</p>
+<ul>
+<li>Match logs by <code>RunId</code> and <code>FinalizationOutcome</code>.</li>
+<li>Debug logs source, destination, first 20 rows, preview failures,
+cancellations, and failed views with source ID, destination name, and any
+<code>ElementReference</code> from <code>DraftingViewCopyException</code> (element or override
+copy). Information logs finalized counts; completed runs with failed views
+log one Error with the first view exception.
+<code>SaveAndCloseAsync_WhenSaveAndCloseBothFail_PreservesPrimaryThenClose</code> checks
+save-then-close error ordering.</li>
+<li><code>DraftingViewCopyException</code> omits IDs from its message;
+<code>TransferRunState.RecordFailure</code> stores <code>ElementReference</code> for <strong>Copy
+Details</strong> while <strong>Per-View Issues</strong> omits IDs and references, and formats
+blocking failures with <code>FailureDetails.Format</code> without repeating embedded
+causes.</li>
+</ul>
+<h3 id="transfererrorcode-reference">TransferErrorCode reference</h3>
+<p><code>TransferException</code> carries a <code>TransferErrorCode</code> naming the failed stage; use
+the inner exception for the Revit error.</p>
 <table>
 <thead>
 <tr>
@@ -292,108 +280,104 @@ ordinary cause once when it already appears within the row message.</p>
 <tbody>
 <tr>
 <td><code>Unknown</code></td>
-<td>Missing source view, unexpected row failure or unconfirmed finalization.</td>
-<td>Read the error detail and <code>FinalizationOutcome</code>. Confirm the destination edit state after unconfirmed finalization.</td>
+<td>Missing source view, unexpected failure, or unconfirmed finalization.</td>
+<td>Read detail and <code>FinalizationOutcome</code>; verify destination state.</td>
 </tr>
 <tr>
 <td><code>DestinationTypeMissing</code></td>
-<td>Resolve or create the destination drafting view type.</td>
-<td>Check the selected type name and whether <strong>Retain Original</strong> permits creating it.</td>
+<td>Resolve or create destination view type.</td>
+<td>Check type name and <strong>Retain Original</strong>.</td>
 </tr>
 <tr>
 <td><code>SourceTypeNameUnavailable</code></td>
-<td>Read the source view type name for <strong>Retain Original</strong>.</td>
-<td>Check that the source drafting view has a resolvable type.</td>
+<td>Read source view type for <strong>Retain Original</strong>.</td>
+<td>Check source view type resolution.</td>
 </tr>
 <tr>
 <td><code>CreateViewFailed</code></td>
-<td>Create a destination view or change the existing view's type.</td>
-<td>Check the requested name, destination type and write access.</td>
+<td>Create view or change existing view type.</td>
+<td>Check name, type, and write access.</td>
 </tr>
 <tr>
 <td><code>CopyElementsFailed</code></td>
-<td>Copy source view elements.</td>
-<td>Check the elements named by the copied element reference and the target view of the failing row.</td>
+<td>Copy source elements.</td>
+<td>Check copied element reference and target view.</td>
 </tr>
 <tr>
 <td><code>OverridesFailed</code></td>
-<td>Copy graphic overrides after element copy.</td>
-<td>Use the copied element reference and the inner error to identify the affected element or override.</td>
+<td>Copy graphic overrides.</td>
+<td>Check copied element reference and inner error.</td>
 </tr>
 <tr>
 <td><code>ClearDestinationViewFailed</code></td>
-<td>Clear the contents of the view being replaced.</td>
-<td>Inspect the destination view contents and the reported Revit failure.</td>
+<td>Clear replaced view contents.</td>
+<td>Check destination contents and Revit failure.</td>
 </tr>
 <tr>
 <td><code>MetadataCopyFailed</code></td>
 <td>Copy view metadata.</td>
-<td>Check the source and destination view properties against the reported error.</td>
+<td>Compare source and destination properties.</td>
 </tr>
 <tr>
 <td><code>DestinationNameRequired</code></td>
-<td>Validate the destination name.</td>
+<td>Validate destination name.</td>
 <td>Supply a nonblank name.</td>
 </tr>
 <tr>
 <td><code>DuplicateTargetName</code></td>
-<td>Check names across selected rows.</td>
-<td>Select each destination name at most once per run.</td>
+<td>Check selected destination names.</td>
+<td>Select each destination name once per run.</td>
 </tr>
 <tr>
 <td><code>DestinationNameConflict</code></td>
-<td>Match an existing destination view.</td>
-<td>Rename the row or enable <strong>Replace</strong>.</td>
+<td>Match existing destination view.</td>
+<td>Rename or enable <strong>Replace</strong>.</td>
 </tr>
 <tr>
 <td><code>TransactionRolledBack</code></td>
-<td>Confirm rollback of the transfer's transaction group.</td>
-<td>The attempted changes were discarded. Read the cancellation or failure detail.</td>
+<td>Confirm group rollback.</td>
+<td>Changes discarded; read failure detail.</td>
 </tr>
 <tr>
 <td><code>RowRolledBack</code></td>
-<td>Settle a row transaction.</td>
-<td>Read the Revit blocking failures for that row.</td>
+<td>Settle row transaction.</td>
+<td>Read blocking failures for that row.</td>
 </tr>
 </tbody>
 </table>
 <h2 id="tests">TESTS</h2>
 <pre><code class="lang-bash">dotnet test src/Tools/Common/TDV/Tests/dbtools.TDV.Pure.Tests.csproj
 dotnet test src/Tools/Common/TDV/Tests/dbtools.TDV.Local.Tests.csproj -p:RevitYear=2026
+dotnet test src/Tools/Common/TDV/Tests/dbtools.TDV.HostedTurns.Local.Tests.csproj -p:RevitYear=2026
 </code></pre>
-<p><code>TdvModelContext</code> leases <code>dbtools_test_model.rvt</code> as the source and a
-temporary copy as the destination. Use <code>BeginCase</code> for isolation and
-<code>CreateTemporaryWorksharedCentral</code> for worksharing cases.</p>
-<p>The hosted <code>TransferWorkflowTests</code> resolves both workflows from TDV's
-registered command scopes. <code>configureTool</code> supplies the library picker and
-transfer dialog responses. The fixture transfers a native drafting view,
-checks the document after reopen, and checks library release during retirement.
-The Pure fixture checks retirement during library open.
-<code>TransferCommitTests</code> saves and reopens a separate destination outside case
-isolation. <code>TransferExecutorTests</code> reads the assimilated transaction name
-when the isolation group rolls back.</p>
-<p><code>DestinationTransactionGroup_BindsBeginItemAndFinalizeToOneNonActiveDocument</code>
-ends case isolation before activating the source. It rolls back its own group
-on the background destination.</p>
-<p><code>LibrarySelectionDialogTests</code> resolves <code>ILibrarySelectionDialog</code> in Pure.
-<code>TransferWindowTests</code> checks discovery handoff and window retirement.
-<code>TdvWindowViewModelPreviewTests</code> checks preview decoding and selection
-clearing through the view model. Sandbox loads sample import and export window
-states, the drafting view preview and the library file picker. The import and
-library file picker cases supply sample inputs for XAML and binding checks.</p>
-<p><code>TdvWindow.xaml</code> attaches <code>TdvPanZoomBehavior</code> to the preview viewport.
-<code>TdvPanZoomBehavior</code> reads the scope ID from the compiled tool manifest.
-Its view scope detaches the mouse handlers and releases capture when the
-viewport unloads.
-<code>PreviewZoomBehavior</code> resets the fit on image change and <strong>Zoom Extents</strong>.
-<code>PreviewExporterTests</code> checks export, refusal to export a missing
-source view, and removal of the exported files.</p>
+<ul>
+<li><strong>Hosted isolation:</strong> <code>TdvModelContext</code> leases <code>dbtools_test_model.rvt</code> as
+source and a copy as destination (<code>BeginCase</code>,
+<code>CreateTemporaryWorksharedCentral</code>;
+<a href="../../developing/test-fixtures.html#model-paths">Model paths</a>).</li>
+<li><strong>Workflow and commit:</strong> Hosted <code>TransferWorkflowTests</code> resolves both
+workflows from command scopes (<code>configureTool</code> doubles), checks reopen
+persistence and retirement release; Pure checks retirement during open.
+<code>TransferCommitTests</code> saves and reopens outside isolation.
+<code>TransferExecutorTests</code> checks assimilated transaction names on rollback.
+<code>DestinationTransactionGroup_BindsBeginItemAndFinalizeToOneNonActiveDocument</code>
+ends isolation before activating source and rolls back its background group.</li>
+<li><strong>Hosted turns:</strong> <code>TransferUndoTests</code> checks <strong>Done</strong> keeps two imports in
+one Undo entry after Cancel and retirement.</li>
+<li><strong>Pure UI, preview, and Sandbox:</strong> <code>LibrarySelectionDialogTests</code>,
+<code>TransferWindowTests</code>, <code>TdvWindowViewModelPreviewTests</code>,
+<code>TdvWindowViewModelTransferTests</code>, and <code>PreviewExporterTests</code> (export,
+missing source refusal, file cleanup). <code>TdvWindow.xaml</code> attaches
+<code>TdvPanZoomBehavior</code> (manifest scope ID; detaches handlers/capture on
+unload); <code>PreviewZoomBehavior</code> resets fit on image change and <strong>Zoom
+Extents</strong>. Sandbox validates all registered TDV window specs and cases.</li>
+</ul>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="../../../user-guide/tools/tdv.html">Transfer Drafting Views</a>,
 <a href="../../architecture/revit-execution-and-progress-overlay.html">Revit Execution</a>,
 <a href="../../developing/settings-packs.html">Settings Packs</a>,
 <a href="../../developing/feature-warnings.html">Feature Warnings</a>,
-<a href="../../developing/testing-tools.html#model-paths">Model paths</a></p>
+<a href="../../developing/test-fixtures.html#model-paths">Model paths</a></p>
 
 </article>
 

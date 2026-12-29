@@ -89,14 +89,23 @@
 <pre><code class="lang-text">source    src/Tools/Common/ElevationTags/ (manifest.yml)
 assembly  dbtools.ElevationTags
 entry     ElevationTagsToolModule
-commands  ElevationTagsCommand, ElevationTagsSymbolTextCommand
+commands  ElevationTagsCommand, ElevationTagsSymbolTextCommand (InlineUi)
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
+<p>Elevation Tags provides two Revit spot elevation tools: <strong>Align Elevation Tags</strong>
+centers spot elevation text relative to its shoulder in plan views (manually or
+automatically on view activation), and <strong>Set Elevation Symbol Text</strong> assigns
+text-specific symbol family and spot type variants.</p>
 <p>Each command resolves its workflow from the tool's inline run scope.
-<code>ElevationTagAlignmentService</code> uses that run's transaction runner for manual
-alignment. <code>AlignOnViewActivatedTask</code> opens its own inline run for automatic
-alignment. See <a href="../../../user-guide/tools/elevation-tags.html">Elevation Tags</a>.</p>
+<code>ElevationTagAlignmentService</code> and <code>SpotElevationTextAligner</code> measure rendered
+text with GDI+ and update tags inside one transaction group, while
+<code>AlignOnViewActivatedTask</code> opens its own inline run for automatic alignment.
+<code>SpotElevationTypeProjector</code> extracts project spot types and symbol drawings
+for the live preview in Settings, and <code>SymbolTextEditor</code> plans, loads, assigns,
+and cleans up symbol-text variants. See
+<a href="../../../user-guide/tools/elevation-tags.html">Elevation Tags</a> for user steps.</p>
 <h2 id="structure">STRUCTURE</h2>
+<p>Paths are under <code>src/Tools/Common/ElevationTags/</code>.</p>
 <table>
 <thead>
 <tr>
@@ -107,220 +116,211 @@ alignment. See <a href="../../../user-guide/tools/elevation-tags.html">Elevation
 <tbody>
 <tr>
 <td><code>App/Composition/</code></td>
-<td><code>ElevationTagsToolModule</code> registers the settings pack and the contextual ribbon hook. <code>SettingsPackContextFactory</code> reads the open project's spot elevation types once when the pack opens.</td>
+<td><code>ElevationTagsToolModule</code> registers settings, services, the Settings pack, Sandbox pack, and contextual ribbon hook. <code>SettingsPackContextFactory</code> reads project spot types once on pack open.</td>
 </tr>
 <tr>
 <td><code>Features/</code></td>
-<td><code>SpotElevationTextAligner</code> owns alignment. <code>SpotElevationSymbolResolver</code> owns symbol lookup. <code>SpotElevationTypeProjector</code> builds type snapshots.</td>
+<td><code>SpotElevationTextAligner</code> aligns tags. <code>SpotElevationSymbolResolver</code> resolves symbols. <code>SpotElevationTypeProjector</code> extracts type snapshots and drawings.</td>
 </tr>
 <tr>
 <td><code>Features/SymbolText/</code></td>
-<td><code>SymbolTextPolicy</code> owns text validation, <code>InvalidTextMessage</code>, and <code>&lt;name&gt; - &lt;text&gt;</code> variant names. <code>SymbolTextEditor</code> owns assignment and cleanup.</td>
+<td><code>SymbolTextPolicy</code> owns text validation, <code>InvalidTextMessage</code>, and <code>&lt;name&gt; - &lt;text&gt;</code> naming. <code>SymbolTextWorkflow</code> drives the command.</td>
+</tr>
+<tr>
+<td><code>Features/SymbolText/Revit/</code></td>
+<td><code>SymbolTextEditor</code> plans, loads, assigns, and cleans up variants. <code>SymbolTextVariantMarker</code> reads and writes markers.</td>
 </tr>
 <tr>
 <td><code>Settings/</code></td>
-<td><code>ElevationTagsSettings</code> holds <code>DefaultTagNamePattern</code>. <code>SettingsPackContext</code> provides the tag name selection, offsets, and preview state. <code>Settings/Views/</code> owns the raw view and <code>PreviewViewportBehavior</code>.</td>
+<td><code>ElevationTagsSettings</code> holds <code>DefaultTagNamePattern</code> and <code>TypeOffsets</code>. <code>SettingsPackContext</code> owns selection, offsets, and preview state. <code>Settings/Views/</code> owns <code>ElevationTagsSettingsPackView.xaml</code> and <code>PreviewViewportBehavior</code>.</td>
 </tr>
 </tbody>
 </table>
 <h2 id="contracts">CONTRACTS</h2>
+<h3 id="alignment-plan-views-and-admission">Alignment, plan views, and admission</h3>
 <ul>
-<li>Change the plan-view checks together. See <code>AlignElevationTagsWorkflow.IsSupportedPlanView</code>,
+<li><strong>Plan-view checks.</strong> Change <code>AlignElevationTagsWorkflow.IsSupportedPlanView</code>,
 <code>AlignOnViewActivatedTask.ShouldRunInternalAsync</code>, and
-<code>SpotElevationTextAligner.IsSupportedPlanViewName</code>.
-<code>SpotElevationTextAlignerTests</code> checks the aligner's view names.</li>
-<li><code>TagNameSelection</code> is a
-<a href="../../developing/settings-packs.html#name-selections"><code>NameSelection</code></a> whose
-default is <code>DefaultTagNamePattern</code>. Align, <strong>Alignment Preview</strong> and the
-tick-list decide a spot type by its type name, and the patterns also try
-the aliases that <code>SpotElevationNameReader.ReadAliases</code> supplies.
-<code>SpotElevationTypeProjector.Extract</code> returns <code>SpotElevationProjectTypes</code>:
-every type name with its aliases, read apart from the preview snapshots,
-so a type that the preview cannot draw is still listed and named in
-<code>SettingsPackContext.UndrawnTypesNote</code>. The view binds to
-<code>SettingsPackContext.TagNames</code>.
-<code>SettingsPackContext.CollectValidationErrors</code> checks the patterns.</li>
-<li>Align and <code>SpotElevationPreviewLayout</code> call <code>SpotElevationTextPlacement.Compute</code>.
-The type picks the measured value's side of the shoulder for both
-leader directions. The symbol mirrors with the leader. Align centers
-the label on the width of
-<code>SpotElevationTextComposer.ComposeMeasured</code>, which adds <code>EL. </code> to a type
-without an indicator. Both Align and <code>PreviewContext</code> derive the GDI+
-font style and point size through <code>SpotElevationTextFont.CreateMeasurementFont</code>
-and measure that text with GDI+ <code>StringFormat.GenericTypographic</code>,
-so trailing spaces do not widen the measured box and the preview centers
-the drawn label where Align places it.</li>
-<li><code>SpotElevationTypeProjector.ExtractSymbolDrawing</code> reads the curves,
-filled regions (solid fills, drafting hatch patterns decoded through
-<code>RevitPreviewScale.NormalizeFillGridSegments</code>, and opaque masks for
-masking hatched regions or solid backgrounds under foreground hatches)
-and text that the symbol family's view owns, including elements hidden
-in the family view, skips elements whose <code>Visible</code> parameter
-(<code>IS_VISIBLE_PARAM</code>) is off, selects the matching family type when the
-symbol family defines more than one, and recurses into each visible
-nested annotation family instance with its type and instance parameter
-values (including <code>ElementType</code> and <code>NestedFamilyTypeReference</code>
-family-type values). An excessively dense hatch that exceeds the segment
-limit or an unmapped family-type override fails the symbol read with a
-warning instead of degrading silently. <code>ReadFamilyDocument</code> checks the
-return value of <code>Document.Close(false)</code>, omits the symbol drawing with a
-warning when a close fails or is cancelled, records the unclosed edit
-document by its <code>DocumentSessionKey</code>, and retries closing it before
-opening another family and when <code>Extract</code> completes so subsequent spot
-types or runs recover once the cancellation clears. The
-<code>SpotElevationTypeProjectorTests</code> Revit fixture checks view-hidden
-elements, elements with <code>Visible</code> off, nested annotation families and
-Yes/No and family-type instance parameters, drafting hatch patterns and
-opaque hatched masks, multi-type symbol families, styled font
-measurement parity with Align, and cancelled family close recovery.</li>
-<li><code>ElevationTagsSettingsPackView.xaml</code> binds the single caption below the
-preview to <code>PreviewContext.PreviewTextLocationName</code>. The type row, the
-offset row, the drawing area and the caption line keep their size while
-the selection matches no type: the offsets are disabled, the drawing area
-shows the empty state and the caption is hidden. <code>UndrawnTypesNote</code> sits
-inside a keyboard-focusable <code>ScrollViewer</code> (<code>PreviewUndrawnTypesScroll</code>)
-in the fixed-height drawing area so showing an incomplete-drawing
-warning scales the preview viewport instead of moving <code>Tag Names</code>, and
-long type lists remain scrollable by keyboard and mouse without ellipsis
-clipping. <code>PreviewCanvas</code> paints opaque symbol masks in <code>SurfaceCard</code>
-over leaders and standalone curves and under solid fills, filled-region
-boundaries and hatches, and text. <code>ElevationTagsSettingsPackViewTests</code>
-checks that the preview section and the <code>Tag Names</code> position do not
-change when the first type is ticked (drawable or undrawable) or when no
-project is open, that long warnings stay focusable, scrollable and
-untrimmed, and that canvas layers keep the mask draw order. The preview
-draws in the theme <code>Text</code> brush on the pack's <code>SurfaceCard</code> fill, so it
-follows the light and dark themes.</li>
-<li><code>SettingsCatalog.OpenPack</code> opens <code>common.elevation_tags</code>.
-<code>SettingsPackContext</code> loads the embedded view from <code>dbtools.ElevationTags</code>.
-<code>PreviewViewportBehavior</code> reports available size and DPI while the view is
-loaded. The pack releases its view scope on disposal.</li>
-<li>See <code>ViewActivationTask.AdmitAsync</code> for settings and warning checks.
-<code>ViewActivationTaskTests</code> checks the settings snapshot and the <strong>Common</strong>
-panel gate in <code>PanelScopedViewActivationTask.AdmitAsync</code>.</li>
-<li><code>ElevationTagsSymbolTextCommand.IsCommandAvailableCore</code> owns the project
-document gate.
-<code>SymbolTextEditorTests.Command_is_available_only_while_spot_elevations_are_selected</code>
-checks availability for spot, level, and empty selections in a project.</li>
-<li><code>PlanFamilyVariant</code> takes the name from the annotation family of the
-<code>FamilySymbol</code> in <code>SPOT_ELEV_SYMBOL</code>. For a marked family, it resolves
-the original family by <code>SourceId</code> and uses <code>SourceName</code> if it is absent.
-<code>SymbolTextVariantMarker.Read</code> checks the UniqueId and the name at
-creation, including a name entered at the prompt. A copied or renamed
-element fails that check. The type marker keeps the original spot
-type's ID for cleanup.</li>
-<li><code>PlanAssignments</code> checks the proposed family and spot type names.
-A conflict, including a case-only match, prompts for a new name before
-the transaction group opens. Matching selections share the answer.
-Reusing a family at a custom name or assigning it to a new type
-requires the original family ID in the marker. A matching spot type
-and family can be reused together at the proposed name.
-The command drops obsolete markers on new copies and on editable
-sources. It never borrows a source to remove a marker.
-<code>TypeSettingsMatch</code> compares type property values (treating unset string
-and <code>ElementId</code> parameters as blank and <code>InvalidElementId</code>), primary unit
-format, and alternate unit settings when <code>AlternateUnits</code> is not <code>None</code>.
-Reuse also requires the planned <code>FamilySymbol</code>. Selected types share one
-target only when their exact target name, source family lineage, source
-symbol name and settings match. When a marked family's sole symbol has
-the family name, <code>PlanFamilyVariant</code> checks for that symbol name in the
-original family. If it is absent, the comparison uses the original
-family name. <code>SymbolTextEditorTests</code> checks naming, reuse, refusals,
-copied-marker rejection, and rollback and cleanup of departed variants.</li>
+<code>SpotElevationTextAligner.IsSupportedPlanViewName</code> together
+(<code>SpotElevationTextAlignerTests</code>).</li>
+<li><strong>Tag name matching.</strong> <code>TagNameSelection</code> is a
+<a href="../../developing/name-selections.html"><code>NameSelection</code></a>
+defaulting to <code>DefaultTagNamePattern</code>. Alignment, <strong>Alignment Preview</strong>, and
+the tick-list match type names, and patterns also try aliases from
+<code>SpotElevationNameReader.ReadAliases</code>. <code>SpotElevationTypeProjector.Extract</code>
+reads <code>SpotElevationProjectTypes</code> (all types and aliases) separately from
+preview snapshots so undrawable types still appear and populate
+<code>SettingsPackContext.UndrawnTypesNote</code>. <code>SettingsPackContext.CollectValidationErrors</code>
+checks pattern syntax.</li>
+<li><strong>Shared placement math.</strong> Both Align and <code>SpotElevationPreviewLayout</code> call
+<code>SpotElevationTextPlacement.Compute</code>. The type chooses the measured value's
+side of the shoulder for both leader directions, and the symbol mirrors with
+the leader. <code>SpotElevationTextComposer.ComposeMeasured</code> prepends <code>EL. </code> when
+a type has no indicator. Both Align and <code>PreviewContext</code> build GDI+ fonts with
+<code>SpotElevationTextFont.CreateMeasurementFont</code> and measure with
+<code>StringFormat.GenericTypographic</code> so trailing spaces do not widen the box.</li>
+<li><strong>View-activation admission.</strong> <code>ViewActivationTask.AdmitAsync</code> checks
+auto-update settings and active warnings, and
+<code>PanelScopedViewActivationTask.AdmitAsync</code> checks the <strong>Common</strong> panel gate
+(<code>ViewActivationTaskTests</code>).</li>
+</ul>
+<h3 id="symbol-drawing-extraction-and-settings-preview">Symbol drawing extraction and Settings preview</h3>
+<ul>
+<li><strong>Extracted elements.</strong> <code>SpotElevationTypeProjector.ExtractSymbolDrawing</code>
+reads <code>DetailCurve</code>, <code>SymbolicCurve</code>, and <code>ModelCurve</code> elements, non-masking
+<code>FilledRegion</code> elements (solid fills and hatch patterns decoded through
+<code>RevitPreviewScale.NormalizeFillGridSegments</code>), and text owned by the symbol
+family's view, including elements hidden in that view. It skips standalone
+masking regions and elements with <code>IS_VISIBLE_PARAM</code> off. A hatched filled
+region gets an opaque mask when its type is masking or its background pattern
+is solid.</li>
+<li><strong>Types and nested families.</strong> Extraction selects the matching family type
+when the symbol family has several types and recurses into visible nested
+annotation family instances with their type and instance parameter values
+(including <code>ElementType</code> and <code>NestedFamilyTypeReference</code>). Exceeding
+<code>MaxHatchSegmentsPerGrid</code> (65,536 segments per grid) or hitting an unmapped
+family-type override fails that symbol read with a warning instead of
+degrading silently.</li>
+<li><strong>Family close recovery.</strong> <code>ReadFamilyDocument</code> checks <code>Document.Close(false)</code>.
+If close fails or is cancelled, it omits the drawing with a warning, records
+the unclosed edit document by <code>DocumentSessionKey</code>, and retries closing it
+before opening another family and when <code>Extract</code> finishes.
+<code>SpotElevationTypeProjectorTests</code> checks all extraction cases, font parity
+with Align, and cancelled close recovery.</li>
+<li><strong>Fixed preview layout.</strong> <code>ElevationTagsSettingsPackView.xaml</code> binds the
+caption to <code>PreviewContext.PreviewTextLocationName</code>. When no type matches,
+the offset controls disable, the drawing shows the empty placeholder, and the
+caption hides with <code>Visibility=&quot;Hidden&quot;</code>, keeping layout space for all areas.
+<code>UndrawnTypesNote</code> sits inside a keyboard-focusable <code>ScrollViewer</code>
+(<code>PreviewUndrawnTypesScroll</code>) inside the drawing area so warnings scale the
+viewport without shifting <strong>Tag Names</strong> or clipping text.</li>
+<li><strong>Canvas layering and theming.</strong> <code>PreviewCanvas</code> paints opaque masks in
+<code>SurfaceCard</code> over leaders and standalone curves and under solid fills,
+filled-region boundaries, hatches, and text. Ink uses the theme <code>Text</code> brush
+on <code>SurfaceCard</code> (<code>ElevationTagsSettingsPackViewTests</code>).</li>
+<li><strong>Pack lifecycle.</strong> <code>SettingsCatalog.OpenPack</code> opens <code>common.elevation_tags</code>.
+<code>SettingsPackContext</code> loads the embedded view from <code>dbtools.ElevationTags</code>,
+<code>PreviewViewportBehavior</code> reports available size and DPI while loaded, and
+pack disposal releases the view scope.</li>
+</ul>
+<h3 id="symbol-text-variants-and-reuse">Symbol text variants and reuse</h3>
+<ul>
+<li><strong>Command availability.</strong> <code>ElevationTagsSymbolTextCommand.IsCommandAvailableCore</code>
+requires a project document with selected spot elevations
+(<code>SymbolTextEditorTests.Command_is_available_only_while_spot_elevations_are_selected</code>).</li>
+<li><strong>Variant naming and markers.</strong> <code>PlanFamilyVariant</code> derives the base name
+from the annotation family of <code>SPOT_ELEV_SYMBOL</code> (or from <code>SourceId</code>, falling
+back to <code>SourceName</code>, on a marked family). <code>SymbolTextVariantMarker.Read</code>
+requires matching <code>UniqueId</code> and creation name, rejecting copies or renames.
+The type marker stores the original spot type ID for cleanup.</li>
+<li><strong>Planning and reuse.</strong> <code>PlanAssignments</code> checks proposed family and spot
+type names before opening the transaction group, prompting on any collision
+(including case-only) and sharing answers across matching selections. Reusing
+a family under a custom name or assigning it to a created type requires the
+original family ID in its marker; a matching spot type and family can reuse
+together at the proposed name. Obsolete markers are dropped on created copies
+and editable sources without borrowing.</li>
+<li><strong>Settings match.</strong> <code>TypeSettingsMatch</code> compares type parameters (treating
+unset strings and <code>ElementId</code> values as blank and <code>InvalidElementId</code>),
+primary unit format, and <code>AlternateUnits</code> when not <code>None</code>. Reuse also
+requires the planned <code>FamilySymbol</code>. Selected types share one target only
+when exact target name, source family lineage, source symbol name, and
+settings match. When a marked family's sole symbol matches the family name
+and is absent from the original family, comparison uses the original family
+name (<code>SymbolTextEditorTests</code>).</li>
 </ul>
 <h2 id="flow">FLOW</h2>
-<p><code>AlignElevationTagsWorkflow.Execute</code> publishes unsupported-view and result toasts
-through the tool's <code>NotificationBannerService</code>.
-<code>BuildSummary</code> owns the result messages. <code>SpotElevationTextAligner.Run</code>
-owns the alignment transaction and reuses inputs and fonts by type.
-It stores measurements by rendered text within each type.
-<code>Runner.Run</code> counts name and update failures and keeps the first three
-with their causes. <code>SpotElevationTextAlignerTests</code> checks the counts,
-the manual warning, and the transaction call for matching candidates.</p>
-<p><code>SymbolTextEditor.FindSourceRefusal</code> filters the selected IDs to spot elevations
-owned by the active view. It checks each selected type for the contextual
-button and fills the source batches for <code>PrepareSources</code>. <code>PrepareSources</code>
-reads one text element per symbol family before <code>SymbolTextWorkflow</code> opens
-the prompt.
-<code>PlanAssignments</code> checks the generated names and reuse rules before writes.
-<code>Apply</code> puts family loading, spot type assignment and variant cleanup in
-one transaction group. It returns the applied spot count, retention
-details and cleanup warnings after the group commits. <code>SymbolTextWorkflow</code>
-uses an Info banner when other elements still use a variant. A refused or
-unsafe deletion raises a Warning banner. The project transactions preserve
-Revit's blocking failure descriptions. <code>SymbolTextEditorTests</code> checks
-early refusals, rollback and cleanup results.</p>
+<h3 id="align-elevation-tags">Align Elevation Tags</h3>
+<ol>
+<li><code>AlignElevationTagsWorkflow.Execute</code> publishes unsupported-view and result
+toasts through <code>NotificationBannerService</code> (<code>BuildSummary</code> builds messages).</li>
+<li><code>SpotElevationTextAligner.Run</code> opens one alignment transaction group, reuses
+inputs and GDI+ fonts per type, and caches measurements by rendered text per
+type.</li>
+<li><code>Runner.Run</code> counts name and update failures and keeps the first three with
+their causes (<code>SpotElevationTextAlignerTests</code>).</li>
+</ol>
+<h3 id="set-elevation-symbol-text">Set Elevation Symbol Text</h3>
+<ol>
+<li><code>SymbolTextEditor.FindSourceRefusal</code> filters selected IDs to spot elevations
+owned by the active view, checks type eligibility for the contextual button,
+and groups source batches.</li>
+<li><code>PrepareSources</code> verifies one text element per symbol family before
+<code>SymbolTextWorkflow</code> opens the prompt.</li>
+<li><code>PlanAssignments</code> validates names and reuse rules before any model write.</li>
+<li><code>Apply</code> runs family loading, spot type assignment, and variant cleanup in
+one transaction group (preserving Revit blocking failure descriptions) and
+returns applied count, retention details, and cleanup warnings after commit.</li>
+<li><code>SymbolTextWorkflow</code> shows an Info banner when other elements retain a
+variant and a Warning banner on refused or unsafe deletion
+(<code>SymbolTextEditorTests</code>).</li>
+</ol>
 <h2 id="data">DATA</h2>
-<p><code>ElevationTagsSettings.cs</code> defines the defaults for <code>Tools.ElevationTags</code>.
-<code>TypeOffsets</code> stores paper inches by type name. <code>SpotTextLocationParser</code>
-maps <code>SPOT_ELEV_TEXT_LOCATION</code> values.</p>
-<p><code>SymbolTextVariantMarker.cs</code> defines the Revit Extensible Storage schema.
-<code>SymbolTextEditor</code> saves each temporary <code>.rfa</code> under <code>%TEMP%\dbtools\elevationtags\</code>.</p>
-<p>The <code>common.elevation_tags</code> pack declares <code>core.common.elevation_tags</code>.
-<code>manifest.yml</code> names <code>dbtools.AlignElevationTagsInView</code> as the warning's only ribbon target.
-For activation on admission failure, see <code>ViewActivationTaskRegistry.RecordAdmissionFailure</code>
-and <a href="../../developing/hooks.html">Hooks</a>.
-<code>ViewActivationTaskRegistryTests.ActivateFailureWarnings_ActivatesTaskWarnings</code>
-checks activation of the registered warnings.</p>
+<ul>
+<li><code>ElevationTagsSettings</code> (<code>Tools.ElevationTags</code>) stores <code>DefaultTagNamePattern</code>
+and <code>TypeOffsets</code> (paper inches by type name). <code>SpotTextLocationParser</code> maps
+<code>SPOT_ELEV_TEXT_LOCATION</code>.</li>
+<li><code>SymbolTextVariantMarker.cs</code> defines the Extensible Storage schema; temporary
+<code>.rfa</code> files write under <code>%TEMP%\dbtools\elevationtags\</code>.</li>
+<li>Pack <code>common.elevation_tags</code> declares <code>core.common.elevation_tags</code> targeting
+only <code>dbtools.AlignElevationTagsInView</code>. Admission failures activate it
+through <code>ViewActivationTaskRegistry.RecordAdmissionFailure</code> (see
+<a href="../../developing/hooks.html">Hooks</a>;
+<code>ViewActivationTaskRegistryTests.ActivateFailureWarnings_ActivatesTaskWarnings</code>).</li>
+</ul>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
 <ul>
-<li><code>SpotElevationTextAligner</code> records skipped patterns and unit format
-fallbacks at Warning. Debug records empty selections, counts and the
-exception and element ID for each failed tag.</li>
-<li>Manual alignment and auto-update share one failure summary with the
-first exception and sample details. The summary uses Error if zero
-tags update and Warning if some update.</li>
-<li><code>AlignElevationTagsWorkflow</code> shows the failed count and samples in the
-banner. The auto-update banner gives the failed count.</li>
-<li><code>SpotElevationTypeProjector</code> records why Alignment Preview omits drawings
-or uses default sample text.</li>
-<li><code>SymbolTextWorkflow</code> reports retained variants and cleanup warnings in
-banners. Debug records the Revit exceptions and elements that prevent
-deletion, and temporary directory removal failures.</li>
+<li><code>SpotElevationTextAligner</code> logs skipped patterns at Warning, the first
+unit-format fallback per run at Warning (later ones at Debug), and empty
+selections, counts, and per-tag exceptions and element IDs at Debug.</li>
+<li>Manual alignment and auto-update share one failure summary (Error if zero
+tags updated, Warning if some updated) with first exception and up to three
+samples. Manual banners include count and samples; auto-update banners show
+only the failed count.</li>
+<li><code>SpotElevationTypeProjector</code> warns when Alignment Preview omits a drawing or
+falls back to default sample text.</li>
+<li><code>SymbolTextWorkflow</code> surfaces retained variants and cleanup warnings in
+banners; Debug logs blocking elements, Revit deletion exceptions, and temp
+directory cleanup failures.</li>
 </ul>
 <h2 id="tests">TESTS</h2>
 <pre><code class="lang-bash">dotnet test src/Tools/Common/ElevationTags/Tests/dbtools.ElevationTags.Pure.Tests.csproj
 dotnet test src/Tools/Common/ElevationTags/Tests/dbtools.ElevationTags.Local.Tests.csproj -p:RevitYear=2026
 dotnet test src/Tools/Common/ElevationTags/Tests/dbtools.ElevationTags.HostedTurns.Local.Tests.csproj -p:RevitYear=2026
 </code></pre>
-<p>The Pure fixture in <code>Tests/Features/AlignElevationTagsWorkflowTests.cs</code>
-checks <code>BuildSummary</code>. <code>AlignOnViewActivatedTaskTests</code> resolves the task's registered dependencies
-and calls its constructor as <code>AddElevationTags</code> does, with a recording
-<code>IBannerNotifier</code>. It checks that
-<code>ReportResult</code> shows no banner without failures, and otherwise one Warning
-with the failed count while the log holds the samples.
-<code>SymbolTextPolicyTests</code> checks source type eligibility, text, naming,
-name-match, target-sharing and parameter-value rules.
-<code>SymbolTextEditorTypeSettingsTests</code> checks ignored setting parameter IDs.
-<code>SettingsPackContextTests.Selecting_another_type_updates_the_preview_text_and_location</code>
-checks the caption value and sample text after type selection.
-<code>SettingsPackContextTests.PreviewHasOffsets_tracks_the_selected_types_offset</code>
-checks the preview flag when a saved offset loads and when the offset clears.
-<code>ElevationTagsToolModuleTests</code> loads the manifest-backed pack through
-<code>SettingsProvider</code> and records a view-activation admission failure. It
-checks that the temporary settings file stays intact, the warning becomes
-active, and publication targets <strong>Align Elevation Tags</strong> for disabling.</p>
-<p>The Revit fixture in <code>Tests/Integration/Revit/Features/AlignElevationTagsWorkflowTests.cs</code>
-checks placement in rotated plans and the Info banner when no tags match.
-It changes the active view with auto-update disabled and enabled, then reads
-the labelled spot elevation's text position and checks that the automatic run
-logged no <code>Auto Update Elevation Tags</code> banner. It and <code>SymbolTextEditorTests</code> use
-<code>dbtools_test_model.rvt</code> and an installed spot elevation symbol template.
-The alignment fixture disposes its isolated provider to release manual result banners.
-See <a href="../../developing/testing-tools.html#model-paths">Model paths</a>.</p>
-<p><code>SymbolTextContextualRibbonHostedTurnTests</code> selects spots in a disposable
-model, invokes <strong>Set Elevation Symbol Text</strong>, and checks assignment in a
-later Revit turn and button removal on tool retirement.
-Each Revit cleanup step has a separate 10-second deadline. The fixture
-detaches its hooks and reactivates the staged model before restoring the
-App hook.</p>
-<p><code>SpotElevationTypeProjectorTests.Settings_pack_projects_the_active_documents_spot_type_and_symbol</code>
-checks the spot type and symbol family data that the Settings pack reads from
-the active Revit document. It creates the pack runtime with
-<code>SettingsPackHostContext.FromApplication</code> inside the Revit callback.
-See <a href="../../developing/testing-tools.html#hosted-ui-restrictions">Hosted UI restrictions</a>.</p>
+<ul>
+<li><strong>Pure fixtures:</strong> <code>Tests/Features/AlignElevationTagsWorkflowTests.cs</code>
+checks <code>BuildSummary</code>. <code>AlignOnViewActivatedTaskTests</code> resolves dependencies
+like <code>AddElevationTags</code> with a recording <code>IBannerNotifier</code> and checks that
+<code>ReportResult</code> shows no banner on zero failures and a count-only Warning
+banner on failures. <code>SymbolTextPolicyTests</code> and
+<code>SymbolTextEditorTypeSettingsTests</code> check symbol-text rules and ignored
+parameters. <code>SettingsPackContextTests</code> checks caption/sample updates
+(<code>Selecting_another_type_updates_the_preview_text_and_location</code>) and offset
+tracking (<code>PreviewHasOffsets_tracks_the_selected_types_offset</code>).
+<code>ElevationTagsToolModuleTests</code> checks manifest pack load, admission failure
+warning activation, intact settings file, and disabling <strong>Align Elevation
+Tags</strong>.</li>
+<li><strong>Hosted fixtures:</strong> <code>Tests/Integration/Revit/Features/AlignElevationTagsWorkflowTests.cs</code>
+checks rotated plans, no-match Info banner, and auto-update toggle (without
+an <code>Auto Update Elevation Tags</code> banner); <code>WithAlignmentPattern</code> disposes its
+isolated provider to release manual banners. It and <code>SymbolTextEditorTests</code>
+use <code>dbtools_test_model.rvt</code> and an installed spot elevation symbol template
+(<a href="../../developing/test-fixtures.html#model-paths">Model paths</a>).</li>
+<li><strong>Preview projection in Revit:</strong>
+<code>SpotElevationTypeProjectorTests.Settings_pack_projects_the_active_documents_spot_type_and_symbol</code>
+creates the pack runtime with <code>SettingsPackHostContext.FromApplication</code>
+(<a href="../../developing/test-fixtures.html#hosted-ui-restrictions">Hosted UI restrictions</a>).</li>
+<li><strong>Hosted turns:</strong> <code>SymbolTextContextualRibbonHostedTurnTests</code> selects spots
+in a disposable model, invokes <strong>Set Elevation Symbol Text</strong>, and checks
+assignment in a later turn and button removal on retirement. Each Revit
+cleanup step has a separate 30-second deadline (<code>RevitUIWait.Timeout</code>). The
+fixture detaches hooks and reactivates the staged model before restoring the
+App hook.</li>
+</ul>
 <h2 id="see-also">SEE ALSO</h2>
-<p><a href="../../developing/feature-warnings.html">Feature Warnings</a>,
+<p><a href="../../../user-guide/tools/elevation-tags.html">Elevation Tags</a>,
+<a href="../../developing/feature-warnings.html">Feature Warnings</a>,
 <a href="../../developing/settings-packs.html">Settings Packs</a></p>
 
 </article>

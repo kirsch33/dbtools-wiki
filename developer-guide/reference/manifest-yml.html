@@ -88,42 +88,53 @@
 <h2 id="synopsis">SYNOPSIS</h2>
 <pre><code class="lang-text">src/Tools/&lt;Category&gt;/&lt;Tool&gt;/manifest.yml
 </code></pre>
+<pre><code class="lang-yaml">id: dbtools.Example
+assembly: dbtools.Example
+toolVersion: 1.0.0
+minimumDbtoolsVersion: 1.2.0
+moduleType: dbtools.Example.App.Composition.ExampleToolModule
+order: 0
+panel: dbtools Common
+sandboxWindows: []      # see Sandbox windows
+tool:
+  ribbonTools: []       # see Ribbon commands
+</code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>Each tool DLL carries one manifest. <code>ToolManifestGenerator</code> writes it as
-assembly attributes. <code>ToolManifestAttribute</code> includes the two versions,
-the <code>RevitYear</code> MSBuild property and the effective reload policy. App
-registers modules, ribbon commands and settings from the manifest. See the
-<a href="../architecture/assembly-loading.html">Assembly Loading Contract</a>.</p>
-<p>Both versions use <code>MAJOR.MINOR.PATCH</code> with decimal components from 0 through
-65534. Write each component without leading zeroes. The minimum dbtools
-version has a major component of at least 1. The host must use that major
-version and meet or exceed the minimum. For projects that reference the
-Tool SDK, set <code>minimumDbtoolsVersion</code> to the SDK version or a later version
-with the same major number. An incompatible minimum reports <code>DBTM001</code>.</p>
-<p>A tool that fails discovery or registration is skipped. The log names
-the tool or DLL path, stage and cause. The deferred startup banner names
-the log folder. Sandbox validates every shipped DLL in its candidate.</p>
-<p>Use one YAML mapping with indented mappings and sequences. Indent sequence
-entries below their key. Use <code>[]</code> and <code>{}</code> for empty collections.
-Strings may be plain, single-quoted or double-quoted. Double quotes support
-<code>\n</code>, <code>\r</code>, <code>\t</code>, <code>\&quot;</code>, <code>\\</code> and <code>\/</code>.
-The generator reports invalid fields with <code>DBTM001</code> and their file, line and key.
-The tool compilation reads its own manifest. It checks declared types and
-XAML resource names against its assembly and references.
-Use the exact enum member names listed in <a href="#options">OPTIONS</a>.
-IDE design-time compilations defer type resolution to the regular build
-because they exclude some Revit code.</p>
-<p>Staged-product validation reads the metadata and resources from the assembly
-images. It checks the Revit year and the minimum version against staged
-Core. A refusal identifies the DLL and the incompatible values. The validator matches each manifest under
-<code>src/Tools/</code> by path and content hash. It checks unique tool IDs, module types
-and command names across the shipped set. Each warning target must name a
-shipped command.
-The build and the loader check that modules derive from Core's <code>ToolModule</code>
-and commands from its <code>ToolCommand</code>. Both require a concrete type and a
-public parameterless constructor. A command must be public and cannot
-declare a native ribbon entry point. The build also checks embedded icon resources, Sandbox window XAML resources,
-and Sandbox view model types.</p>
+<p>Each tool DLL has one manifest. It tells App which module, ribbon commands and settings
+the tool has, and tells Sandbox which windows to open. <em>App</em> is the dbtools add-in that
+loads the tools.</p>
+<p>The YAML file does not ship. At compile time, <code>ToolManifestGenerator</code> checks it and
+writes it into the DLL as assembly attributes. <code>ToolManifestAttribute</code> records
+the tool version, minimum dbtools version, Revit year and effective reload policy.
+The build then checks the manifests of all shipped tools against each other. At Revit startup, App
+reads the attributes and registers the tool. See the
+<a href="../architecture/assembly-loading.html">Assembly Loading Contract</a> for loading.</p>
+<p>The <a href="#options">OPTIONS</a> tables list every field. An unknown field is an error.</p>
+<h3 id="how-is-the-file-written">How is the file written?</h3>
+<ul>
+<li>The file is one YAML mapping with indented mappings and sequences. Indent with spaces,
+and indent sequence entries below their key.</li>
+<li>Write each string on one line: plain, single-quoted or double-quoted. Double quotes
+support <code>\n</code>, <code>\r</code>, <code>\t</code>, <code>\&quot;</code>, <code>\\</code> and <code>\/</code>.</li>
+<li>Use <code>[]</code> and <code>{}</code> for empty collections. Do not use a flow collection with content, an
+anchor or a block scalar.</li>
+<li>A key can appear once in its mapping. Omit optional fields to use their defaults.
+Explicit blank values or YAML <code>null</code> values are invalid.</li>
+<li>Write enum members exactly as this page lists them.</li>
+</ul>
+<h3 id="versions">Versions</h3>
+<p><code>toolVersion</code> and <code>minimumDbtoolsVersion</code> use <code>MAJOR.MINOR.PATCH</code>. Each component is a
+decimal number from 0 through 65534 without leading zeroes.</p>
+<p>The major component of <code>minimumDbtoolsVersion</code> is at least 1. The host must have the
+same major version and a version that is not lower. A project that references the Tool
+SDK needs the SDK version or a later one with the same major number.</p>
+<h3 id="which-combinations-are-valid">Which combinations are valid?</h3>
+<ul>
+<li>A manifest with <code>moduleType</code> must declare a ribbon command, settings or a pack, or its
+module must register a hook.</li>
+<li>A manifest without <code>moduleType</code> must have a <code>panel</code> and at least one ribbon command. It
+can omit <code>settingsPacks</code> or use <code>[]</code>. Omit <code>settings</code>.</li>
+</ul>
 <h2 id="options">OPTIONS</h2>
 <h3 id="manifest">Manifest</h3>
 <table>
@@ -140,7 +151,7 @@ and Sandbox view model types.</p>
 </tr>
 <tr>
 <td><code>assembly</code></td>
-<td>Required simple name of the compiling tool assembly. Omit the <code>.dll</code> suffix, path and assembly qualification.</td>
+<td>Required simple name of the compiling tool assembly, without the <code>.dll</code> suffix, a path or an assembly qualification.</td>
 </tr>
 <tr>
 <td><code>toolVersion</code></td>
@@ -152,11 +163,11 @@ and Sandbox view model types.</p>
 </tr>
 <tr>
 <td><code>order</code></td>
-<td>Required integer module registration order within the shipped or drop-in set.</td>
+<td>Required integer. Sets the registration order of modules within the shipped or drop-in set.</td>
 </tr>
 <tr>
 <td><code>reload</code></td>
-<td><code>strict</code> by default. Set <code>restart-only</code> to apply changes to this tool at Revit startup.</td>
+<td><code>strict</code> by default, or <code>restart-only</code>. See <a href="#reload-policy">Reload policy</a>.</td>
 </tr>
 <tr>
 <td><code>moduleType</code></td>
@@ -164,7 +175,7 @@ and Sandbox view model types.</p>
 </tr>
 <tr>
 <td><code>panel</code></td>
-<td>Required for ribbon commands and settings packs. Use the exact, nonblank panel title.</td>
+<td>Required for ribbon commands and settings packs. The exact, nonblank panel title.</td>
 </tr>
 <tr>
 <td><code>tool</code></td>
@@ -172,24 +183,27 @@ and Sandbox view model types.</p>
 </tr>
 <tr>
 <td><code>sandboxWindows</code></td>
-<td>Optional sequence of Sandbox catalog entries. The Sandbox opens windows of the shipped tools.</td>
+<td>Optional sequence of Sandbox catalog entries. Sandbox opens the windows of shipped tools.</td>
 </tr>
 </tbody>
 </table>
-<p>A moduleless manifest requires a <code>panel</code> and at least one ribbon command.
-A manifest with <code>moduleType</code> must declare a ribbon command, settings or a
-pack, or the module must register a hook.</p>
-<p><strong>Reload Tools</strong> verifies that a strict tool's previous context and assemblies
-leave memory before it activates a replacement. A <code>restart-only</code> tool keeps
-its version for the session. Its commands tell the user to restart Revit in the
-tooltip.</p>
-<p><code>ToolRegistry.PanelNames</code> lists product and shipped panels in ordinal name
-order, with <strong>dbtools Services</strong> after the other shipped panels. It then
-lists panels used only by drop-ins in case-insensitive name order and
-places <strong>dbtools Settings</strong> last. The ribbon and Settings use this order.
-App reserves <strong>dbtools Settings</strong> for shipped tools.</p>
+<h3 id="reload-policy">Reload policy</h3>
+<ul>
+<li><strong><code>strict</code></strong>: <strong>Reload Tools</strong> activates a replacement only after the earlier context
+and assemblies of the tool have left memory.</li>
+<li><strong><code>restart-only</code></strong>: the tool keeps its version for the session. A tooltip on its
+commands tells the user to restart Revit.</li>
+</ul>
+<h3 id="panel-order">Panel order</h3>
+<p>The ribbon and Settings use the order of <code>ToolRegistry.PanelNames</code>:</p>
+<ol>
+<li>Product and shipped panels, in ordinal name order.</li>
+<li><strong>dbtools Services</strong>.</li>
+<li>Panels that only drop-in tools use, in case-insensitive name order.</li>
+<li><strong>dbtools Settings</strong>. App reserves this panel for shipped tools.</li>
+</ol>
 <h3 id="ribbon-commands">Ribbon commands</h3>
-<p>Each <code>tool.ribbonTools</code> entry supplies the following fields.</p>
+<p>Each <code>tool.ribbonTools</code> entry has these fields.</p>
 <table>
 <thead>
 <tr>
@@ -200,11 +214,11 @@ App reserves <strong>dbtools Settings</strong> for shipped tools.</p>
 <tbody>
 <tr>
 <td><code>internalName</code></td>
-<td>Required unique command ID. Warning definitions use this ID.</td>
+<td>Required unique command ID. Warnings refer to this ID.</td>
 </tr>
 <tr>
 <td><code>commandType</code></td>
-<td>Required fully qualified <code>ToolCommand</code> subclass in the declared assembly. The class is public and concrete and has a public parameterless constructor. It declares no <code>TransactionAttribute</code> and implements neither <code>IExternalCommand</code> nor <code>IExternalCommandAvailability</code>, including inherited interfaces.</td>
+<td>Required fully qualified name of the <a href="#command-class">command class</a> in the declared assembly.</td>
 </tr>
 <tr>
 <td><code>displayText</code>, <code>tooltip</code></td>
@@ -212,7 +226,7 @@ App reserves <strong>dbtools Settings</strong> for shipped tools.</p>
 </tr>
 <tr>
 <td><code>iconBaseKey</code></td>
-<td>Required base key of the embedded icon.</td>
+<td>Required base key of the embedded PNG icon.</td>
 </tr>
 <tr>
 <td><code>order</code></td>
@@ -220,7 +234,7 @@ App reserves <strong>dbtools Settings</strong> for shipped tools.</p>
 </tr>
 <tr>
 <td><code>runProfile</code></td>
-<td><code>InlineUi</code> by default, or <code>QueuedModeless</code> for a command that starts <code>ForceQueue</code> work to run after <code>RunAsync</code> returns. Awaiting that work in <code>RunAsync</code> blocks Revit. The run ends when <code>RunAsync</code> completes.</td>
+<td><code>InlineUi</code> by default, or <code>QueuedModeless</code>. See <a href="#run-profile">Run profile</a>.</td>
 </tr>
 <tr>
 <td><code>controlKind</code></td>
@@ -228,7 +242,7 @@ App reserves <strong>dbtools Settings</strong> for shipped tools.</p>
 </tr>
 <tr>
 <td><code>group</code></td>
-<td>Required nonblank name for grouped controls.</td>
+<td>Required nonblank name for every kind except <code>PushButton</code>.</td>
 </tr>
 <tr>
 <td><code>groupDisplayText</code>, <code>groupTooltip</code>, <code>groupIconBaseKey</code></td>
@@ -236,23 +250,36 @@ App reserves <strong>dbtools Settings</strong> for shipped tools.</p>
 </tr>
 </tbody>
 </table>
-<p>App assigns one native slot to each command, including each group member.
-Slots are assigned in tool admission order, then by ordinal command ID
-within each tool. A tool with no ribbon commands uses zero slots.
-App reads and checks each tool's embedded PNG ribbon icons before
-assigning slots. App skips a tool when an icon is missing or fails the
-PNG format check, or when its commands exceed the available slots.
-App decodes the saved icon data when Revit renders the ribbon.
-App's slot class implements both native command
-interfaces and declares <code>TransactionMode.Manual</code>. Tool activation rejects
-a command class that implements a native interface or declares a
-transaction attribute.</p>
-<p>Supply no group fields for a <code>PushButton</code>. App groups items by panel,
-control kind and group name, then sorts by <code>order</code>. The first ordered split
-item supplies the initial button label and icon. A stacked group has two
-or three items. A pulldown takes the first supplied group value for each
-field. It falls back to the first item's label and the first available
-item tooltip and icon.</p>
+<p>A <code>PushButton</code> takes none of the four group fields.</p>
+<h4 id="command-class">Command class</h4>
+<p>The class derives from Core's <code>ToolCommand</code>. It is public and concrete and has a public
+parameterless constructor. App supplies the native Revit command itself, so the class:</p>
+<ul>
+<li>declares no <code>TransactionAttribute</code>. App's own class uses <code>TransactionMode.Manual</code>.</li>
+<li>implements neither <code>IExternalCommand</code> nor <code>IExternalCommandAvailability</code>, also not
+through an inherited interface.</li>
+</ul>
+<p>The build and the loader both check these rules.</p>
+<h4 id="run-profile">Run profile</h4>
+<p>Use <code>QueuedModeless</code> for a command that starts <code>ForceQueue</code> work to run after <code>RunAsync</code>
+returns. Do not await that work in <code>RunAsync</code>, because that blocks Revit. The run ends
+when <code>RunAsync</code> completes.</p>
+<h4 id="groups">Groups</h4>
+<p>App groups items by panel, control kind and group name, then sorts them by <code>order</code>.</p>
+<ul>
+<li><strong>Split button</strong>: the first item supplies the initial label and icon.</li>
+<li><strong>Stack</strong>: the group needs two or three items.</li>
+<li><strong>Pulldown</strong>: each group field takes the first value that an item supplies. Without
+one, the label comes from the first item, and the tooltip and icon from the first item
+that has them.</li>
+</ul>
+<h4 id="native-slots">Native slots</h4>
+<p>A <em>slot</em> is a generated class that connects a ribbon button to Revit.
+It implements <code>IExternalCommand</code> and <code>IExternalCommandAvailability</code>.
+Each command takes one slot, including each member of a group. App assigns slots
+as it admits tools, by ordinal command ID within a tool.</p>
+<p>App reads and checks the icons of a tool before it assigns slots, and decodes them when
+Revit draws the ribbon.</p>
 <h3 id="settings">Settings</h3>
 <table>
 <thead>
@@ -276,7 +303,7 @@ item tooltip and icon.</p>
 </tr>
 <tr>
 <td>Pack <code>warnings</code></td>
-<td>Declare exactly one warning when supplying both flag delegates. Supply both delegates together. Without them, omit warnings. Registration throws if the pack declares a warning without delegates.</td>
+<td>One warning with two flag delegates, or none. See below.</td>
 </tr>
 <tr>
 <td>Warning <code>id</code>, <code>title</code> and <code>message</code></td>
@@ -288,7 +315,11 @@ item tooltip and icon.</p>
 </tr>
 </tbody>
 </table>
+<p>A pack with a warning needs both flag delegates, the getter and the setter, at
+registration. A pack without them must omit <code>warnings</code>. Registration throws on any other
+combination. See <a href="../developing/settings-packs.html">Settings Packs</a>.</p>
 <h3 id="sandbox-windows">Sandbox windows</h3>
+<p>Each <code>sandboxWindows</code> entry has these fields.</p>
 <table>
 <thead>
 <tr>
@@ -343,7 +374,37 @@ item tooltip and icon.</p>
 </tr>
 </tbody>
 </table>
+<h2 id="diagnostics">DIAGNOSTICS</h2>
+<h3 id="at-compile-time">At compile time</h3>
+<p><code>ToolManifestGenerator</code> reports every error as <code>DBTM001</code>, with the file, line and key. It
+also checks the declared types and XAML resource names against the tool assembly and its
+references. An IDE design-time build leaves out some Revit code, so it skips the type
+checks. The regular build does them.</p>
+<h3 id="at-staged-product-validation">At staged-product validation</h3>
+<p><code>BuildAll</code> reads the manifests from the staged DLLs. It checks:</p>
+<ul>
+<li>The Revit year, and the minimum version against staged Core. The error names the DLL and
+the incompatible values.</li>
+<li>That each manifest under <code>src/Tools/</code> matches a staged one, by path and content hash.</li>
+<li>That tool IDs, module types and command names are unique across the shipped set.</li>
+<li>That each warning target names a shipped command.</li>
+<li>The module and command classes, the embedded icons, and the XAML resources and view
+model types of Sandbox windows.</li>
+</ul>
+<h3 id="at-revit-startup">At Revit startup</h3>
+<p>App skips a tool that fails discovery or registration. The log names the tool or DLL path,
+the stage and the cause. A banner after startup names the log folder. App also skips a
+tool in these cases:</p>
+<ul>
+<li>An icon is missing or is not a PNG.</li>
+<li>The commands exceed the free slots.</li>
+<li>A stack has fewer than two or more than three items, even if one tool owns it.
+App skips the most recently admitted tool whose removal leaves a valid stack.
+If no such removal works, App skips the last contributor.</li>
+</ul>
+<p>Sandbox validates the tool DLLs present in its candidate.</p>
 <h2 id="examples">EXAMPLES</h2>
+<p>Check the manifests of all shipped tools for one year:</p>
 <pre><code class="lang-bash">dotnet build build/Build.proj -p:RevitYear=2026
 </code></pre>
 <h2 id="see-also">SEE ALSO</h2>

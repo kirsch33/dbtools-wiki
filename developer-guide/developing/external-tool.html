@@ -84,7 +84,7 @@
 <h1 id="standalone-tools">Standalone tools</h1>
 
 <h2 id="name">NAME</h2>
-<p>standalone tools - build and reload a Revit command with the dbtools SDK</p>
+<p>standalone tools - build a Revit command with the dbtools SDK</p>
 <h2 id="synopsis">SYNOPSIS</h2>
 <pre><code class="lang-text">dotnet new dbtools-tool --revit 2026 -n Site.Tools
 Site.Tools/Site.Tools.csproj
@@ -93,21 +93,39 @@ Site.Tools/SelectWalls.cs
 Site.Tools/Assets/dbtools_icon.png
 Site.Tools/bin/Release/net10.0-windows/Site.Tools/Site.Tools.dll
 </code></pre>
+<h2 id="description">DESCRIPTION</h2>
+<p>A standalone tool is a .NET project outside the dbtools repository. It adds
+commands to the <strong>dbtools</strong> tab in Revit. The project has three main parts: a
+command class, a <code>manifest.yml</code> that describes the tool and its buttons, and a
+PNG icon.</p>
+<p>Two packages do the setup. The template package creates the project. The SDK
+package, one for each Revit year, supplies the references, compiles the
+manifest and checks the result. The build writes one tool folder. Copy that
+folder into the user profile and choose <strong>Reload Tools</strong>: the button appears
+while Revit runs.</p>
+<p>The steps below build a tool that selects the walls in a view.
+<a href="#extend-the-tool">Extend the tool</a> then adds libraries, model changes and
+windows. For a tool inside the dbtools repository, see
+<a href="https://dbtools.greatwhitelab.net/developer-guide/developing/new-tool-guide.html">Creating a Tool</a>.</p>
 <h2 id="prerequisites">PREREQUISITES</h2>
-<p>Build on Windows or Linux with the .NET 10 SDK. Run the command in
-Revit with dbtools installed. Use the installed Revit year and dbtools
-version. The example uses Revit 2026 and dbtools 1.2.0.</p>
-<p>Download <code>dbtools.ToolTemplates.1.2.0.nupkg</code> and
-<code>dbtools.ToolSdk.Revit2026.1.2.0.nupkg</code> from the same release. Verify
-their SHA-256 hashes against <code>SHA256SUMS</code>. Put both in a directory
-named <code>feed</code> below an empty working directory. For Revit 2027, use the
-2027 SDK package, pass <code>--revit 2027</code> and copy the tool to <code>tools\2027\</code>.
-To build for both years, use a separate working directory for each year.</p>
+<ul>
+<li>To build: Windows or Linux with the .NET 10 SDK.</li>
+<li>To run: Revit with dbtools installed. Use packages for that Revit year and
+dbtools version. The example uses Revit 2026 and dbtools 1.2.0.</li>
+<li>From one dbtools release: <code>dbtools.ToolTemplates.1.2.0.nupkg</code> and
+<code>dbtools.ToolSdk.Revit2026.1.2.0.nupkg</code>. Check their SHA-256 hashes against
+<code>SHA256SUMS</code>.</li>
+</ul>
+<p>For Revit 2027, use the 2027 SDK package, <code>--revit 2027</code> and the folder
+<code>tools\2027\</code>. To build for both years, use one working directory for each
+year.</p>
 <h2 id="steps">STEPS</h2>
 <ol>
-<li><p>Install the template once for both years. Skip the install command
-if this version is already installed. Create the project in the
-working directory for the target year.</p>
+<li><p>Make an empty working directory. Put both packages in a directory named
+<code>feed</code> inside it.</p>
+</li>
+<li><p>In the working directory, install the template and create the project. The
+template covers both years, so install each version once.</p>
 <pre><code class="lang-sh">dotnet new install ./feed/dbtools.ToolTemplates.1.2.0.nupkg
 dotnet new dbtools-tool --revit 2026 -n Site.Tools
 </code></pre>
@@ -116,56 +134,97 @@ dotnet new dbtools-tool --revit 2026 -n Site.Tools
 <pre><code class="lang-sh">dotnet restore Site.Tools --source ./feed --source https://api.nuget.org/v3/index.json
 dotnet build Site.Tools -c Release --no-restore
 </code></pre>
-<p>The compiler reads <code>manifest.yml</code>. Its <code>assembly</code> must match the DLL
-name without the extension. The SDK embeds the manifest, checks the
-command type and writes the tool folder.</p>
+<p>The tool folder is <code>Site.Tools/bin/Release/net10.0-windows/Site.Tools/</code>.</p>
 </li>
-<li><p>Copy the entire <code>Site.Tools</code> folder under <code>bin/Release/net10.0-windows/</code>
-to <code>%APPDATA%\dbtools\tools\2026\</code> on the Revit computer. The result is
-<code>%APPDATA%\dbtools\tools\2026\Site.Tools\Site.Tools.dll</code>.
-Copy only that folder. Revit and dbtools supply the host assemblies.</p>
+<li><p>Copy that folder, and nothing else from <code>bin</code>, to
+<code>%APPDATA%\dbtools\tools\2026\</code> on the Revit computer. The result is
+<code>%APPDATA%\dbtools\tools\2026\Site.Tools\Site.Tools.dll</code>.</p>
 </li>
-<li><p>Open a model view with walls. On the <strong>dbtools</strong> tab, open the
-<strong>Settings</strong> arrow and choose <strong>Reload Tools</strong>. On the <strong>Local Tools</strong>
-panel, choose <strong>Select Walls</strong>.
-The command selects walls in the active view. It leaves the existing
-selection intact when it finds none.</p>
+<li><p>In Revit, open a model view with walls. On the <strong>dbtools</strong> tab, open the
+<strong>Settings</strong> arrow and choose <strong>Reload Tools</strong>.</p>
+</li>
+<li><p>On the <strong>Local Tools</strong> panel, choose <strong>Select Walls</strong>. The command selects
+the walls in the active view. If there are none, a banner says so and the
+selection stays as it is.</p>
 </li>
 </ol>
-<h3 id="select-floors-instead">Select floors instead</h3>
-<p>In <code>SelectWalls.cs</code>, replace <code>typeof(Wall)</code> with <code>typeof(Floor)</code> and
-update the two messages. Change <code>displayText</code> and <code>tooltip</code> in
-<code>manifest.yml</code> to describe floors. Keep <code>id</code>, <code>internalName</code> and
-<code>commandType</code>. Set <code>toolVersion</code> to <code>1.0.1</code>. Build again, replace the tool
-folder and use <strong>Reload Tools</strong>. Check the command on a floor plan.</p>
+<p>If the button does not appear, see <a href="#check">CHECK</a>.</p>
+<h3 id="change-the-tool-and-reload-it">Change the tool and reload it</h3>
+<ol>
+<li>In <code>SelectWalls.cs</code>, replace <code>typeof(Wall)</code> with <code>typeof(Floor)</code> and update
+the two messages.</li>
+<li>In <code>manifest.yml</code>, change <code>displayText</code> and <code>tooltip</code> to describe floors.
+Set <code>toolVersion</code> to <code>1.0.1</code>. Keep <code>id</code>, <code>internalName</code> and <code>commandType</code>.</li>
+<li>Build again, replace the whole tool folder and choose <strong>Reload Tools</strong>.</li>
+<li>Choose the command on a floor plan.</li>
+</ol>
+<p>In <code>manifest.yml</code>, <code>assembly</code> must match the DLL name without <code>.dll</code>.
+<a href="https://dbtools.greatwhitelab.net/developer-guide/reference/manifest-yml.html">Manifest keys</a>
+lists every key.</p>
+<h2 id="extend-the-tool">EXTEND THE TOOL</h2>
 <h3 id="add-a-library">Add a library</h3>
-<p>Reference a private managed C# library with <code>ProjectReference</code> or
-<code>PackageReference</code>. Restore again after editing references. The SDK
-copies private DLLs beside the tool DLL. Replace the whole folder on
-update to drop unused DLLs. A helper that references the Tool SDK sets
-<code>DBT_IsToolHelper</code> to <code>true</code> in its project. It needs no manifest.
-The SDK checks the tool folder, including helper DLLs, against the
-tool's reload policy and the SDK reference assemblies. Revit checks it
-against the installed assemblies and other tools at load time.</p>
+<ol>
+<li>Reference a private managed library with <code>ProjectReference</code> or
+<code>PackageReference</code>, and restore again.</li>
+<li>Build. The SDK copies the private DLLs beside the tool DLL.</li>
+<li>Replace the whole tool folder, so that unused DLLs go away.</li>
+</ol>
+<p>A helper project that references the Tool SDK sets <code>DBT_IsToolHelper</code> to
+<code>true</code>. It needs no manifest.</p>
+<p>Do not add the NuGet packages of these libraries. The host supplies them, and a
+second copy defines the same types again:</p>
+<table>
+<thead>
+<tr>
+<th>Library</th>
+<th>Supplied by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Microsoft.Extensions.Logging.Abstractions</code>, <code>Microsoft.Extensions.DependencyInjection</code> and its <code>Abstractions</code></td>
+<td><code>dbtools.Presentation</code></td>
+</tr>
+<tr>
+<td><code>CommunityToolkit.Mvvm</code>, <code>CSharpFunctionalExtensions</code></td>
+<td><code>dbtools.Core</code></td>
+</tr>
+<tr>
+<td><code>Microsoft.Extensions.Logging</code></td>
+<td>Private to the host. Use the abstractions.</td>
+</tr>
+</tbody>
+</table>
+<p>The MVVM source generators are not included. Write properties and
+<code>RelayCommand</code> instances in code.</p>
+<p>The build checks the tool folder and its helper DLLs against the SDK references
+and the tool's reload policy. In Revit, dbtools checks the folder against the
+installed assemblies and the other tools.</p>
 <h3 id="use-host-services">Use host services</h3>
-<p><code>context.Resolve&lt;T&gt;()</code> returns services of the command run, such as
-<code>ITransactionRunner</code>. They end when <code>RunAsync</code> completes.
-<code>context.Tool.Resolve&lt;T&gt;()</code> returns services of the loaded tool, such as
-<code>NotificationBannerService</code>, <code>ToolWindowFactory</code> and
-<code>IAppRunScopeFactory</code>. They end when the tool unloads.
+<table>
+<thead>
+<tr>
+<th>Call</th>
+<th>Services</th>
+<th>They end</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>context.Resolve&lt;T&gt;()</code></td>
+<td>The command run, such as <code>ITransactionRunner</code></td>
+<td>When <code>RunAsync</code> completes</td>
+</tr>
+<tr>
+<td><code>context.Tool.Resolve&lt;T&gt;()</code></td>
+<td>The loaded tool, such as <code>NotificationBannerService</code>, <code>ToolWindowFactory</code> and <code>IAppRunScopeFactory</code></td>
+<td>When the tool unloads</td>
+</tr>
+</tbody>
+</table>
+<p>Do not keep <code>ICommandContext</code> after <code>RunAsync</code>.
 <a href="https://dbtools.greatwhitelab.net/developer-guide/developing/modularity.html#service-lifetimes">Service lifetimes</a>
-lists the services by need. Do not keep <code>ICommandContext</code> after <code>RunAsync</code>.</p>
-<p>The SDK package supplies references for the Revit API, <code>dbtools.Core</code> and
-<code>dbtools.Presentation</code>. The host supplies these assemblies at run time.
-These assemblies also contain the public types of:</p>
-<ul>
-<li><code>dbtools.Presentation</code>: <code>Microsoft.Extensions.Logging.Abstractions</code>,
-<code>Microsoft.Extensions.DependencyInjection</code> and its <code>Abstractions</code>.</li>
-<li><code>dbtools.Core</code>: <code>CommunityToolkit.Mvvm</code> and <code>CSharpFunctionalExtensions</code>.</li>
-</ul>
-<p>Do not add the NuGet packages of these libraries or <code>Microsoft.Extensions.Logging</code>,
-which define the same types again. The MVVM source generators are not included:
-write properties and <code>RelayCommand</code> instances in code.</p>
+lists the services by need.</p>
 <p>A command requires an open document. For a command that runs without one,
 override <code>RequiresActiveDocument</code> to return <code>false</code>.</p>
 <h3 id="change-the-model">Change the model</h3>
@@ -254,14 +313,10 @@ keys. Omit <code>x:Class</code>. This is <code>Views/Report.xaml</code>.</p>
 <pre><code class="lang-xml">&lt;EmbeddedResource Include=&quot;Views/Report.xaml&quot;
                   LogicalName=&quot;dbtools.ToolViews.Site.Tools.Report.xaml&quot; /&gt;
 </code></pre>
-<p>A button with <code>ButtonCommandCloseBehavior.DialogResult</code> closes the
-window. To run a command first, set <code>ButtonCommandCloseBehavior.Command</code>
-on it and leave <code>Button.Command</code> unset.</p>
 </li>
 <li><p>Create the window with <code>ToolWindowFactory</code> and show it. This code
 continues <code>SelectWalls.cs</code> with the view model
-<code>public sealed record ReportViewModel(string Summary);</code>. The session owns
-the view scope.</p>
+<code>public sealed record ReportViewModel(string Summary);</code>.</p>
 <pre><code class="lang-csharp">using dbtools.Core.Tools.Modules.Catalog;
 using dbtools.Core.UI.Windows.ToolWindows;
 using dbtools.Presentation.ToolWindows;
@@ -283,26 +338,32 @@ finally
 </code></pre>
 </li>
 </ol>
-<p>The build does not check raw XAML content. The factory checks and parses it
-when it creates the session. It throws on a fault, and the command run writes
-the fault to the dbtools log.</p>
-<p>Register converters, template selectors and behaviors on the <code>ToolViewScope</code>
+<p>Rules for the view:</p>
+<ul>
+<li>A button with <code>ButtonCommandCloseBehavior.DialogResult</code> closes the window. To
+run a command first, set <code>ButtonCommandCloseBehavior.Command</code> on it and leave
+<code>Button.Command</code> unset.</li>
+<li>The build does not check raw XAML content. The factory parses it when it
+creates the session. A fault stops the command and goes to the dbtools log.</li>
+<li>Register converters, template selectors and behaviors on the <code>ToolViewScope</code>
 that <code>CreateViewScope</code> returns. Use them in the view with
-<code>{tool:ToolViewPart Key}</code> and <code>tool:ToolView.Behaviors</code>.
-<a href="https://dbtools.greatwhitelab.net/developer-guide/architecture/theme-system.html#scoped-view-parts">Scoped view parts</a>
-describes both. Keep tool objects out of static
-host events and thread-local storage. Read embedded assets through
-<code>Assembly.GetManifestResourceStream</code>. The loader reads DLLs from memory.</p>
-<p><a href="https://dbtools.greatwhitelab.net/developer-guide/architecture/theme-system.html#layout-keys">Theme system</a>
-lists the layout keys and rules.
+<code>{tool:ToolViewPart Key}</code> and <code>tool:ToolView.Behaviors</code>. See
+<a href="https://dbtools.greatwhitelab.net/developer-guide/architecture/theme-system.html#scoped-view-parts">Scoped view parts</a>.</li>
+<li>Read embedded assets through <code>Assembly.GetManifestResourceStream</code>. The
+loader reads DLLs from memory, so they have no file location.</li>
+<li>Keep tool objects out of static host events and thread-local storage. They
+would keep the tool in memory after a reload.</li>
+</ul>
+<p><a href="https://dbtools.greatwhitelab.net/developer-guide/architecture/theme-layout-and-controls.html#layout-keys">Theme layout and controls</a>
+lists the layout keys.
 <a href="https://dbtools.greatwhitelab.net/developer-guide/developing/modularity.html#tool-window-sessions">Tool-window sessions</a>
-describes the session.</p>
+describes the session, which owns the view scope.</p>
 <h3 id="keep-a-window-open">Keep a window open</h3>
 <p>A modeless window outlives the command run. Create a run scope for the
 window and dispose it with the session. Its services queue their work until
 Revit can run it. The command keeps the default <code>runProfile</code>.</p>
 <p>Give the window its own view, here <code>Views/Palette.xaml</code>. Bind its action
-button to a view model command and leave out
+button to a view model command. Leave out
 <code>ButtonCommandCloseBehavior.DialogResult</code>, which closes the window.</p>
 <pre><code class="lang-csharp">using dbtools.Core.Revit.Execution.RunScope;
 
@@ -364,8 +425,8 @@ public sealed class PaletteViewModel(IRevitCallGate gate,
 <p>Inside the gate call, <code>RunInDocumentAsync</code> runs at once and <code>GetResult</code> does not
 wait. Outside it, <code>await</code> the task instead.</p>
 <h2 id="check">CHECK</h2>
-<p>Remove <code>toolVersion</code> temporarily and rebuild. The compiler reports
-<code>DBTM001</code> with the manifest key. Restore the version and build again.</p>
+<p>To see a build check work, remove <code>toolVersion</code> and rebuild. The compiler
+reports <code>DBTM001</code> with the manifest key. Restore the version and build again.</p>
 <table>
 <thead>
 <tr>

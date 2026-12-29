@@ -84,33 +84,38 @@
 <h1 id="dbtools.recordset">dbtools.RecordSet</h1>
 
 <h2 id="name">NAME</h2>
-<p>dbtools.RecordSet - the assembly behind Record Set</p>
+<p>dbtools.RecordSet - plan and build Revit and CAD archive packages</p>
 <h2 id="synopsis">SYNOPSIS</h2>
-<pre><code class="lang-text">source    src/Tools/Experimental/RecordSet/        (manifest.yml)
+<pre><code class="lang-text">source    src/Tools/Experimental/RecordSet/ (manifest.yml)
 assembly  dbtools.RecordSet
 entry     RecordSetToolModule
-command   RecordSetCommand                         (run profile InlineUi)
+command   RecordSetCommand (InlineUi)
 views     App/Views/RecordSetWindow.xaml, Features/ManageItems/Views/ManageItemsWindow.xaml
 views     App/Views/RecordSetStepHeader.xaml, App/Views/RecordSetStatusFooter.xaml
-settings  Tools.RecordSet                          (pack testing.record_set, Settings/Views/RecordSetSettingsView.xaml)
-policy    Policies/recordset_policy.json           (dbtools.ToolConfigs.RecordSet.recordset_policy.json)
-script    Features/Operations/Cad/CoreConsole/Scripts/rs_xrefs.lsp   (dbtools.ToolCad.RecordSet.rs_xrefs.lsp)
+settings  Tools.RecordSet (pack testing.record_set, Settings/Views/RecordSetSettingsView.xaml)
+policy    Policies/recordset_policy.json (dbtools.ToolConfigs.RecordSet.recordset_policy.json)
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p><code>RecordSetCommand</code> opens the modal <strong>Record Set</strong> window from
-<code>RecordSetWindowComposer</code> in the command run scope. The window builds an
-<code>ExecutionPlan</code>, an ordered list
-of <code>PlanItem</code> records, and shows it as a tree. Planning reads files, Revit
-<code>TransmissionData</code> and Core Console listings, and writes nothing to the
-target. <code>ExecutionPlanExecutor</code> runs the plan and is the only writer there. The
-<a href="../../../user-guide/tools/recordset.html">user page</a> describes the behavior.</p>
+<p>Record Set copies Revit host models and policy-eligible linked files into a
+target directory, repaths Revit links, and applies selected CAD options. CAD
+repathing and binding are optional.</p>
+<p><code>RecordSetCommand</code> opens the modal <strong>Record Set</strong> window through
+<code>RecordSetWindowComposer</code>. <code>PlanningService</code> and <code>PreviewPlanBuilder</code> inspect
+source files, Revit <code>TransmissionData</code>, and AutoCAD Xref graphs to build an
+immutable <code>ExecutionPlan</code> (an ordered list of <code>PlanItem</code> records) without
+writing to the target. <code>ExecutionPlanExecutor</code> is the sole target writer: it
+validates preconditions, locks the target, runs the items, verifies archived
+CAD drawings, writes a JSON manifest, and releases the lock.</p>
+<p>See the <a href="../../../user-guide/tools/recordset.html">user page</a> for user workflow
+and <a href="recordset-cad.html">Record Set Core Console and CAD</a> for AutoCAD Core
+Console integration, Xref repath, Bind All, and CAD tests.</p>
 <h2 id="structure">STRUCTURE</h2>
 <p>Paths are under <code>src/Tools/Experimental/RecordSet/</code>.</p>
 <table>
 <thead>
 <tr>
 <th>Path</th>
-<th>Contents</th>
+<th>Owner</th>
 </tr>
 </thead>
 <tbody>
@@ -120,139 +125,120 @@ target. <code>ExecutionPlanExecutor</code> runs the plan and is the only writer 
 </tr>
 <tr>
 <td><code>App/ViewModels/</code></td>
-<td>The view model projects the current workflow step. <code>RecordSetPreviewSyncCoordinator</code> runs the preview 350 ms after the last change.</td>
+<td>Projects workflow steps. <code>RecordSetPreviewSyncCoordinator</code> debounces preview refreshes by 350 ms.</td>
 </tr>
 <tr>
 <td><code>App/Views/</code></td>
-<td>The raw header and footer inherit the main view model. The window scope supplies the footer's <code>BytesToHuman</code> converter.</td>
+<td>Header and footer inherit the main view model. The window scope supplies <code>BytesToHuman</code>.</td>
 </tr>
 <tr>
 <td><code>Features/Domain/</code></td>
-<td><code>SourceFile</code>, <code>HostModel</code>, <code>PlanContext</code>, <code>ExecutionPlan</code>, the plan items and <code>PlanMessage</code>.</td>
+<td><code>SourceFile</code>, <code>HostModel</code>, <code>PlanContext</code>, <code>ExecutionPlan</code>, plan item records, and <code>PlanMessage</code>.</td>
 </tr>
 <tr>
 <td><code>Features/Planning/</code></td>
-<td><code>HostImporter</code>, <code>PlanningService</code>, <code>TargetPathRules</code>, <code>CadXrefDiscovery</code>, <code>PlanningLimits</code>, and the <code>Preview/</code> builders.</td>
+<td><code>HostImporter</code>, <code>PlanningService</code>, <code>TargetPathRules</code>, <code>CadXrefDiscovery</code>, <code>PlanningLimits</code>, and <code>Preview/</code> builders.</td>
 </tr>
 <tr>
 <td><code>Features/Execution/</code></td>
-<td><code>ExecutionPlanExecutor</code>, and <code>PlanExecutionWorkflow</code>, which owns the overlay and the result alert.</td>
+<td><code>ExecutionPlanExecutor</code>, plus <code>PlanExecutionWorkflow</code> (overlay and result alert).</td>
 </tr>
 <tr>
 <td><code>Features/Operations/</code></td>
-<td><code>SafeFileSystemOperations</code>, <code>RevitOperations</code>, and <code>Cad/</code> with <code>CadPreviewer</code>, <code>CadExecutor</code> and <code>CoreConsole/</code>.</td>
+<td><code>SafeFileSystemOperations</code>, <code>RevitOperations</code>, and <code>Cad/</code> (<code>CadPreviewer</code>, <code>CadExecutor</code>, <code>CoreConsole/</code>).</td>
 </tr>
 <tr>
 <td><code>Features/Policy/</code></td>
-<td><code>PolicyReader</code>, <code>FilePolicyEvaluator</code> and <code>PolicyGlobMatcher</code>.</td>
+<td><code>PolicyReader</code>, <code>FilePolicyEvaluator</code>, and <code>PolicyGlobMatcher</code>.</td>
 </tr>
 <tr>
 <td><code>Settings/</code></td>
-<td><code>RecordSetSettings</code> holds <code>CoreConsolePath</code>. <code>RecordSetSettingsContext</code> validates the edit from <code>RecordSetSettingsView.xaml</code>.</td>
+<td><code>RecordSetSettings</code> (<code>CoreConsolePath</code>) and <code>RecordSetSettingsContext</code> for <code>RecordSetSettingsView.xaml</code>.</td>
 </tr>
 <tr>
 <td><code>Features/Metadata/</code>, <code>Features/ManageItems/</code></td>
-<td>The name catalogs. The view model applies the <code>CatalogEdit</code> lists of <code>MetadataCatalogWorkflow</code>. The Manage Items session owns its view scope.</td>
+<td>Discipline and building catalogs. The view model applies <code>CatalogEdit</code> lists from <code>MetadataCatalogWorkflow</code>.</td>
 </tr>
 </tbody>
 </table>
-<p><code>RecordSetWindowSession</code> and <code>ManageItemsWindowSession</code> read their scope ID
+<p><code>RecordSetWindowSession</code> and <code>ManageItemsWindowSession</code> read their scope IDs
 from the compiled tool manifest.</p>
 <h2 id="contracts">CONTRACTS</h2>
-<ol>
+<h3 id="planning-and-policy">Planning and policy</h3>
+<ul>
 <li><strong>Common links.</strong> <code>PlanningService.BuildContext</code> counts links by
-<code>ExternalReferenceKey</code>: the full path from
-<code>WindowsPathOperations.NormalizeCaseFullPath</code>, and the <code>LinkType</code>. A key
-that occurs twice or more is common, and
-<code>TargetPathRules.ComputeLinkTargetPath</code> puts it in <code>Common Linked Files</code>.
-<code>PlanningWorkflowTests</code> and <code>TargetPathRulesTests</code> check this.</li>
-<li><strong>Destinations.</strong> <code>PreviewDestinationAllocator</code> keeps one source for each
-destination. Another source gets <code>name (n).ext</code>, with the lowest free n
-from 2, and the plan gets a Warning.
-<code>PreviewDestinationAllocatorTests</code> checks this.
-The planners publish a destination when they schedule its copy.
-<code>PreviewDestination.FileCopy</code> supplies a source file to the tree.
-<code>PreviewDestination.FolderCopy</code> supplies the fallback Xref folder.
-<code>PreviewPlanBuilderTests</code> compares the tree with the plan.</li>
-<li><strong>Embedded policy.</strong> <code>PolicyReader</code> reads only the embedded resource.
-<code>ValidatePolicy</code> throws for a policy that breaks its schema, and for a
-root that is not a drive path or a complete UNC share.
-<code>PolicyReaderTests</code> checks this.</li>
+<code>ExternalReferenceKey</code> (normalized path from
+<code>WindowsPathOperations.NormalizeCaseFullPath</code> and <code>LinkType</code>). A key seen
+twice or more goes under <code>Common Linked Files</code>
+(<code>TargetPathRules.ComputeLinkTargetPath</code>). <code>PlanningWorkflowTests</code> and
+<code>TargetPathRulesTests</code> check this.</li>
+<li><strong>Destinations.</strong> <code>PreviewDestinationAllocator</code> keeps one source per
+destination; collisions get <code>name (n).ext</code> starting at <code>2</code> and add a Warning
+(<code>PreviewDestinationAllocatorTests</code>). Planners publish
+<code>PreviewDestination.FileCopy</code> for files and <code>PreviewDestination.FolderCopy</code>
+for fallback Xref folders (<code>PreviewPlanBuilderTests</code>).</li>
+<li><strong>Embedded policy.</strong> <code>PolicyReader</code> reads only the embedded policy resource.
+<code>ValidatePolicy</code> throws on schema errors or roots that are neither a drive
+path nor a complete UNC share (<code>PolicyReaderTests</code>).</li>
 <li><strong>Preflight.</strong> <code>PlanningService.PreviewAsync</code> adds a Block when free space
-minus <code>max(TotalBytes, PredictedOutputBytes)</code> falls below <code>min_free_bytes</code>
-(10 GiB in the shipped policy). <code>PlanningWorkflowTests</code> checks this.
-Before the lock, <code>ValidatePreconditions</code> reloads the policy, checks the root
-and output paths, and applies the same rule to fresh free space.
-A failure writes no lock and no manifest. <code>ExecutionPlanExecutorTests</code>
-checks execution refusal.</li>
+minus <code>max(TotalBytes, PredictedOutputBytes)</code> is below <code>min_free_bytes</code>
+(10 GiB in the shipped policy; <code>PlanningWorkflowTests</code>). Before locking,
+<code>ValidatePreconditions</code> rejects plans with any Block message, reloads the
+policy, checks roots, output paths, CAD copy sources, relative CAD repath
+paths, and fresh free space. Failures write no lock and no manifest
+(<code>ExecutionPlanExecutorTests</code>).</li>
+</ul>
+<h3 id="target-writes-lock-and-revit-repath">Target writes, lock, and Revit repath</h3>
+<ul>
 <li><strong>Contained writes.</strong> <code>SafeFileSystemOperations</code> resolves junctions and
-other redirects before each containment check. A link resolution error
-refuses the path and identifies the link. A directory copy checks all
-selected destinations before creating folders or copying files.
-CAD and Revit items check
-their host path again directly before the adapter call. The check and
-the write are separate operations, so a path that changes between them
-is not caught. <code>SafeFileSystemOperationsTests</code> supplies file attributes
-and link targets at the filesystem boundary. Windows cases also check
-copy and manifest refusals through real junctions and symbolic links.</li>
-<li><strong>Lock and manifest.</strong> The lock uses <code>FileMode.CreateNew</code>. After the
-lock, the executor writes a manifest with the status <code>ok</code>, <code>cancelled</code>
-or <code>failed</code>, and always tries to release the lock. <code>cancelled</code> needs
-owner cancellation, and the window passes <code>CancellationToken.None</code>.
-<code>FailurePrecedence</code> rethrows a single failure, or throws an
-<code>AggregateException</code> of all failures, the first one first.
-<code>ExecutionPlanExecutorTests</code> checks this.</li>
-<li><strong>Bind All.</strong> The preview plans <code>CadBindAllItem</code> only when
-<code>CadXrefDiscovery.Refusals</code> is empty for the whole Xref graph. Before
-each bind, the executor lists the graph again. Direct Xrefs use the
-source paths from the preview. Nested Xrefs resolve from their parent
-drawings. A policy refusal or a change in names, saved paths or resolved
-files stops the bind. The plan fingerprint includes the nested paths.
-<code>PreviewPlanBuilderTests</code> and <code>PlanExecutionWorkflowTests</code> check this.</li>
-<li><strong>Core Console results.</strong> <code>CoreConsoleRuntime.RunScriptAsync</code> accepts a
-run only with exit code 0 and a result file whose JSON has <code>&quot;ok&quot;: true</code>.
-<code>CadExecutor</code> also requires <code>changed</code> to name every planned Xref, and
-<code>unbound</code> to be empty. <code>CadExecutorTests</code> checks this. With CAD repath
-enabled, discovery must admit every direct and nested drawing. The
-executor reopens the copies after all writes. An empty <code>CadRepathItem</code>
-verifies a drawing without Xrefs. Core Console checks the resolved
-flag on each Xref block. The stored path must match the relative path
-in the plan and resolve to its intended copy. A missing, extra or
-misdirected Xref fails the run before the <code>ok</code> manifest.</li>
-<li><strong>Revit repath.</strong> <code>RevitOperations</code> reads desired reference data when the
-file is transmitted, else last-saved data. It skips <code>PathType.Content</code>.
-It resolves a relative path from the host folder, or from the central
-folder for a workshared local. It keeps the path type and the load state.
-It writes only when a reference changes, and then sets
-<code>IsTransmitted = true</code>. The hosted <code>RevitOperationsTests</code> checks the saved
-reference and opens the transmitted copy to verify the loaded link path.
-It also checks that a canceled read stops before the Revit API call.</li>
-<li><strong>CAD options.</strong> A null <code>PlanOptions</code> member follows Core Console
-availability in each preview, until the user changes an option.
-<code>PreviewPlanStateTests</code> and <code>RecordSetWindowViewModelTests</code> check this.</li>
-<li><strong>Execute failures.</strong> <code>ExecuteAsync</code> records a failure through
-<code>RunWithoutThrowingAsync</code>. The App's default notifier shows an Error
-banner with <strong>Details</strong>. Clicking <strong>Details</strong> opens the logger window.
-<code>ExecuteCommand_WhenCompletionAlertFails_ContainsFailureAndRestoresBusyState</code>
-checks this for one failure.</li>
-</ol>
+symbolic links before each containment check; a resolution error refuses the
+path and names the link. Directory copies validate all planned destinations
+before creating folders or copying files. CAD and Revit steps recheck their
+host path immediately before each adapter call (separate from the write, so a
+concurrent path swap between check and write is not caught).
+<code>SafeFileSystemOperationsTests</code> checks stubbed link targets and real Windows
+junctions and symlinks.</li>
+<li><strong>Lock and manifest.</strong> Locking uses <code>FileMode.CreateNew</code>. After acquiring the
+lock, the executor attempts to write a manifest (<code>ok</code>, <code>cancelled</code>, or
+<code>failed</code>) and always attempts lock release. Only cancellation of the
+execution token produces <code>cancelled</code>. The window forwards its linked
+command stopping token (<code>_stopping</code>) to execution, while the progress overlay
+exposes no cancel button. <code>FailurePrecedence</code> rethrows a single failure or an
+<code>AggregateException</code> ordered first-failure first (<code>ExecutionPlanExecutorTests</code>).</li>
+<li><strong>Revit repath.</strong> <code>RevitOperations</code> reads desired references when
+<code>IsTransmitted</code> is true, else last-saved references, and skips
+<code>PathType.Content</code>. Relative paths resolve from the host folder (or central
+folder for workshared locals). Path type and load state stay intact. Writes
+occur only when a reference changes and set <code>IsTransmitted = true</code>. Hosted
+<code>RevitOperationsTests</code> checks saved references and opening the transmitted
+copy; pure <code>RevitOperationsTests</code> checks pre-canceled reads stop before Revit.</li>
+<li><strong>Execute failures.</strong> <code>ExecuteAsync</code> records failures through
+<code>RunWithoutThrowingAsync</code>. The default notifier shows an Error banner with
+<strong>Details</strong> opening the log window
+(<code>ExecuteCommand_WhenCompletionAlertFails_ContainsFailureAndRestoresBusyState</code>).</li>
+</ul>
+<p>For CAD option defaults, Bind All, Core Console result rules, and archive
+verification, see <a href="recordset-cad.html#contracts">Record Set Core Console and CAD</a>.</p>
 <h2 id="flow">FLOW</h2>
 <ol>
-<li><code>HostImporter.ImportHosts</code> calls <code>PlanningService.ScanHost</code> for each
-host. A <code>RevitOperationException</code> rejects only that host.</li>
-<li>Each edit clears the preview. The debounced sync calls
-<code>PlanExecutionWorkflow.SyncPreviewAsync</code> in <code>Task.Run</code>.</li>
+<li><code>HostImporter.ImportHosts</code> calls <code>PlanningService.ScanHost</code> per host; a
+<code>RevitOperationException</code> rejects only that host.</li>
+<li>Each edit clears the preview and schedules <code>PlanExecutionWorkflow.SyncPreviewAsync</code>
+in <code>Task.Run</code> after 350 ms.</li>
 <li><code>PreviewPlanBuilder.BuildPlanAsync</code> runs <code>PreviewPlanState.Create</code> (finds
 Core Console), <code>PreviewHostPlanner.PlanHostsAndLinks</code>,
-<code>PreviewCadPlanner.PlanAsync</code> (each DWG destination once, with the CAD
-settings of its first host), <code>PlanRevitRepaths</code>, <code>PreviewPlanTotals.CountCopyBytes</code>,
-<code>PredictOutputBytesAsync</code> and <code>PreviewPlanTotals.Complete</code> (limits,
+<code>PreviewCadPlanner.PlanAsync</code> (each DWG destination once with its first
+host's CAD settings), <code>PlanRevitRepaths</code>, <code>PreviewPlanTotals.CountCopyBytes</code>,
+<code>PredictOutputBytesAsync</code>, and <code>PreviewPlanTotals.Complete</code> (limits,
 summary, fingerprint).</li>
-<li><code>PlanExecutionWorkflow.ExecuteAsync</code> opens a progress overlay that cannot
-be canceled. The executor writes the lock and the sentinel, runs the
-items in order, writes the manifest and releases the lock. Progress is
-the weight of the completed items over the total weight.</li>
+<li><code>PlanExecutionWorkflow.ExecuteAsync</code> opens a non-cancelable progress
+overlay. <code>ExecutionPlanExecutor</code> writes the lock and sentinel, runs items in
+order, verifies archived CAD drawings (<code>VerifyCadArchiveAsync</code>), writes the
+manifest, and releases the lock. Progress divides completed weight by total
+weight (sum of item weights plus 1 per <code>CadRepathItem</code> or <code>CadBindAllItem</code>
+for verification).</li>
 </ol>
+<h3 id="plan-items-and-fingerprint">Plan items and fingerprint</h3>
 <table>
 <thead>
 <tr>
@@ -294,36 +280,11 @@ the weight of the completed items over the total weight.</li>
 </tr>
 </tbody>
 </table>
-<p>Each item record in <code>Features/Domain/</code> passes its <code>PlanAction</code> and weight to
-<code>PlanItem</code> and builds its <code>ToFingerprintSegment</code> text. An added item type
-needs a case in <code>ExecutionPlanExecutor.ExecutePlanItemAsync</code>, which throws for
-an unknown item, and in <code>ValidatePreconditions</code> for its output paths. The
-fingerprint is the SHA-256 of the segments in plan order, cut to 16
-lowercase hexadecimal characters. It identifies the plan in the lock and
-the manifest.</p>
-<h3 id="core-console">Core Console</h3>
-<p><code>CoreConsoleRuntime</code> reads <code>Tools.RecordSet.CoreConsolePath</code> from the
-per-year settings. A blank value searches installed Autodesk products; a
-configured path must name an existing <code>accoreconsole.exe</code> and takes precedence.
-The <code>testing.record_set</code> Settings pack edits this path.</p>
-<p><code>CoreConsoleRunner</code> writes <code>&lt;stem&gt;.scr</code>, <code>&lt;stem&gt;.input.txt</code> and
-<code>&lt;stem&gt;.result.json</code> in <code>%TEMP%\dbtools\recordset\</code>. The <code>.scr</code> file holds the
-script lines and then one call of an entry function. It does not <code>load</code>
-the script, because <code>SECURELOAD</code> refuses a file from the temporary folder. The
-runner starts <code>accoreconsole.exe</code> on the caller's desktop in a Windows job.
-On exit, cancellation or timeout, it stops the remaining processes in the job
-and checks the active process count before removing the script. It drains both
-output streams without waiting for another process to close its handles.</p>
-<pre><code class="lang-text">accoreconsole.exe /i &quot;&lt;dwg&gt;&quot; /s &quot;&lt;stem&gt;.scr&quot;
-rs-list-xrefs       result: xrefs (name, path, found, overlay, inserted, inblock)
-rs-verify-xrefs     result: xrefs after reloading references in memory
-rs-repath-xrefs     input: name, stored path, new path; result: changed, unmatched, failed
-rs-bind-all-xrefs   input as above, argument BIND or INSERT; result adds bound, unbound
-</code></pre>
-<p>The script writes its result with <code>(open result &quot;w&quot; &quot;utf8&quot;)</code>, which needs
-the Unicode AutoLISP engine (<code>LISPSYS</code> 1 or 2). A damaged DWG can cancel
-<code>-XREF</code> with exit code zero. Verification records the requested names and
-reports failure if the command stops before AutoCAD resolves the references.</p>
+<p>Each record in <code>Features/Domain/</code> supplies its <code>PlanAction</code>, weight, and
+<code>ToFingerprintSegment</code> text. Adding an item type requires a branch in
+<code>ExecutionPlanExecutor.ExecutePlanItemAsync</code> (which throws for unknown items)
+and path checks in <code>ValidatePreconditions</code>. The fingerprint is the SHA-256 of
+all segments in plan order, truncated to 16 lowercase hexadecimal characters.</p>
 <h2 id="data">DATA</h2>
 <table>
 <thead>
@@ -335,102 +296,72 @@ reports failure if the command stops before AutoCAD resolves the references.</p>
 <tbody>
 <tr>
 <td>Settings</td>
-<td>None. Names and CAD options live in the view model.</td>
+<td><code>Tools.RecordSet</code> (<code>testing.record_set</code> pack) persists <code>CoreConsolePath</code>. Settings accepts a blank path for automatic discovery or the path to an existing <code>accoreconsole.exe</code>. Discipline/building catalogs and per-run CAD options live in <code>RecordSetWindowViewModel</code>.</td>
 </tr>
 <tr>
 <td>Limits</td>
-<td><code>PlanningLimits</code>: 80 GiB of copies, 10,000 items, and the fallback folder names</td>
+<td><code>PlanningLimits</code>: 80 GiB of copies, 10,000 items, and fallback Xref folder names.</td>
 </tr>
 <tr>
 <td>Lock</td>
-<td><code>.recordset.lock</code>, with the lines <code>run_id=&lt;run id&gt;</code> and <code>fingerprint=&lt;fingerprint&gt;</code></td>
+<td><code>.recordset.lock</code> with <code>run_id=&lt;run id&gt;</code> and <code>fingerprint=&lt;fingerprint&gt;</code>.</td>
 </tr>
 <tr>
 <td>Manifest</td>
-<td><code>_recordset_manifests/&lt;run id&gt;.json</code>: <code>run_id</code>, <code>fingerprint</code>, <code>target_root</code>, <code>utc</code>, <code>summary</code> (<code>hosts</code>, <code>unique_links</code>, <code>copy_bytes</code>, <code>predicted_output_bytes</code>, <code>items</code>) and <code>status</code></td>
+<td><code>_recordset_manifests/&lt;run id&gt;.json</code>: <code>run_id</code>, <code>fingerprint</code>, <code>target_root</code>, <code>utc</code>, <code>summary</code> (<code>hosts</code>, <code>unique_links</code>, <code>copy_bytes</code>, <code>predicted_output_bytes</code>, <code>items</code>), and <code>status</code>.</td>
 </tr>
 <tr>
 <td>Run ID</td>
-<td>UTC <code>yyyyMMdd-HHmmss</code> and 4 random hexadecimal characters</td>
+<td>UTC <code>yyyyMMdd-HHmmss-&lt;4 lowercase hex chars&gt;</code>.</td>
 </tr>
 <tr>
 <td>Link types</td>
-<td><code>RevitLink</code> is <code>Rvt</code>, <code>CADLink</code> is <code>Dwg</code>, all others are <code>Other</code>, in <code>DetermineLinkTypeOrThrow</code></td>
+<td><code>DetermineLinkTypeOrThrow</code>: <code>RevitLink</code> is <code>Rvt</code>, <code>CADLink</code> is <code>Dwg</code>, all others are <code>Other</code>.</td>
 </tr>
 </tbody>
 </table>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
-<p><code>ExecutionPlanExecutor</code> records the run ID and manifest path after a
-successful execution. Debug records run inputs, canceled runs and failed
-copy paths. Item status appears in the progress window. A policy skip
-records the copy paths and the number of skipped files at Warning.
-<code>HostImporter</code> records the exception for each failed host scan.
-The preview log records failures in CAD Xref discovery and size estimation.
-A Revit exception names the operation, host path and reason. A Core Console failure
-names the function, DWG, exit code, result text, standard error and standard
-output, each cut to its last 2,000 characters.</p>
+<ul>
+<li><code>ExecutionPlanExecutor</code> logs the run ID and manifest path at Information on
+success, and inputs, cancellations, and failed copy paths at Debug.</li>
+<li>Policy skips log at Warning: directory copies record source, destination,
+skipped count, and first skipped file; single-file copies record source and
+destination.</li>
+<li><code>HostImporter</code> logs each failed host scan exception at Error.</li>
+<li><code>RevitOperationException</code> names the operation, host path, and reason.</li>
+<li>For Core Console and CAD discovery logs, see
+<a href="recordset-cad.html#diagnostics">Record Set Core Console and CAD</a>.</li>
+</ul>
 <h2 id="tests">TESTS</h2>
 <pre><code class="lang-bash">dotnet test src/Tools/Experimental/RecordSet/Tests/dbtools.RecordSet.Pure.Tests.csproj
 dotnet test src/Tools/Experimental/RecordSet/Tests/dbtools.RecordSet.Local.Tests.csproj -p:RevitYear=2026
-dotnet test src/Tools/Experimental/RecordSet/Tests/dbtools.RecordSet.Cad.Pure.Tests.csproj --list-tests
 </code></pre>
-<p>Pure tests cover planning, policy, filesystem containment, command scope
-composition, and view model behavior. <code>RecordSetTestComposition</code> uses
-<code>AddRecordSet</code> for planning, execution, the modal session and the live CAD
-adapter fixtures. <code>ExecutionPlanExecutorTests</code> check the lock, sentinel and
-manifests in a temporary directory. The filesystem fault cases supply their
-errors through <code>IFileSystemOperations</code>. The cancellation case checks the
-<code>cancelled</code> status in the manifest passed to the failed write.
+<ul>
+<li><strong>Pure tests</strong> (<code>RecordSetTestComposition</code> with <code>AddRecordSet</code>) cover
+planning, policy, filesystem containment, scope composition, and view models.
+<code>ExecutionPlanExecutorTests</code> checks locks, sentinels, manifests, and faulted
+cancellation manifests through <code>IFileSystemOperations</code>.
 <code>RecordSetBytesToHumanReadableConverterTests</code> checks byte units and invariant
-number formatting.
-<code>RevitOperationsTests</code> checks that external-reference reads with a canceled
-token stop before the Revit call.
-The shell composition, CAD selection
-and retirement cases use the production modal session with window activation
-disabled. The CAD adapter tests run <code>CoreConsoleFixture.exe</code> in place
-of <code>accoreconsole.exe</code>. The fixture reports the root and child desktops and
-process IDs, and can hold both streams open after the root exits.</p>
-<p>The third command builds and lists <code>CadLiveTests</code>. The daemon adapter
-does not forward NUnit test parameters. To run the tests, save this as
-<code>.artifacts/CadLive.runsettings</code> with the full path to <code>accoreconsole.exe</code>
-on the Windows worker.</p>
-<pre><code class="lang-xml">&lt;RunSettings&gt;
-  &lt;TestRunParameters&gt;
-    &lt;Parameter name=&quot;CoreConsoleExecutable&quot; value=&quot;C:\path\to\accoreconsole.exe&quot; /&gt;
-  &lt;/TestRunParameters&gt;
-&lt;/RunSettings&gt;
-</code></pre>
-<pre><code class="lang-bash">dbtools-daemon-cli submit --pure \
-  --assembly .artifacts/bin/dbtools.RecordSet.Cad.Pure.Tests/debug_pure/dbtools.RecordSet.Cad.Pure.Tests.dll \
-  --runsettings .artifacts/CadLive.runsettings
-</code></pre>
-<p>The fixture saves the path in temporary settings and runs <code>rs_xrefs.lsp</code>
-in a real Core Console on generated drawings.
-It moves the archive away from the sources, checks direct and nested paths
-and checks for geometry from each bound reference. A missing nested drawing
-blocks both Repath and Bind All. Removing a direct or nested source
-after preview blocks Bind All even with a same-named replacement beside
-the referencing drawing. An unloaded reference reloads without changing the
-saved DWG. An unreadable copy fails verification and the manifest records
-the failure.
-<a href="https://help.autodesk.com/view/ACD/2027/ENU/?guid=GUID-CCC90130-7575-4901-8905-FBB4553DAA3F">REFPATHTYPE</a>
-is 1 for the relative references and 2 for absolute references.
-If the path is missing or invalid, every <code>CadLiveTests</code> case is skipped and
-the job still passes. <code>dbtools-daemon-cli report --job ID --all-tests</code> lists
-the outcome of each case.
-The hosted <code>RevitOperationsTests</code> checks the read and write
-contracts on copies of <code>dbtools_test_model.rvt</code> and its linked model. Revit
-opens the transmitted copy and loads the linked model from the mapped path. The
-fixture exports a DWG from a drafting view and links it into that view. It checks the
-closed host's <code>CADLink</code> entry and absolute path, then checks that Record Set
-returns the drawing's path as <code>LinkType.Dwg</code>. See
-<a href="../../developing/testing-tools.html#model-paths">Model paths</a>.</p>
-<p>Sandbox opens the preview states and the Manage Items dialog.
-<code>WindowCatalogInteractionTests</code> checks that a right-click on a CAD link selects
-the matching node in the tree and the model, and that selecting a CAD link node
-in the model restores the tree's selection.</p>
+formatting. Pure <code>RevitOperationsTests</code> checks pre-canceled reads. Shell, CAD
+selection, and retirement tests run the production modal session with window
+activation disabled.</li>
+<li><strong>Hosted tests</strong> (<code>RevitOperationsTests</code>) use copies of
+<code>dbtools_test_model.rvt</code> and its linked model (see
+<a href="../../developing/test-fixtures.html#model-paths">Model paths</a>). They verify
+opening a transmitted copy loads the remapped Revit link, and that exporting
+and linking a DWG records a closed host's <code>CADLink</code> entry and resolved
+absolute path before discovery reports <code>LinkType.Dwg</code>.</li>
+<li><strong>Sandbox tests</strong> open preview states and Manage Items.
+<code>WindowCatalogInteractionTests</code> in <code>dbtools.Sandbox.Pure.Tests</code> checks that
+right-clicking a CAD link selects its tree and model nodes and restoring a
+model selection restores the tree selection.</li>
+<li>For Core Console adapter and live CAD tests, see
+<a href="recordset-cad.html#tests">Record Set Core Console and CAD</a>.</li>
+</ul>
 <h2 id="see-also">SEE ALSO</h2>
-<p><a href="../../architecture/revit-execution-and-progress-overlay.html">Revit Execution</a>,
+<p><a href="recordset-cad.html">Record Set Core Console and CAD</a>,
+<a href="../../../user-guide/tools/recordset.html">Record Set user page</a>,
+<a href="../../architecture/revit-execution-and-progress-overlay.html">Revit Execution</a>,
 <a href="../../architecture/overview.html">Architecture overview</a></p>
 
 </article>

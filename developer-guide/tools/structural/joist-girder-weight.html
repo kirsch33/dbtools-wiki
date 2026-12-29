@@ -84,167 +84,168 @@
 <h1 id="dbtools.joistgirderweight">dbtools.JoistGirderWeight</h1>
 
 <h2 id="name">NAME</h2>
-<p>dbtools.JoistGirderWeight - the assembly behind Update Joist Girder Weights</p>
+<p>dbtools.JoistGirderWeight - estimate and write joist girder weights</p>
 <h2 id="synopsis">SYNOPSIS</h2>
-<pre><code class="lang-text">source    src/Tools/Structural/JoistGirderWeight/   (manifest.yml)
+<pre><code class="lang-text">source    src/Tools/Structural/JoistGirderWeight/ (manifest.yml)
 assembly  dbtools.JoistGirderWeight
 entry     JoistGirderWeightToolModule
-command   UpdateJoistGirderWeightsCommand           (run profile InlineUi)
+command   UpdateJoistGirderWeightsCommand (InlineUi)
 view      src/Tools/Structural/JoistGirderWeight/Settings/Views/JoistGirderWeightSettingsView.xaml
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>The ribbon command and the auto-update task both call
-<code>JoistGirderWeightUpdater.UpdateAll</code> in tool-owned inline runs. It estimates <code>Wt</code> for each girder that
-the family selection matches and writes it. The family and the three load
-selections are <code>NameSelection</code> settings, described in
-<a href="../../developing/settings-packs.html#name-selections">Settings Packs</a>. The
-<a href="../../../user-guide/tools/joist-girder-weight.html">user page</a> describes the
-behavior, and <a href="../../architecture/revit-execution-and-progress-overlay.html">Revit Execution</a>
-the Core types.</p>
+<p>Update Joist Girder Weights estimates the <code>Wt</code> parameter (in lb/ft) for
+structural framing girders that match configured family and load parameter
+selections. The family and three load selections are
+<a href="../../developing/name-selections.html"><code>NameSelection</code></a> settings.</p>
+<p>Both the ribbon command (<code>WeightUpdateWorkflow</code>) and automatic updates
+(<code>AutoUpdateTask</code> on view activation and <code>AutoUpdateChangeHook</code> during framing
+edits) run <code>JoistGirderWeightUpdater</code>. On a run, <code>JoistGirderClassifier</code>
+compiles the selections, <code>ElementLoadReader</code> and <code>LoadResolutionEvaluator</code>
+resolve point loads in kips, <code>JoistGirderWeightEvaluator</code> computes <code>Wt</code>, and
+changed values write back in one transaction group. See the
+<a href="../../../user-guide/tools/joist-girder-weight.html">user page</a> for user steps
+and <a href="../../architecture/revit-execution-and-progress-overlay.html">Revit Execution</a>
+for Core types.</p>
 <h2 id="structure">STRUCTURE</h2>
 <p>Paths are under <code>src/Tools/Structural/JoistGirderWeight/</code>.</p>
 <table>
 <thead>
 <tr>
 <th>Path</th>
-<th>Contents</th>
+<th>Owner</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>App/Composition/</code></td>
-<td><code>JoistGirderWeightToolModule</code> registers the settings section and pack, and the Sandbox pack with <code>Settings/DesignTime/SettingsPackSandbox</code> sample families. <code>SettingsPackContextFactory</code> reads the open project once through <code>Settings/FramingLoadParameterReader</code>. <code>ServiceCollectionExtensions</code> registers the auto-update task and the workflow.</td>
+<td><code>JoistGirderWeightToolModule</code> registers settings, the Settings pack, and Sandbox sample families (<code>Settings/DesignTime/SettingsPackSandbox</code>). <code>SettingsPackContextFactory</code> reads project framing families once through <code>FramingLoadParameterReader</code>. <code>ServiceCollectionExtensions</code> registers <code>WeightUpdateWorkflow</code>, <code>WeightEditSession</code>, <code>AutoUpdateTask</code> (wrapped in <code>PanelScopedViewActivationTask</code>), and <code>AutoUpdateChangeHook</code>.</td>
 </tr>
 <tr>
 <td><code>Features/Workflow/</code></td>
-<td><code>WeightUpdateWorkflow</code> runs the command and shows the banner.</td>
+<td><code>WeightUpdateWorkflow</code> runs the ribbon command and shows banners.</td>
 </tr>
 <tr>
 <td><code>Features/AutoUpdate/</code></td>
-<td><code>AutoUpdateTask</code> checks weights on view activation. <code>AutoUpdateChangeHook</code> updates affected girders during a framing edit and reports skips after commit.</td>
+<td><code>AutoUpdateTask</code> runs on view activation. <code>AutoUpdateChangeHook</code> updates affected girders inside framing edits and reports skips after commit.</td>
 </tr>
 <tr>
 <td><code>Features/JoistGirder/</code></td>
-<td><code>JoistGirderWeightUpdater</code> collects, checks and writes. <code>JoistGirderClassifier</code> compiles the selections. <code>JoistGirderWeightEvaluator</code> holds the formula.</td>
+<td><code>JoistGirderWeightUpdater</code> collects, checks, and writes <code>Wt</code>. <code>JoistGirderClassifier</code> compiles selections. <code>JoistGirderWeightEvaluator</code> holds the weight formula.</td>
 </tr>
 <tr>
 <td><code>Features/Load/</code></td>
-<td><code>Operations/ElementLoadReader</code> reads Force and text parameters. <code>LoadParser</code> parses load text. <code>LoadResolutionEvaluator</code> picks the total or dead plus live.</td>
+<td><code>Operations/ElementLoadReader</code> reads Force and text parameters. <code>LoadParser</code> parses load text. <code>LoadResolutionEvaluator</code> picks total load or dead plus live.</td>
 </tr>
 <tr>
 <td><code>Settings/</code></td>
-<td><code>JoistGirderWeightSettings</code> and <code>SettingsPackContext</code>, which holds the pack state, validation and one <code>NameSelectionContext</code> per selection. <code>FramingLoadParameterReader</code> reads each Structural Framing family with the Force and text parameter names of its types and of one placed instance, and each name's group in Revit's Properties palette. <code>Features/DefaultPatterns.cs</code> holds the default patterns.</td>
+<td><code>JoistGirderWeightSettings</code> and <code>SettingsPackContext</code> (validation and four <code>NameSelectionContext</code> instances). <code>FramingLoadParameterReader</code> reads each Structural Framing family's Force and text parameter names and Properties palette groups. <code>Features/DefaultPatterns.cs</code> holds default patterns.</td>
 </tr>
 </tbody>
 </table>
 <h2 id="contracts">CONTRACTS</h2>
-<ol>
-<li><strong>One transaction.</strong> <code>UpdateAll</code> checks every candidate and writes changed
-<code>Wt</code> values in one transaction named <code>Update Joist Girder Weights</code> for
-the ribbon command or <code>Auto Update Joist Girder Weights</code> for a view activation.
-A type parameter shared by several candidates is written once.</li>
-<li><strong>Bad pattern.</strong> An invalid pattern in any selection stops the update before it reads or
-writes model elements. <code>WeightUpdateWorkflow</code> reports the
-<code>JoistGirderConfigurationException</code> through <code>IBannerNotifier</code>.
-<code>AutoUpdateTask</code> activates the pack warning and reports the error.
-<code>WeightUpdateConfigurationTests</code> checks that the command reports the
-warning before requesting the document. <code>AutoUpdateTaskTests</code> checks
-that the error leaves <code>Wt</code> unchanged.</li>
-<li><strong>Other auto-update failures.</strong> <code>ViewActivationHook</code> skips the task for
-the rest of the document session, keyed by <code>DocumentSessionKey</code>. Core's
-<code>ViewActivationHookTests</code> check the mechanism.
-<code>AutoUpdateChangeHook</code> registers an optional <code>IUpdater</code> through Core's
-<code>DynamicModelSubscription</code>. A framing edit updates the affected instances
-in a subtransaction of the edit. A type change includes its instances.
-Each full scan records which girders share a type weight. Deleting or
-reassigning one of them also checks the remaining instances of the old type.
-An inactive, family or tool-held document receives no writes. Automatic
-writes skip group members outside the edit. An unowned target outside
-the edit waits for the next view activation. <code>WeightEditSession</code>
-excludes the tool's own transactions. <code>DocumentChanged</code> publishes the
-issues after commit. If any other writable weight is stale, the next
-view activation checks it. Undo and redo restore
-both the input and the weight. Hook retirement removes both subscriptions.
-<code>AutoUpdateTask</code> admits the first run for a document, then compares its
-injected <code>DocumentChangeStamp</code> and the saved selections with the last
-successful run. It takes the stamp after any weight writes commit.
-The cache uses the stamp's document ID and releases entries for closed projects.
-<code>AutoUpdateTaskTests</code> checks admission after another project closes.</li>
-<li><strong>Load groups.</strong> The same selections find and classify the loads.
-<code>ClassifyLoadGroup</code> tries Dead, then Live, then Total, and throws if none
-matches. The pack marks a parameter that two load selections match as
-ambiguous in both. <code>DefaultPatternsTests</code> checks the family and load classifications.
-<code>ElementLoadReader</code> reads Double parameters with the Force spec and
-String parameters. It converts Force values to kips and compares spec
-names independent of version. <code>LoadParser</code> reads load text as a nonnegative
-number with an optional unit. The <a href="../../../user-guide/tools/joist-girder-weight.html#what-each-girder-needs">user guide</a>
-lists the units. Blank Force and text inputs are unpopulated.
-Within each group, the largest and smallest populated loads must differ
-by at most 0.000001 kip. The evaluator takes the first populated input
-when the values agree and reports each populated name and value in
-kips when they conflict. A populated total takes precedence over the
-dead and live sum. Otherwise, both groups need an
-input and at least one group needs a value. A group with only blank inputs
-contributes zero. An instance input takes precedence over a same-named
-type input, including when the instance input is blank.
-Unsupported storage and invalid load text stay out of resolution. If
-neither load source resolves, the tool reports missing or blank loads
-and lists excluded matches and their reasons in the same issue. The
-diagnostic includes unparseable text.</li>
-<li><strong>Selections.</strong> Each selection defaults to its pattern in
-<code>DefaultPatterns</code>; the retired pattern keys are not read. The pack lists
-the project's Structural Framing families, and each load list shows the
-parameters of the families that the family selection matches as edited.
-<code>FramingLoadParameterReader</code> reads one placed instance of each family
-with <code>LoadParameterDiscovery</code>, the Force and Text rule that
-<code>ElementLoadReader</code> uses, and names the families with no placed instance.
-Saved selections keep the ticked names, the excluded names and the
-entered pattern text. <code>JoistGirderClassifier.EmptySetting</code> names an empty
-family selection, or the loads when neither Total Load nor both Dead Load
-and Live Load select anything.
-<code>CollectValidationErrors</code> reports bad patterns, and the inherited
-<code>BlockSaveOnInvalid</code> makes Save refuse them. <code>SettingsPackContextTests</code>
-checks the errors, the load lists and the ambiguous parameters, but no
-test checks the refusal for this pack.</li>
-<li><strong>Admission.</strong> <code>ViewActivationTask.AdmitAsync</code> reads the settings once.
-It skips the task when auto-update is off or the pack warning is active.
-<code>AutoUpdateTask</code> runs with that copy. Core's
-<code>ViewActivationAdmissionSettingsTests</code> checks the admission conditions.</li>
-<li><strong>One warning.</strong> <code>GetSingleWarning</code> requires exactly one pack warning in
-<code>manifest.yml</code>. <code>JoistGirderWeightToolModuleTests</code> checks its ID, pack
-and disabled tool.</li>
-</ol>
+<h3 id="transactions-and-configuration">Transactions and configuration</h3>
+<ul>
+<li><strong>One transaction group.</strong> <code>UpdateAll</code> evaluates every candidate and, when
+at least one <code>Wt</code> changes, writes all changes through
+<code>RunAsGroupInDocumentAsync</code> (a <code>TransactionGroup</code> wrapping one <code>Transaction</code>,
+named <code>Update Joist Girder Weights</code> for the command or
+<code>Auto Update Joist Girder Weights</code> for view activation). A shared type
+parameter writes once.</li>
+<li><strong>Invalid pattern.</strong> Any invalid regex stops the update before reading or
+writing model elements. <code>WeightUpdateWorkflow</code> reports
+<code>JoistGirderConfigurationException</code> through <code>IBannerNotifier</code>
+(<code>WeightUpdateConfigurationTests</code>); <code>AutoUpdateTask</code> activates the pack
+warning and leaves <code>Wt</code> unchanged (<code>AutoUpdateTaskTests</code>).</li>
+<li><strong>One pack warning.</strong> <code>GetSingleWarningIds</code> and <code>GetSingleWarning</code> require
+exactly one pack warning in <code>manifest.yml</code> (<code>JoistGirderWeightToolModuleTests</code>).</li>
+</ul>
+<h3 id="auto-update-and-live-framing-edits">Auto-update and live framing edits</h3>
+<ul>
+<li><strong>Admission.</strong> <code>ViewActivationTask.AdmitAsync</code> reads settings once and skips
+when auto-update is off or the pack warning is active
+(Core <code>ViewActivationAdmissionSettingsTests</code>). On other failures,
+<code>ViewActivationHook</code> skips the task for the rest of the document session,
+keyed by <code>DocumentSessionKey</code> (Core <code>ViewActivationHookTests</code>).</li>
+<li><strong>Document stamp cache.</strong> <code>AutoUpdateTask</code> admits the first run for a
+document, then compares its <code>DocumentChangeStamp</code> and saved selections
+against the last successful run (recording the stamp after weight writes
+commit). Cache entries release when a project closes (<code>AutoUpdateTaskTests</code>).</li>
+<li><strong>Live edits.</strong> <code>AutoUpdateChangeHook</code> registers an optional <code>IUpdater</code>
+through Core's <code>DynamicModelSubscription</code> and updates edited girders in a
+subtransaction of the edit (including instances of an edited type). Full
+scans record girders sharing a type weight so deleting or reassigning one
+checks remaining instances of the old type.</li>
+<li><strong>Write exclusions.</strong> Inactive, family, and tool-held documents receive no
+writes. Automatic writes skip group members outside the edit; unowned
+targets outside the edit wait for the next view activation.
+<code>WeightEditSession</code> excludes the tool's own transactions. <code>DocumentChanged</code>
+publishes issues after commit, Undo and Redo restore both input and weight,
+and hook retirement removes both subscriptions.</li>
+</ul>
+<h3 id="load-resolution">Load resolution</h3>
+<ul>
+<li><strong>Classification.</strong> <code>ClassifyLoadGroup</code> checks Dead, then Live, then Total,
+throwing if none matches (<code>DefaultPatternsTests</code>). The Settings pack marks
+any parameter matched by two load selections as ambiguous in both.</li>
+<li><strong>Parameter reading.</strong> <code>ElementLoadReader</code> reads <code>Double</code> parameters with
+the Force spec (version-independent spec comparison, converted to kips) and
+<code>String</code> parameters parsed by <code>LoadParser</code> as a nonnegative number with an
+optional unit (units listed on the
+<a href="../../../user-guide/tools/joist-girder-weight.html#what-each-girder-needs">user guide</a>).
+Blank Force and text values count as unpopulated.</li>
+<li><strong>Precedence and agreement.</strong> An instance parameter overrides a same-named
+type parameter, even when blank. The reader checks project parameters on
+the instance before reading the type. Within a group, populated loads must agree
+within <code>0.000001</code> kip: matching values take the first populated input, while
+conflicts report every populated name and value in kips. A populated Total
+overrides Dead plus Live; otherwise both Dead and Live need an input, at
+least one needs a value, and an all-blank group contributes zero.</li>
+<li><strong>Excluded inputs.</strong> Unsupported storage types and unparseable text stay out
+of resolution and appear with reasons in the missing-load diagnostic.
+The reader skips parameters whose name already has an input.</li>
+</ul>
+<h3 id="settings-selections">Settings selections</h3>
+<ul>
+<li>Each selection defaults to <code>DefaultPatterns</code> (retired pattern keys are
+ignored) and saves ticked names, excluded names, and entered pattern text.</li>
+<li>The pack lists Structural Framing families and shows load parameters for
+families matched by the edited family selection. <code>FramingLoadParameterReader</code>
+reads types and one placed instance per family using <code>LoadParameterDiscovery</code>
+and names families with no placed instance.</li>
+<li><code>JoistGirderClassifier.EmptySetting</code> identifies an empty family selection, or
+loads when neither Total Load nor both Dead and Live select anything.</li>
+<li><code>CollectValidationErrors</code> flags invalid patterns and inherited
+<code>BlockSaveOnInvalid</code> blocks Save (<code>SettingsPackContextTests</code> checks errors,
+load lists, and ambiguity, though no test checks Save refusal on this pack).</li>
+</ul>
 <h2 id="flow">FLOW</h2>
 <ol>
-<li><code>WeightUpdateWorkflow.Execute</code> compiles the settings selections before it
-requests the document and calls <code>JoistGirderWeightUpdater.UpdateAll</code>.</li>
-<li><code>UpdateAll</code> scans the document's <code>OST_StructuralFraming</code> instances with
-<code>JoistGirderClassifier.IsConfiguredJoistGirder</code>. It uses the type name
+<li><code>WeightUpdateWorkflow.Execute</code> compiles selections before requesting the
+document and calls <code>JoistGirderWeightUpdater.UpdateAll</code>.</li>
+<li><code>UpdateAll</code> scans <code>OST_StructuralFraming</code> instances with
+<code>JoistGirderClassifier.IsConfiguredJoistGirder</code>, falling back to type name
 only when the family name is empty.</li>
-<li><code>TryBuildUpdate</code> checks <code>Wt</code>, number of joists, load, length and depth,
-in that order. The first failure is the skip reason. <code>FormatElementIssue</code>
-includes the girder's family, type and ID in each issue.</li>
-<li>One transaction writes the changed <code>Wt</code> values. <code>Updated</code> counts the
-candidates that share each successful changed write. A rejected write
-fails the transaction.</li>
-<li>The workflow sends the summary to <code>IBannerNotifier</code>. Auto-update uses
-the same classifier and updater with an inline run scope. Any view type
-can trigger admission. The task checks the stamp and saved selections
-before scanning the document and records the stamp and issues afterward.</li>
-<li><code>AutoUpdateTask.BuildSkipWarning</code> compares the full set of <code>IssueKeys</code>
-with the previous set for the document. A <code>JoistGirderSkip</code> key is
-the element ID and the <code>JoistGirderSkipCause</code> that the failing check in
-<code>TryBuildUpdate</code>, <code>ElementLoadReader.TryResolveLoadKips</code> or
-<code>LoadResolutionEvaluator.TryResolve</code> sets. The issue text varies with
-parameter names, load text and Revit messages, so it stays in
-<code>Description</code>, which goes to the log and the command banner. When the set changes and issues remain, the task
-shows one Warning banner with the skipped count. The record ends when
-the model closes, so the first run after reopening warns again.</li>
+<li><code>TryBuildUpdate</code> validates <code>Wt</code>, number of joists, load, length, and depth
+in that order; the first failure sets the skip reason, formatted with
+family, type, and ID (<code>FormatElementIssue</code>).</li>
+<li>One transaction group writes changed <code>Wt</code> values. <code>Updated</code> counts
+candidates sharing each successful changed write; any rejected write fails
+the transaction.</li>
+<li><code>WeightUpdateWorkflow</code> sends the summary to <code>IBannerNotifier</code>.
+<code>AutoUpdateTask</code> accepts any view type, checks its stamp and selections
+before scanning, and records the stamp and <code>IssueKeys</code> afterward.</li>
+<li><code>AutoUpdateTask.BuildSkipWarning</code> compares the full <code>IssueKeys</code> set
+(<code>(ElementId, JoistGirderSkipCause)</code> from <code>TryBuildUpdate</code>,
+<code>ElementLoadReader.TryResolveLoadKips</code>, or <code>LoadResolutionEvaluator.TryResolve</code>)
+against the document's prior set. Variable text stays in <code>Description</code> for
+logs and command banners. When the set changes and issues remain,
+auto-update shows one Warning banner with the skipped count. Reopening the
+model clears the set so the first run warns again.</li>
 </ol>
 <h3 id="formula">Formula</h3>
-<p><code>JoistGirderWeightEvaluator.EstimateWeight</code> takes feet and works in inches.
-Its factors are local constants, such as <code>allowableStress</code> (50 ksi) and
-<code>connectionFactor</code> (0.6).</p>
+<p><code>JoistGirderWeightEvaluator.EstimateWeight</code> accepts feet and computes in
+inches using local constants (<code>allowableStress</code> = 50 ksi, <code>connectionFactor</code> =
+0.6).</p>
 <pre><code class="lang-text">N  Number of Joists, used as the number of equal spaces
 P  point load, kips, at each of the N - 1 panel points
 L  length, in            D  depth, in
@@ -271,7 +272,7 @@ Wt     = (top + bottom + web) / (L / 12), in lb/ft
 <tbody>
 <tr>
 <td>Settings section</td>
-<td><code>Tools.JoistGirderWeight</code>, read into <code>JoistGirderWeightSettings</code></td>
+<td><code>Tools.JoistGirderWeight</code>, bound to <code>JoistGirderWeightSettings</code></td>
 </tr>
 <tr>
 <td>Settings pack</td>
@@ -279,11 +280,11 @@ Wt     = (top + bottom + web) / (L / 12), in lb/ft
 </tr>
 <tr>
 <td>Pack warning</td>
-<td><code>core.structural.joist_girder</code>. It disables the command <code>dbtools.UpdateJoistGirderWeights</code> and auto-update. The startup settings check sets it for a bad saved pattern.</td>
+<td><code>core.structural.joist_girder</code>, disabling <code>dbtools.UpdateJoistGirderWeights</code> and auto-update; startup checks set it on a bad saved pattern</td>
 </tr>
 <tr>
 <td>Reads</td>
-<td>Instance and type parameters. For loads, also each document <code>ParameterElement</code> whose name a load selection matches. The Settings pack reads the Structural Framing families and their Force and text parameter names.</td>
+<td>Instance and type parameters, document <code>ParameterElement</code> entries matched by load selections, and Structural Framing families with Force and text parameter names in Settings</td>
 </tr>
 <tr>
 <td>Writes</td>
@@ -292,39 +293,45 @@ Wt     = (top + bottom + web) / (L / 12), in lb/ft
 </tbody>
 </table>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
-<p><code>[JoistGirder]</code> records candidate, updated, unchanged and skipped counts
-when an update finds candidates. The command records the counts at
-Information. Auto-update records them at Debug. Debug includes up to five
-skip samples. Auto-update samples issues that are new since the last run
-for the same document.
-The command and auto-update record the exception from invalid configuration at Debug.
-An individual pattern match timeout is a Warning.</p>
+<ul>
+<li><code>[JoistGirder]</code> unconditionally logs candidate, updated, unchanged, and
+skipped counts (Information for the command, Debug for auto-update), plus up
+to 5 skip samples at Debug (only added issues for auto-update).</li>
+<li>Invalid configuration exceptions, empty auto-update selections, and Settings
+family read failures log at Debug; pattern match timeouts log at Warning.</li>
+<li><code>AutoUpdateChangeHook</code> logs unexpected hook failures at Error and stopping
+skips at Debug without the <code>[JoistGirder]</code> prefix.</li>
+</ul>
 <h2 id="tests">TESTS</h2>
 <pre><code class="lang-bash">dotnet test src/Tools/Structural/JoistGirderWeight/Tests/dbtools.JoistGirderWeight.Pure.Tests.csproj
 dotnet test src/Tools/Structural/JoistGirderWeight/Tests/dbtools.JoistGirderWeight.Local.Tests.csproj -p:RevitYear=2026
+dotnet test src/Tools/Structural/JoistGirderWeight/Tests/dbtools.JoistGirderWeight.HostedTurns.Local.Tests.csproj -p:RevitYear=2026
 </code></pre>
-<p>Pure tests load the production manifest for the settings and warning tests.
-<code>WeightUpdateConfigurationTests</code> checks that an invalid pattern reports a
-warning before the workflow asks for the document. The test loads the
-selection from a temporary file and checks that the file stays unchanged.
-Settings opens <code>structural.joist_girder_weight</code> through <code>SettingsCatalog.OpenPack</code>.
-Local tests resolve the command workflow and the view-activation task from
-the tool context. They read the tool's document stamp and use a notifier in its
-provider to record banner results. The auto-update tests admit
-and execute the task with <code>dbtools_test_model.rvt</code> active. The tests use
-<code>Vulcraft Joist Girder</code> instances, selected by ticked family and load parameter names, to check missing loads, blank Force
-parameters, the configured <code>Wt</code> write, and the document stamp after commit.
-<code>AutoUpdateSkipWarningTests</code> checks which issue sets make <code>BuildSkipWarning</code>
-warn. <code>AutoUpdateTaskTests.Update_warns_once_for_each_new_set_of_skipped_girders</code>
-checks that a repeated set shows no second banner and a new set shows one.
-<code>WeightUpdateWorkflowTests</code> checks the banner kind for a
-complete update, a partial update, and an unchanged weight. It checks the
-skipped girder's name and ID in a partial update. <code>AutoUpdateTaskTests</code> checks
-that a native admission retains its invalid selection after the saved selection changes.
-Local fixtures require the staged model.
-<a href="../../developing/testing-tools.html#model-paths">Model paths</a>.</p>
+<ul>
+<li><strong>Pure fixtures:</strong> Load the production manifest for settings and warning
+checks (<code>JoistGirderWeightToolModuleTests</code>, <code>SettingsPackContextTests</code>,
+<code>DefaultPatternsTests</code>, <code>AutoUpdateSkipWarningTests</code>).
+<code>WeightUpdateConfigurationTests</code> loads an invalid pattern from a temporary
+file and verifies the warning fires before document access while leaving the
+file unchanged. Settings opens <code>structural.joist_girder_weight</code> through
+<code>SettingsCatalog.OpenPack</code>.</li>
+<li><strong>Hosted fixtures:</strong> Require staged <code>dbtools_test_model.rvt</code>
+(<a href="../../developing/test-fixtures.html#model-paths">Model paths</a>) and use
+<code>Vulcraft Joist Girder</code> instances selected by ticked names.
+<code>WeightUpdateWorkflowTests</code> invokes the ribbon command through
+<code>RevitRibbonBinding</code> to check complete, partial (with girder name and ID),
+and unchanged banners. <code>AutoUpdateTaskTests</code> resolves the task from the tool
+context, checks missing loads, blank Force inputs, <code>Wt</code> writes, post-commit
+stamps, live admission retaining an invalid selection after settings change,
+and warning once per changed skipped set
+(<code>Update_warns_once_for_each_new_set_of_skipped_girders</code>).</li>
+<li><strong>Hosted turns:</strong> <code>AutoUpdateChangeHostedTurnTests</code> checks
+<code>AutoUpdateChangeHook</code> subtransaction updates and rollback, undo/redo,
+sheet/schedule edits, failed detach, and tool retirement.</li>
+</ul>
 <h2 id="see-also">SEE ALSO</h2>
-<p><a href="../../developing/hooks.html">Hooks</a>,
+<p><a href="../../../user-guide/tools/joist-girder-weight.html">Update Joist Girder Weights</a>,
+<a href="../../developing/hooks.html">Hooks</a>,
 <a href="../../developing/feature-warnings.html">Feature Warnings</a>,
 <a href="../../developing/settings-packs.html">Settings Packs</a></p>
 

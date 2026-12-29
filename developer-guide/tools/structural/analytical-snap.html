@@ -88,16 +88,22 @@
 <h2 id="synopsis">SYNOPSIS</h2>
 <pre><code class="lang-text">source    src/Tools/Structural/AnalyticalSnapToLevel/ (manifest.yml)
 assembly  dbtools.AnalyticalSnapToLevel
-entry     AnalyticalSnapToLevelCommand
+entry     AnalyticalSnapToLevelCommand (InlineUi)
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p><code>AnalyticalSnapToLevelCommand</code> reads the selection and resolves its workflow
-from the tool's inline run scope.
-<code>AnalyticalSnapToLevelWorkflow</code> classifies the selection before prompting
-for a level. It passes the selection entries and target level to
-<code>AnalyticalSnapper.Run</code>.
-See <a href="../../../user-guide/tools/analytical-snap.html">Analytical Snap To Level</a>.</p>
+<p>Analytical Snap To Level moves the endpoints of selected straight structural
+analytical beams and columns onto a chosen Revit level without changing their
+X or Y coordinates.</p>
+<p><code>AnalyticalSnapToLevelCommand</code> reads the active selection and resolves
+<code>AnalyticalSnapToLevelWorkflow</code> from the tool's inline run scope. On a run,
+<code>AnalyticalSnapper</code> filters eligible members, the workflow prompts for a target
+level, <code>AnalyticalSegment</code> computes adjusted endpoint Z coordinates, and
+<code>AnalyticalSnapper.Run</code> writes the curves in one transaction group before
+showing the completion alert. See
+<a href="../../../user-guide/tools/analytical-snap.html">Analytical Snap To Level</a> for
+user steps.</p>
 <h2 id="structure">STRUCTURE</h2>
+<p>Paths are under <code>src/Tools/Structural/AnalyticalSnapToLevel/</code>.</p>
 <table>
 <thead>
 <tr>
@@ -108,64 +114,74 @@ See <a href="../../../user-guide/tools/analytical-snap.html">Analytical Snap To 
 <tbody>
 <tr>
 <td><code>App/Composition/AnalyticalSnapToLevelCommand.cs</code></td>
-<td><code>CommandAvailability.HasSelection</code> gates the command. <code>[CommandService]</code> registers the workflow in the tool provider.</td>
+<td>Gates availability with <code>CommandAvailability.HasSelection</code> and registers the workflow with <code>[CommandService]</code>.</td>
 </tr>
 <tr>
 <td><code>Features/AnalyticalSnapToLevelWorkflow.cs</code></td>
-<td>The workflow owns the level choices and the completion alert.</td>
+<td>Reads levels, opens the picker, runs snapping, and handles the completion alert and skip selection.</td>
 </tr>
 <tr>
 <td><code>Features/AnalyticalSnapper.cs</code></td>
-<td><code>ReadSelectionEntry</code> checks the selection. <code>Run</code> writes Revit curves.</td>
+<td><code>ReadSelectionEntry</code> classifies selected elements; <code>Run</code> writes adjusted Revit curves.</td>
 </tr>
 <tr>
 <td><code>Features/AnalyticalSegment.cs</code></td>
-<td><code>SnapTo</code> computes endpoint coordinates on plain values.</td>
+<td><code>SnapTo</code> computes target endpoint coordinates on plain values.</td>
 </tr>
 </tbody>
 </table>
 <h2 id="contracts">CONTRACTS</h2>
 <ul>
-<li><code>SnapTo</code> sets both endpoint Z values for a <code>Beam</code>. For a <code>Column</code>, it
-changes the Z of the nearer endpoint, using the start on a tie.
-It preserves X and Y. <code>AnalyticalSegmentTests</code> checks the endpoint rules.</li>
-<li>See <code>ReadSelectionEntry</code> and <code>TryResolveRole</code> for member and role checks.
-<code>AnalyticalSnapToLevelWorkflowTests</code> checks the column curve and the
-skips for arcs, unsupported roles and curves that would collapse.</li>
-<li><code>AnalyticalSnapToLevelWorkflowTests</code> checks that <code>Execute</code> refuses a
-selection with no eligible member before opening the picker. It also checks
-picker cancellation and selection of skipped members.
-The off-Revit <code>AnalyticalSnapToLevelWorkflowTests</code> checks the completion
-alert's window title, bullet list, skip reason grouping and sample limit.</li>
+<li><strong>Endpoint rules.</strong> <code>AnalyticalSegment.SnapTo</code> moves both endpoint Z values
+for a <code>Beam</code> and moves only the nearer endpoint Z for a <code>Column</code> (choosing
+start on a tie), keeping X and Y unchanged (<code>AnalyticalSegmentTests</code>).</li>
+<li><strong>Eligibility and skips.</strong> <code>ReadSelectionEntry</code> and <code>TryResolveRole</code> require
+a straight <code>AnalyticalMember</code> with the Beam or Column role;
+<code>BuildAdjustedCurve</code> skips curves shorter than Revit's short-curve tolerance.
+Hosted <code>AnalyticalSnapToLevelWorkflowTests</code> checks column snapping and skips
+for arcs, unsupported roles, and collapsing curves.</li>
+<li><strong>Early refusal and alert format.</strong> Hosted <code>AnalyticalSnapToLevelWorkflowTests</code>
+checks refusal before the picker when no member is eligible, picker
+cancellation, and selecting skipped members. Pure
+<code>AnalyticalSnapToLevelWorkflowTests</code> checks the completion alert title,
+bullet list, skip grouping, and 10-item sample limit.</li>
 </ul>
 <h2 id="flow">FLOW</h2>
 <ol>
-<li><code>ReadSelectionEntry</code> classifies each selected element. A straight
-analytical member with the Beam or Column role qualifies for the picker.</li>
-<li><code>ReadLevelOptions</code> reads each level's name and elevation.
-<code>PickTargetLevel</code> passes these values to <code>IAlertService.SelectSingle</code>.</li>
-<li><code>AnalyticalSnapper.Run</code> owns the transaction and curve writes.
-See <code>BuildAdjustedCurve</code> for the short-curve check.</li>
-<li><code>CreateCompletionRequest</code> groups the skipped members by reason and lists
-up to ten display names with IDs per group.</li>
-<li><strong>Select Skipped</strong> closes the modal alert. <code>SelectSkippedMembers</code> uses the
-inline call gate to select skipped members while their document is active.</li>
+<li><code>ReadSelectionEntry</code> classifies each selected element; straight analytical
+members with the Beam or Column role qualify.</li>
+<li><code>ReadLevelOptions</code> reads levels ordered by elevation, and <code>PickTargetLevel</code>
+opens <code>IAlertService.SelectSingle</code>.</li>
+<li><code>AnalyticalSnapper.Run</code> writes adjusted curves in one
+<code>dbtools - Analytical Snap To Level</code> transaction group, checking short-curve
+collapse in <code>BuildAdjustedCurve</code>.</li>
+<li><code>CreateCompletionRequest</code> groups skipped members by reason and lists up to
+10 display names with IDs per group (omitting names for non-analytical
+elements).</li>
+<li>The alert offers <strong>Select Skipped</strong> only when a skipped entry has a display
+name. Choosing it closes the alert, and <code>SelectSkippedMembers</code> selects those
+named entries on the inline call gate while the source document stays active.</li>
 </ol>
-<p><code>AnalyticalSnapToLevelWorkflowTests.Command_snaps_the_active_selection_and_reports_the_result</code>
-checks the completion alert request.</p>
 <h2 id="diagnostics">DIAGNOSTICS</h2>
-<p><code>[AnalyticalSnap]</code> records the target level at Debug and the processed
-and skipped counts at Information.</p>
+<p><code>[AnalyticalSnap]</code> logs the target level at Debug and processed and skipped
+counts at Information.</p>
 <h2 id="tests">TESTS</h2>
 <pre><code class="lang-bash">dotnet test src/Tools/Structural/AnalyticalSnapToLevel/Tests/dbtools.AnalyticalSnapToLevel.Pure.Tests.csproj
 dotnet test src/Tools/Structural/AnalyticalSnapToLevel/Tests/dbtools.AnalyticalSnapToLevel.Local.Tests.csproj -p:RevitYear=2026
 </code></pre>
-<p><code>AnalyticalSnapToLevelWorkflowTests</code> runs the App-registered workflow on
-temporary analytical members. The tool provider supplies the fixture's picker
-and result alert. The fixture requires <code>dbtools_test_model.rvt</code>.
-<a href="../../developing/testing-tools.html#model-paths">Model paths</a>.</p>
+<ul>
+<li>Pure fixtures (<code>AnalyticalSegmentTests</code>, <code>AnalyticalSnapToLevelWorkflowTests</code>)
+cover endpoint math and completion alert formatting.</li>
+<li>Hosted <code>AnalyticalSnapToLevelWorkflowTests</code> requires <code>dbtools_test_model.rvt</code>
+(<a href="../../developing/test-fixtures.html#model-paths">Model paths</a>), creates
+temporary analytical members, tests workflow execution with alert doubles,
+and drives the live ribbon command
+(<code>Command_snaps_the_active_selection_and_reports_the_result</code>) to verify the
+rendered dialog's <code>MessageBodyViewModel</code>.</li>
+</ul>
 <h2 id="see-also">SEE ALSO</h2>
-<p><a href="framing-joins.html">dbtools.FramingJoins</a>,
+<p><a href="../../../user-guide/tools/analytical-snap.html">Analytical Snap To Level</a>,
+<a href="framing-joins.html">dbtools.FramingJoins</a>,
 <a href="../../architecture/revit-execution-and-progress-overlay.html">Revit Execution and Progress Overlay</a></p>
 
 </article>
