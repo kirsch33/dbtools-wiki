@@ -86,8 +86,9 @@
 <h2 id="name">NAME</h2>
 <p>gm-duplicates - detect matching content and index project usage</p>
 <h2 id="description">DESCRIPTION</h2>
-<p>Duplicates compares families, names and appearance to propose candidate
-pairs. A pick records mapping intent and sends it to loaded panes.
+<p>Duplicates compares families, names and appearance to find candidate
+pairs and groups the pairs into sets. An accepted set records mapping
+intent and sends it to loaded panes.
 Usage indexes references from the project and family scans to offer
 targets and show quantities. Detection can supply the same sample to
 Usage. <strong>Review Plan</strong> resolves choices separately against the live project.</p>
@@ -99,8 +100,7 @@ project evidence. It reads missing inventory and Usage and refreshes
 inventory after family changes. When activation takes longer, it shows
 progress with <strong>Cancel</strong>. Shared Parameters loads its authoring tree on
 its own page.</p>
-<p><strong>Detect</strong> reads fresh full state. <strong>Refresh Cache</strong> does so when Duplicates
-is loaded. The inventory reads shared parameters in its own turn. Object
+<p><strong>Refresh Cache</strong> reads fresh full state when Duplicates is loaded. The inventory reads shared parameters in its own turn. Object
 styles come from the Usage snapshot, whose sources, like the preview
 catalogs, queue their own reads. Detection requests missing
 names in cancelable batches of up to 200 IDs, resolves missing category
@@ -110,54 +110,127 @@ cancellation during detection retains the last complete result.
 <code>DuplicatesScanWorkflow</code> publishes completed detection before building
 Usage. If that build fails or cancels, it rebuilds the detected rows
 with Usage pending and propagates the failure. Search, sort, threshold
-and filters use the completed result. Style and material candidates
-require equal available preview signatures.</p>
-<h3 id="what-does-a-candidate-choice-change">What does a candidate choice change?</h3>
+and filters use the completed result. Candidates of every kind except
+families and shared parameters require equal available preview signatures.
+Detection then reads the type parameters of the matched copies and
+publishes them with the result.</p>
+<h3 id="which-copies-form-a-set">Which copies form a set?</h3>
+<p><code>DuplicateSetGrouper</code> builds the sets from the pairs at or above the
+<strong>Threshold</strong>. In a set, every copy qualifies with every other copy. If A
+matches B and B matches C, but A does not match C, there are two sets and
+B is in both. Every copy with a match is in at least one set. A pair whose
+two copies already have sets can be in none.</p>
 <table>
 <thead>
 <tr>
-<th>Choice or mark</th>
+<th>Band</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Same except the name</strong></td>
+<td>No compared property differs. <strong>Accept All &lt;n&gt;</strong> accepts the open sets whose plan can be accepted, in the listed order. &lt;n&gt; counts them before the first one is accepted.</td>
+</tr>
+<tr>
+<td><strong>Small differences</strong></td>
+<td>Up to four properties differ, or only the score shows that the properties are close.</td>
+</tr>
+<tr>
+<td><strong>Similar names</strong></td>
+<td>More properties differ, or only the names match.</td>
+</tr>
+</tbody>
+</table>
+<p><code>DuplicateSetComparison</code> supplies the compared properties. For families
+they are the category, the placement, the shared setting and the types,
+and after a scan also the materials, object styles and parameters. It
+does not compare family geometry. A family set therefore states
+<code>No difference found</code>, and the pictures show the shapes.</p>
+<p>For the other kinds, except shared parameters, they are the parameters that
+Revit shows for the type, without its name and IFC GUID. The band and the
+sidebar use the same values, those of the last scan. A set with a copy
+that has no parameters in the scan shows no comparison and is never under
+<strong>Same except the name</strong>. The assets of a material compare by name, so two
+assets with the same name count as equal.</p>
+<p>The threshold status counts each hidden pair once, whichever copy is the
+source. A pair whose replacement is chosen stays in view and is not counted.</p>
+<h3 id="what-does-a-set-choice-change">What does a set choice change?</h3>
+<p>A copy can be in several sets, but it has one choice, held by its
+<code>DuplicateGroupRow</code>. A set shows that choice and plans only for the copies
+without one. A choice in the list of a copy applies the plan of the whole
+set at once. The model does not change until the plan is applied.</p>
+<table>
+<thead>
+<tr>
+<th>Choice or command</th>
 <th>Effect</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Pick a candidate</td>
-<td>Immediately stages and records the choice for persistence on close. Projects it onto loaded Families and Usage rows. A manual row edit replaces inheritance.</td>
+<td><strong>Keep</strong></td>
+<td>Makes the copy the kept one and replaces the other copies with it. Copies left separate stay so, unless no other copy remains to replace.</td>
 </tr>
 <tr>
-<td><strong>Keep separate</strong></td>
-<td>Records a source skip and counts it as decided. <code>&lt;n&gt; kept separate</code> expands at the end of its kind to allow another pick.</td>
+<td><strong>Replace with the kept one</strong></td>
+<td>Stages the mapping to the kept copy and projects it onto loaded Families and Usage rows. A manual row edit there replaces it.</td>
 </tr>
 <tr>
-<td><strong>Not a duplicate</strong></td>
-<td>Saves a pair skip. A shared parameter without a stable group key skips only for the session. Removing the chosen candidate reopens the source. <code>&lt;n&gt; removed</code> stays visible and restores all removals for that source.</td>
+<td><strong>Leave Separate</strong></td>
+<td>Records a skip for the copy. When one copy remains, the whole set is left separate.</td>
+</tr>
+<tr>
+<td><strong>Accept</strong></td>
+<td>Applies the suggested plan to the copies without a choice. It is unavailable when every copy has one, or while the plan cannot be carried out.</td>
+</tr>
+<tr>
+<td><strong>Keep Separate</strong></td>
+<td>Leaves every copy of the set separate.</td>
 </tr>
 <tr>
 <td><strong>Reset</strong></td>
-<td>Clears the pick, saved choice, source skip and clock. A pair can identify a renamed group and carry its reset when only one group matches. An incomplete scan retains a rejected choice until it can check it.</td>
-</tr>
-<tr>
-<td>Clock</td>
-<td>Marks a candidate restored from a saved choice across switches. Reset or removal of that pair clears it.</td>
-</tr>
-<tr>
-<td>Chain or warning</td>
-<td>Identifies a matching saved or inherited target or warns about a competing one. Tooltips name source and target. A family target can link before any type choices. Nested mappings use a separate family key.</td>
+<td>Clears the current and saved <strong>Duplicates</strong> choices of the set. Mappings made on other tabs stay.</td>
 </tr>
 </tbody>
 </table>
-<p>The kind header shows <code>&lt;decided&gt; of &lt;total&gt; decided</code>, open count and a
-check when all are decided without conflict, or a warning beside the
-open count. Badge and ready counts use all rows. Status text counts the
-filtered rows. Publication checks line styles before Usage and locks
-read the mappings.</p>
+<p>An entry that cannot be carried out is unavailable, and its tooltip gives the
+reason. When a choice leaves a copy without a permitted mapping to the kept
+one, that copy stays undecided and the message of the set names it.</p>
+<p>Two copies in one set can go to different copies, for example when two sets
+become one after a scan. The set keeps both targets, and a copy that does not
+go to the kept one shows <strong>Replace with &lt;target&gt;</strong>. <strong>Leave Separate</strong> on such a
+target sends its copies to the kept one.</p>
+<p>Sets that share a copy follow each other. A choice restored from the saved
+file counts like any other:</p>
+<ul>
+<li>A copy that another set replaces is left out of this set. When fewer than
+two copies remain to decide, the set is hidden, unless it holds an
+accepted choice, one restored from the saved file or a copy left separate.</li>
+<li>A copy that another set keeps cannot be replaced here. It is the
+suggested copy to keep.</li>
+<li><strong>Accept All</strong> takes the sets in the listed order and reads the state again
+before each one. When a copy is in two sets, the first set decides for it.
+A set whose plan cannot be carried out stays open.</li>
+</ul>
+<p>When a manual mapping conflicts with a duplicate choice, <strong>Keep Manual</strong>
+leaves the copy separate for the session. <strong>Reset</strong> ends that.</p>
+<p>When the <strong>Threshold</strong> rises above the score of a chosen replacement, its two
+copies stay in view as a set of their own. A choice restored from the saved
+file suggests the copy it kept and waits for <strong>Accept</strong>.</p>
+<p><code>&lt;n&gt; decided</code> holds the decided sets of a kind. The kind header shows the
+number of open sets, a check mark when every set is decided, or a warning
+for a conflict. The status text counts the sets that the search and
+<strong>Hide Unused</strong> show. The ready count uses all rows. Publication checks
+line styles before Usage and locks read the mappings.</p>
+<p>The sidebar shows a picture of each copy of the selected family set
+through <code>FamilyPictureViewModel</code>. Pictures load only while the panel and
+the page are shown and are released with the selection.</p>
 <h3 id="how-do-family-candidates-choose-types">How do family candidates choose types?</h3>
-<p>A family pick projects the mapping to loaded Families rows and shows
-inline type pairs. Review Plan counts included type operations, including
-manual choices and pending creations. With none included, the source
-stays open, displays <code>source → target</code> with a warning, and names the
-missing type mapping in its tooltip.</p>
+<p>Accepting a family set projects the mappings to loaded Families rows and
+shows the type pairs under <strong>Type mapping</strong>. Review Plan counts included type operations, including
+manual choices and pending creations. With none included, the set
+stays open with a warning that names the missing type mapping.</p>
 <ol>
 <li>Trim outer spaces. Match exact case, then ignore case.</li>
 <li>If no target type has that name, default to creation with the source
@@ -165,10 +238,12 @@ name. A collision with another planned creation takes the first free
 suffix, <code>(2)</code>, <code>(3)</code> and so on. An unreadable name defaults to
 <strong>Leave unchanged</strong>. The dropdown ranks existing targets by similarity.</li>
 <li>Keep manual mappings until the user resolves a conflict in favor of the
-duplicate. A family pick includes name matches even if those types
-were excluded, and creates no type for excluded types. An exclusion
-made after picking survives refresh and <strong>Use Duplicate</strong> until the next
-pick. Editing a pair changes intent immediately and survives refresh.</li>
+duplicate. Choosing the target includes name matches even if those types
+were excluded, and creates no type for excluded types. It also includes
+again the Usage rows of the family that were excluded with the same target
+or with none. An exclusion made after that, such as <strong>Leave unchanged</strong>,
+survives refresh, <strong>Use Duplicate</strong> and <strong>Accept</strong>, until <strong>Reset</strong> or
+another target. Editing a pair changes intent immediately and survives refresh.</li>
 </ol>
 <h3 id="how-does-usage-sample-placements">How does Usage sample placements?</h3>
 <p><code>UsageIndexSource.QuerySampleInstanceIdsBySymbol</code> takes one instance per
@@ -186,13 +261,13 @@ face paint are separate evidence.</p>
 generation publish together after required reads and preparation of names,
 project Usage and Deep Scan refresh. Required reads start and drain
 together. Faults aggregate with cancellation excluded when other faults
-exist, and failing sources log at Debug. Detect shares its sample with
+exist, and failing sources log at Debug. Detection shares its sample with
 the Usage rebuild. Other builds sample afresh. Review Plan rebuilds a
 missing or stale style, material and line-style index for Usage intent.
 Post-commit refresh reports whether it rebuilds any Usage index.</p>
 <p>Family hydration shares concurrent reads. Publication invalidates older
 hydration. It is synchronous on the caller's thread. Row mutation uses the
-window dispatcher and publication version. Detect rebuilds Duplicates once
+window dispatcher and publication version. Detection rebuilds Duplicates once
 after index preparation and before notifying subscribers. It retains the
 keep target. Usage owns selection and previews. Selection reads the
 family once, then hydrates names and fills rows. Visiting Usage preserves
@@ -224,6 +299,7 @@ Every request clears pending state.</p>
 <h2 id="tests">TESTS</h2>
 <p><code>UsageIndexSourceTests</code> checks native usage and the project sample.
 <code>UsageStyleMaterialCollectorTests</code> checks style and material evidence.
+<code>DuplicateSetWorkflowTests</code> checks choices in sets that share copies.
 <code>DuplicatesScanWorkflowTests</code> checks publication with Usage pending when
 the index build fails or cancels.</p>
 <h2 id="see-also">SEE ALSO</h2>
