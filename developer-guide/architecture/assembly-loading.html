@@ -83,7 +83,8 @@
 <h2 id="name">NAME</h2>
 <p>assembly loading - find, check, load and register the host and its tools</p>
 <h2 id="summary">SUMMARY</h2>
-<pre><code class="lang-text">entry      dbtools-&lt;year&gt;.addin -&gt; dbtools.dll -&gt; dbtools.App.Addin.AddinEntry
+<pre><code class="lang-text">installed  dbtools-&lt;year&gt;.addin -&gt; dbtools.Loader.dll -&gt; LoaderEntry in dbtools.dll
+Dev Mode   dbtools.dll -&gt; dbtools.App.Addin.AddinEntry
 discovery  src/dbtools.Core/Tools/ToolFolder.cs
 admission  src/dbtools.Core/Tools/Admission/
 binding    src/dbtools.Presentation/ToolLoad/ToolLoadContext.cs
@@ -110,11 +111,19 @@ reload.</p>
 </thead>
 <tbody>
 <tr role="row">
-<td role="cell" data-label="Location"><code>%APPDATA%\<wbr>dbtools\<wbr>app\<wbr>&lt;year&gt;\</code></td>
+<td role="cell" data-label="Location"><code>&lt;app&gt;\<wbr>current.<wbr>xml</code></td>
+<td role="cell" data-label="Content">The version record: <code>current</code>, <code>previous</code>, <code>next</code> and <code>failed</code>.</td>
+</tr>
+<tr role="row">
+<td role="cell" data-label="Location"><code>&lt;app&gt;\<wbr>loader\<wbr>&lt;number&gt;\<wbr>dbtools.<wbr>Loader.<wbr>dll</code></td>
+<td role="cell" data-label="Content">The <a href="#version-loader">version loader</a>.</td>
+</tr>
+<tr role="row">
+<td role="cell" data-label="Location"><code>&lt;app&gt;\<wbr>versions\<wbr>&lt;version&gt;\</code></td>
 <td role="cell" data-label="Content"><code>dbtools.<wbr>dll</code>, <code>dbtools.<wbr>Core.<wbr>dll</code>, <code>dbtools.<wbr>Presentation.<wbr>dll</code>.</td>
 </tr>
 <tr role="row">
-<td role="cell" data-label="Location"><code>%APPDATA%\<wbr>dbtools\<wbr>app\<wbr>&lt;year&gt;\<wbr>tools\<wbr>&lt;lowercase-assembly&gt;\<wbr>&lt;assembly&gt;.<wbr>dll</code></td>
+<td role="cell" data-label="Location"><code>&lt;app&gt;\<wbr>versions\<wbr>&lt;version&gt;\<wbr>tools\<wbr>&lt;lowercase-assembly&gt;\<wbr>&lt;assembly&gt;.<wbr>dll</code></td>
 <td role="cell" data-label="Content">Shipped tools (<code>DBT_<wbr>IsToolAssembly=true</code>).</td>
 </tr>
 <tr role="row">
@@ -127,7 +136,8 @@ reload.</p>
 </tr>
 </tbody>
 </table>
-<p>Setup writes the full path of <code>dbtools.<wbr>dll</code> into each <code>.addin</code> <code>Assembly</code>
+<p><code>&lt;app&gt;</code> is <code>%APPDATA%\<wbr>dbtools\<wbr>app\<wbr>&lt;year&gt;</code>. <code>RevitBundleLayout</code> writes this
+tree. Setup writes the full path of the loader into each <code>.addin</code> <code>Assembly</code>
 element. Settings reads <code>dbtools.<wbr>ProductVersion</code> from the running
 <code>dbtools.<wbr>Core.<wbr>dll</code> in the installed app directory. Development builds show
 Core's content version.</p>
@@ -196,6 +206,8 @@ have no external side effects.</li>
   Bind --&gt; Register[4. Register with&lt;br/&gt;AppToolModuleRegistrar]
 </code></pre>
 <h3 id="entry-and-idle-acknowledgement">Entry and idle acknowledgement</h3>
+<p>An installed dbtools enters through the <a href="#version-loader">version loader</a>.
+Hosted tests and Dev Mode enter through <code>AddinEntry</code>:</p>
 <ol>
 <li><code>AddinProcessRole.<wbr>Read</code> reads <code>DBTOOLS_<wbr>DAEMON_<wbr>REVIT_<wbr>ROLE</code> before any other
 product assembly loads.</li>
@@ -210,16 +222,21 @@ The ribbon target supplies the assembly path for commands and availability class
 including buttons added during tool reload.</li>
 </ol>
 <p>In <code>.addin</code>, omit <code>ManifestSettings/<wbr>UseRevitContext</code> or set <code>true</code> so the
-installed copy loads in Revit's default context.</p>
+loader loads in Revit's default context.</p>
 <h3 id="version-loader">Version loader</h3>
-<p>Build <code>src/<wbr>dbtools.<wbr>Loader/<wbr>dbtools.<wbr>Loader.<wbr>csproj</code> once per Revit year.
-The installed add-in still enters through <code>AddinEntry</code>. The build keeps the
-loader out of the product directory and Dev Mode archive.</p>
+<p>Each <code>.addin</code> names <code>dbtools.<wbr>Loader.<wbr>LoaderApplication</code>. <code>BuildAll</code> and
+<code>BuildApp</code> build <code>src/<wbr>dbtools.<wbr>Loader/<wbr>dbtools.<wbr>Loader.<wbr>csproj</code> for each year into
+<code>.artifacts/<wbr>bin/<wbr>dbtools.<wbr>Loader/</code>. The product directory and the Dev Mode
+archive leave it out, because Dev Mode refuses two DLLs with an
+<code>IExternalApplication</code>.</p>
 <p>Keep the loader limited to .NET and the Revit API. It has no XAML, merged
-libraries or product references. Increase the integer <code>LoaderNumber</code> in
-the project when changing a released loader. The number names the directory
-under <code>app/<wbr>&lt;year&gt;/<wbr>loader/</code>. Keep the public ribbon class names in sync with
-App. Both assemblies use <code>Ribbon<wbr>Command<wbr>Slot<wbr>Generator</code>.</p>
+libraries or product references. <code>BuildBundle</code> checks its entry type and its
+references. Keep the public ribbon class names in sync with App. Both
+assemblies use <code>Ribbon<wbr>Command<wbr>Slot<wbr>Generator</code>.</p>
+<p>The integer <code>LoaderNumber</code> in the project names the directory under
+<code>app/<wbr>&lt;year&gt;/<wbr>loader/</code>. Increase it when you change a released loader. The
+two-year release build checks this
+(<a href="build-pipeline.html#loader-number">Loader number</a>).</p>
 <p><code>LoaderApplication</code> acknowledges a daemon role in the default context with
 <code>dbtools-daemon.<wbr>IdleAddin:dbtools.<wbr>Loader</code> before opening any files.
 Otherwise it takes <code>update.<wbr>lock</code> and reads the year's <code>current.<wbr>xml</code>.
@@ -370,9 +387,10 @@ dotnet test testing/dbtools.Build.Tests/dbtools.Build.Tests.csproj \
 <p>Key fixtures: <code>ToolDiscoveryTests</code>, <code>ToolModuleCatalogTests</code>,
 <code>ToolLoadContextTests</code>, <code>Tool<wbr>Admission<wbr>Verdicts<wbr>Tests</code>,
 <code>App<wbr>Tool<wbr>Module<wbr>Registrar<wbr>Tests</code>, <code>AddinIdleTests</code>, <code>MergeReferenceGuardTests</code>,
-<code>Assembly<wbr>Resolver<wbr>Safety<wbr>Tests</code> (synthetic, no stage needed), and
+<code>Assembly<wbr>Resolver<wbr>Safety<wbr>Tests</code> (synthetic, no stage needed),
 <code>AddinEntryProcessTests</code> (Linux, needs <code>BuildAll</code>, checks HelixToolkit 2.24 and
-Serilog 2.0 coexistence).</p>
+Serilog 2.0 coexistence), and <code>Installed<wbr>Loader<wbr>Process<wbr>Tests</code> (Linux, needs
+<code>BuildAll</code>, starts the installed tree through the loader until App needs WPF).</p>
 <h2 id="see-also">SEE ALSO</h2>
 <p><a href="overview.html#contracts">Architecture overview</a>,
 <a href="reloadable-addin-contract.html">Reloadable Add-In Contract</a>,

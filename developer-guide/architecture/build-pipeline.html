@@ -88,9 +88,10 @@ Tasks     build/Tasks/Product/
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
 <p>The <em>staged product</em> is the installable set of DLLs for each Revit year.
-<code>BuildApp</code> restores, compiles and stages the selected years. <code>BuildAll</code> also
-packs the Tool SDKs and validates the stage. A clean two-year Release <code>BuildAll</code>
-writes <code>.artifacts/<wbr>build.<wbr>json</code>.</p>
+<code>BuildApp</code> restores, compiles and stages the selected years. It also builds the
+<a href="assembly-loading.html#version-loader">version loader</a> outside the stage.
+<code>BuildAll</code> also packs the Tool SDKs and validates the stage. A clean two-year
+Release <code>BuildAll</code> writes <code>.artifacts/<wbr>build.<wbr>json</code>.</p>
 <p>See <a href="../reference/build.html">Build commands</a> for targets and options.</p>
 <h2 id="structure">STRUCTURE</h2>
 <table role="table" class="blocks">
@@ -115,7 +116,11 @@ writes <code>.artifacts/<wbr>build.<wbr>json</code>.</p>
 </tr>
 <tr role="row">
 <td role="cell" data-label="Owner"><code>build/<wbr>MSBuild/<wbr>ProductOutput.<wbr>proj</code></td>
-<td role="cell" data-label="Role">Stages host DLLs at the year root and tools at <code>tools/<wbr>&lt;lowercase-assembly&gt;/<wbr>&lt;assembly&gt;.<wbr>dll</code>.</td>
+<td role="cell" data-label="Role">Builds the loader. Stages host DLLs at the year root and tools at <code>tools/<wbr>&lt;lowercase-assembly&gt;/<wbr>&lt;assembly&gt;.<wbr>dll</code>.</td>
+</tr>
+<tr role="row">
+<td role="cell" data-label="Owner"><code>build/<wbr>Tasks/<wbr>RevitBundleLayout.<wbr>cs</code></td>
+<td role="cell" data-label="Role">Writes the installed tree and the registration files of the bundle.</td>
 </tr>
 <tr role="row">
 <td role="cell" data-label="Owner"><code>build/<wbr>Merging/<wbr>AssemblyMerges.<wbr>props</code></td>
@@ -139,6 +144,20 @@ validates.</li>
 <li>Both release source capture and staged validation delete any prior
 <code>.artifacts/<wbr>build.<wbr>json</code> before running, so a single-year <code>BuildAll</code> leaves no
 record.</li>
+</ul>
+<h3 id="loader-number">Loader number</h3>
+<p><code>LoaderNumber</code> in <code>src/<wbr>dbtools.<wbr>Loader/<wbr>dbtools.<wbr>Loader.<wbr>csproj</code> names the installed
+loader directory. When the build writes a release build record, it compares the
+loader with the newest <code>v&lt;major&gt;.<wbr>&lt;minor&gt;.<wbr>&lt;patch&gt;</code> tag in the history of <code>HEAD</code>.</p>
+<ul>
+<li>The build fails if the loader differs and its number is not higher
+(<code>RevitBundleLayoutTests.<wbr>Release<wbr>Source<wbr>Needs<wbr>ANew<wbr>Number<wbr>For<wbr>AChanged<wbr>Loader</code>).</li>
+<li>The comparison covers <code>src/<wbr>dbtools.<wbr>Loader/</code>,
+<code>src/<wbr>dbtools.<wbr>App/<wbr>Ribbon/<wbr>Commands/<wbr>RibbonSlotEntries.<wbr>cs</code> and
+<code>build/<wbr>Analyzers/<wbr>Product/<wbr>Ribbon/<wbr>Ribbon<wbr>Command<wbr>Slot<wbr>Generator.<wbr>cs</code>. The last two decide
+the ribbon command classes that the build generates into the loader.</li>
+<li>A checkout without release tags, or a tag without the loader, passes. Fetch
+the tags before a release build.</li>
 </ul>
 <h3 id="packages-and-staged-files">Packages and staged files</h3>
 <ul>
@@ -173,10 +192,9 @@ inputs, never Git data) into <code>AssemblyVersion</code> and
 fixed <code>4.0.0.0+inputs.<wbr>designer</code>.</li>
 <li><strong>Product version</strong> defaults from <code>Version.<wbr>props</code>, overridden by <code>-p:Version</code>
 on <code>build/<wbr>Build.<wbr>proj</code> and passed as <code>DBT_<wbr>ProductVersion</code>. Desktop Core stamps
-<code>dbtools.<wbr>ProductVersion</code>. <code>BuildBundle</code> writes <code>PackageContents.<wbr>xml</code> and
-<code>installer-defines.<wbr>json</code> and checks Core for each year. Settings reads
-<code>ComponentEntry/@Version</code> for the running year first, then falls back to
-<code>Application<wbr>Package/@App<wbr>Version</code>.</li>
+<code>dbtools.<wbr>ProductVersion</code>, which Settings shows. <code>BuildBundle</code> checks it for
+each year. It writes the same version to <code>current.<wbr>xml</code>, the version directory
+name, <code>PackageContents.<wbr>xml</code> and <code>installer-defines.<wbr>json</code>.</li>
 </ul>
 <h2 id="flow">FLOW</h2>
 <pre><code class="lang-mermaid">flowchart TD
@@ -200,14 +218,26 @@ copies changed files to <code>.artifacts/<wbr>dist/</code>.</li>
 two-year release; after <code>ValidateStagedYears</code> in a single-year <code>BuildAll</code>).</li>
 <li>Validation checks the staged images and writes <code>.artifacts/<wbr>build.<wbr>json</code>
 (<code>sourceCommit</code>, <code>productVersion</code>, <code>revitYears</code>) when clean <code>HEAD</code> matches.</li>
-<li><code>BuildBundle</code> verifies staged files and Core versions, checks the requested
-version and years against <code>build.<wbr>json</code>, copies DLLs to <code>app/<wbr>&lt;year&gt;/</code> and
-generates <code>PackageContents.<wbr>xml</code>, <code>.addin</code> files and installer definitions.
+<li><code>BuildBundle</code> verifies staged files and Core versions, and checks the requested
+version and years against <code>build.<wbr>json</code>. It requires a loader for each year
+with a public <code>IExternalApplication</code> entry type and references to only .NET
+and the Revit API. It writes the
+<a href="assembly-loading.html#installed-layout">installed tree</a> below <code>app/<wbr>&lt;year&gt;/</code>,
+<code>PackageContents.<wbr>xml</code>, <code>.addin</code> files and installer definitions. <code>yearFiles</code>
+in those definitions lists the files of one year for Setup and signing.
 <code>BuildInstaller</code> runs the release build first.</li>
-<li>Setup refuses to run while <code>Revit.<wbr>exe</code> is open in the same Windows session,
-requires Revit 2026.5+ for 2026, writes absolute <code>Assembly</code> paths for
-selected years, preserves already installed unselected years (stamping their
-prior <code>ComponentEntry/@Version</code>), and activates staged directories with rollback on failure (exit code <code>10</code>).</li>
+<li>Setup refuses to run while <code>Revit.<wbr>exe</code> is open in the same Windows session and
+requires Revit 2026.5+ for 2026. It writes absolute <code>Assembly</code> paths for
+selected years and activates staged directories with rollback on failure
+(exit code <code>10</code>).
+<ul>
+<li>An installed year replaces its whole directory and starts with a fresh
+<code>current.<wbr>xml</code>.</li>
+<li>An unselected installed year keeps its files. Its <code>PackageContents.<wbr>xml</code>
+entry takes the version from its <code>current.<wbr>xml</code>. Without a readable record it
+keeps the installed <code>ComponentEntry/@Version</code>.</li>
+</ul>
+</li>
 </ol>
 <h3 id="what-does-validation-check">What does validation check?</h3>
 <p><code>ValidateStagedYears</code> checks each selected year; <code>ValidateStagedProduct</code> checks
@@ -242,6 +272,11 @@ Each year must have zero findings. See
 <td role="cell" data-label="Path under .artifacts/"><code>bin/<wbr>&lt;project&gt;/<wbr>&lt;pivot&gt;/</code>, <code>obj/<wbr>&lt;project&gt;/<wbr>&lt;pivot&gt;/</code></td>
 <td role="cell" data-label="Writer">SDK, WPF and merge builds</td>
 <td role="cell" data-label="Lifetime">Reused until <code>Clean</code>.</td>
+</tr>
+<tr role="row">
+<td role="cell" data-label="Path under .artifacts/"><code>bin/<wbr>dbtools.<wbr>Loader/<wbr>&lt;config&gt;_<wbr>&lt;year&gt;/</code></td>
+<td role="cell" data-label="Writer"><code>ProductOutput.<wbr>proj</code></td>
+<td role="cell" data-label="Lifetime">Reused until <code>Clean</code>; read by <code>BuildBundle</code>.</td>
 </tr>
 <tr role="row">
 <td role="cell" data-label="Path under .artifacts/"><code>restore/<wbr>&lt;project&gt;/<wbr>&lt;year-or-scope&gt;-&lt;host&gt;/</code></td>
@@ -320,6 +355,18 @@ Validation prints:</p>
 <td role="cell" data-label="Message"><code>Resolved product files disagree with the distribution contract. Missing: &lt;missing&gt;; unexpected: &lt;unexpected&gt;</code></td>
 <td role="cell" data-label="Action">Match staged outputs to <code>DistributionContract.<wbr>ProductFiles</code>.</td>
 </tr>
+<tr role="row">
+<td role="cell" data-label="Message"><code>The loader differs from loader &lt;number&gt; in release &lt;tag&gt;.</code></td>
+<td role="cell" data-label="Action">Set <code>LoaderNumber</code> to the number in the message and commit it.</td>
+</tr>
+<tr role="row">
+<td role="cell" data-label="Message"><code>The bundle needs the loader build for Revit &lt;year&gt;.</code></td>
+<td role="cell" data-label="Action">Run <code>BuildAll</code> before <code>BuildBundle</code>.</td>
+</tr>
+<tr role="row">
+<td role="cell" data-label="Message"><code>&lt;path&gt; may reference only .NET and the Revit &lt;year&gt; API.</code></td>
+<td role="cell" data-label="Action">Remove the listed references from the loader.</td>
+</tr>
 </tbody>
 </table>
 <h2 id="tests">TESTS</h2>
@@ -339,7 +386,7 @@ Validation prints:</p>
 </tr>
 <tr role="row">
 <td role="cell" data-label="Fixture"><code>RevitBundleLayoutTests</code></td>
-<td role="cell" data-label="Checks">Debug rejection, DLL copy and per-year registration manifests.</td>
+<td role="cell" data-label="Checks">Debug rejection, the installed tree, registration manifests, loader checks and loader number.</td>
 </tr>
 <tr role="row">
 <td role="cell" data-label="Fixture"><code>ContentVersionTests</code></td>

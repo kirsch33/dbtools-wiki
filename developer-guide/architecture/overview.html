@@ -83,15 +83,16 @@
 <h2 id="name">NAME</h2>
 <p>architecture - the dbtools assemblies, how they start and how they run a command</p>
 <h2 id="summary">SUMMARY</h2>
-<pre><code class="lang-text">entry     dbtools-&lt;year&gt;.addin -&gt; dbtools.dll, dbtools.App.Addin.AddinEntry
-source    src/dbtools.{App,Core,Presentation,Sandbox}
+<pre><code class="lang-text">entry     dbtools-&lt;year&gt;.addin -&gt; dbtools.Loader.dll -&gt; LoaderEntry in dbtools.dll
+source    src/dbtools.{Loader,App,Core,Presentation,Sandbox}
 tools     src/Tools/{Common,Structural,Experimental,Services}/&lt;Tool&gt;/  (manifest.yml)
 years     Revit 2026 (2026.5+), 2027: net10.0-windows  (build/Distribution/RevitYearContract.cs)
 placement docs/CANON.md          (where each kind of code belongs)
 </code></pre>
 <h2 id="description">DESCRIPTION</h2>
-<p>Revit loads <code>dbtools.<wbr>dll</code> (App) through <code>dbtools-&lt;year&gt;.<wbr>addin</code>. App builds
-shared services, loads each tool into a collectible <code>ToolLoadContext</code> and
+<p>Revit loads <code>dbtools.<wbr>Loader.<wbr>dll</code> through <code>dbtools-&lt;year&gt;.<wbr>addin</code>. The
+<a href="assembly-loading.html#version-loader">version loader</a> starts <code>dbtools.<wbr>dll</code> (App)
+of the version that <code>current.<wbr>xml</code> names. App builds shared services, loads each tool into a collectible <code>ToolLoadContext</code> and
 creates its ribbon buttons. Tools use Core for Revit access, Presentation for
 windows and <code>manifest.<wbr>yml</code> for ribbon metadata. Sandbox previews tool windows
 outside Revit; <code>dbtools-daemon</code> (a separate product) runs hosted tests and Dev
@@ -99,8 +100,9 @@ Mode reloads.</p>
 <h2 id="structure">STRUCTURE</h2>
 <pre><code class="lang-mermaid">flowchart TD
   accTitle: The dbtools assemblies
-  accDescr: Revit loads dbtools.dll, which references Core and Presentation and discovers the tool assemblies. Tools reference Core and Presentation. Core references Presentation.
-  Revit --&gt;|&quot;dbtools-#lt;year#gt;.addin&quot;| App[dbtools.dll]
+  accDescr: Revit loads dbtools.Loader.dll, which starts dbtools.dll. That assembly references Core and Presentation and discovers the tool assemblies. Tools reference Core and Presentation. Core references Presentation.
+  Revit --&gt;|&quot;dbtools-#lt;year#gt;.addin&quot;| Loader[dbtools.Loader.dll]
+  Loader --&gt;|starts| App[dbtools.dll]
   App --&gt;|discovers| Tools[&quot;Tool assemblies&lt;br&gt;in tools/&quot;]
   App --&gt; Core[dbtools.Core.dll]
   Tools --&gt; Core
@@ -117,6 +119,11 @@ Mode reloads.</p>
 </tr>
 </thead>
 <tbody>
+<tr role="row">
+<td role="cell" data-label="Project"><code>src/<wbr>dbtools.<wbr>Loader</code></td>
+<td role="cell" data-label="Assembly"><code>dbtools.<wbr>Loader.<wbr>dll</code></td>
+<td role="cell" data-label="Role">Installed Revit entry, version choice, rollback and ribbon command classes.</td>
+</tr>
 <tr role="row">
 <td role="cell" data-label="Project"><code>src/<wbr>dbtools.<wbr>App</code></td>
 <td role="cell" data-label="Assembly"><code>dbtools.<wbr>dll</code></td>
@@ -172,8 +179,9 @@ stage under <code>tools/</code> (<code>StagedProductValidator</code>).</li>
 <li><strong>Tool isolation.</strong> Discovery snapshots all top-level DLLs per folder from
 the <a href="assembly-loading.html#installed-layout">installed layout</a> into one
 collectible <code>ToolLoadContext</code>.</li>
-<li><strong>Host context.</strong> Installed App runs in Revit's default context. Hosted tests
-and Dev Mode run in a separate daemon-owned context
+<li><strong>Host context.</strong> The loader runs in Revit's default context. It starts App
+and Core in one collectible context for each version. Hosted tests and Dev
+Mode run in a separate daemon-owned context without the loader
 (<a href="assembly-loading.html#hosted-tests-and-dev-mode">Hosted tests and Dev Mode</a>,
 <a href="reloadable-addin-contract.html#tiers">Tiers</a>).</li>
 <li><strong>Themes per view.</strong> Views merge themes themselves and leave
@@ -184,9 +192,10 @@ it runs before Core loads.</li>
 <h2 id="flow">FLOW</h2>
 <pre><code class="lang-mermaid">flowchart TD
   accTitle: Startup and command dispatch
-  accDescr: OnStartup runs idle and user-data checks, enters AppStartupBoundary, starts AppRuntimeFactory and ToolModuleCatalog, and registers tools on ribbon slots. On a click, RibbonCommandDispatcher acquires the tool lease and enters the API context, CommandContextFactory runs preflight, and IAppRunScopeFactory opens the scope that runs the command.
+  accDescr: An installed dbtools enters AppStartupBoundary through the loader and LoaderEntry. Hosted tests and Dev Mode enter through AddinEntry, which runs idle and user-data checks first. The boundary starts AppRuntimeFactory and ToolModuleCatalog, and registers tools on ribbon slots. On a click, RibbonCommandDispatcher acquires the tool lease and enters the API context, CommandContextFactory runs preflight, and IAppRunScopeFactory opens the scope that runs the command.
+  Installed[LoaderApplication: LoaderEntry.Start] --&gt; Boundary[AppStartupBoundary.Start]
   Entry[AddinEntry.OnStartup] --&gt; Gate[Idle and user-data check]
-  Gate --&gt; Boundary[AppStartupBoundary.Start]
+  Gate --&gt; Boundary
   Boundary --&gt; Runtime[AppRuntimeFactory and ToolModuleCatalog]
   Runtime --&gt; Reg[AppToolModuleRegistrar and ribbon slots]
   Reg --&gt; Prep[Theme, ribbon, background and deferred startup]
@@ -226,8 +235,9 @@ then type name. <code>AppToolModuleRegistrar</code> validates contributions and 
 shipped tools first. Every manifest registers ribbon commands through
 <code>Tool<wbr>Module<wbr>Ribbon<wbr>Registrar</code>; omitting <code>moduleType</code> skips only module services
 and settings (<a href="../reference/manifest-yml.html">manifest.yml</a>).</li>
-<li><strong>Ribbon slots.</strong> Tool commands take one of 64 pooled slots pointing at
-file-backed <code>dbtools.<wbr>dll</code>; <code>dbtools.<wbr>Settings</code>, <code>dbtools.<wbr>ReloadTools</code> and
+<li><strong>Ribbon slots.</strong> Tool commands take one of 64 pooled slots. The buttons of an
+installed dbtools point at the loader's file, and those of <code>AddinEntry</code> at
+<code>dbtools.<wbr>dll</code>; <code>dbtools.<wbr>Settings</code>, <code>dbtools.<wbr>ReloadTools</code> and
 <code>dbtools.<wbr>Log</code> use fixed host classes. See
 <a href="reloadable-addin-contract.html">Reloadable Add-In Contract</a> for slot release.</li>
 <li><strong>Dispatch.</strong> A click acquires a tool lease (unavailable routes return
