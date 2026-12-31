@@ -211,6 +211,34 @@ including buttons added during tool reload.</li>
 </ol>
 <p>In <code>.addin</code>, omit <code>ManifestSettings/<wbr>UseRevitContext</code> or set <code>true</code> so the
 installed copy loads in Revit's default context.</p>
+<h3 id="version-loader">Version loader</h3>
+<p>Build <code>src/<wbr>dbtools.<wbr>Loader/<wbr>dbtools.<wbr>Loader.<wbr>csproj</code> once per Revit year.
+The installed add-in still enters through <code>AddinEntry</code>. The build keeps the
+loader out of the product directory and Dev Mode archive.</p>
+<p>Keep the loader limited to .NET and the Revit API. It has no XAML, merged
+libraries or product references. Increase the integer <code>LoaderNumber</code> in
+the project when changing a released loader. The number names the directory
+under <code>app/<wbr>&lt;year&gt;/<wbr>loader/</code>. Keep the public ribbon class names in sync with
+App. Both assemblies use <code>Ribbon<wbr>Command<wbr>Slot<wbr>Generator</code>.</p>
+<p><code>LoaderApplication</code> acknowledges a daemon role in the default context with
+<code>dbtools-daemon.<wbr>IdleAddin:dbtools.<wbr>Loader</code> before opening any files.
+Otherwise it takes <code>update.<wbr>lock</code> and reads the year's <code>current.<wbr>xml</code>.
+Missing or invalid records require Setup. An abandoned <code>starting</code> trial
+marks its version failed. A live trial leaves this process on <code>current</code>.
+Only one process tries <code>next</code>.</p>
+<p>The loader holds each attempted version's <code>dbtools.<wbr>dll</code> open.
+App and Core share a collectible context. Each Presentation assembly version
+has a lasting context. Other dependencies resolve through Revit.
+<code>dbtools.<wbr>App.<wbr>Addin.<wbr>LoaderEntry</code> uses installed mode and binds the ribbon to the loader.</p>
+<p>A synchronous failure permits immediate rollback. The loader handles later
+results in one external event. After 120 Idling turns and two minutes without
+a result, the event treats the start as failed. A failed trial falls back to <code>current</code>.
+A failed <code>current</code> falls back to <code>previous</code> without changing the record,
+except after a failed trial in the same session: dbtools then stays off until
+Revit restarts.
+Rollback requires successful cleanup, the same planned buttons and command
+classes, and reusable native controls. The loader logs failures in
+<code>%APPDATA%/<wbr>dbtools/<wbr>logs/<wbr>dbtools.<wbr>Loader.<wbr>log</code>.</p>
 <h3 id="hosted-tests-and-dev-mode">Hosted tests and Dev Mode</h3>
 <p>The daemon loads its copy in a separate load context while the installed add-in
 stays idle. Hosted reload tests supply a private copy of shipped tool folders
@@ -329,6 +357,10 @@ the full scan (<code>Tool<wbr>Admission<wbr>Verdicts<wbr>Tests</code>).</p>
 </tbody>
 </table>
 <h2 id="tests">TESTS</h2>
+<p>Run the loader tests without Revit. They use temporary version folders and
+a separate process for each start.</p>
+<pre><code class="lang-bash">dotnet test testing/dbtools.Build.Tests/dbtools.Build.Tests.csproj --filter FullyQualifiedName~LoaderTests
+</code></pre>
 <pre><code class="lang-bash">dotnet test src/dbtools.App/Tests/dbtools.App.Pure.Tests.csproj
 dotnet test src/dbtools.Core/Tests/dbtools.Core.Pure.Tests.csproj
 dotnet test src/dbtools.Presentation/Tests/dbtools.Presentation.Pure.Tests.csproj
