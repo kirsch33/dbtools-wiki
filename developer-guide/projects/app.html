@@ -172,33 +172,52 @@ their slot across placement changes; invalid changes report
 <code>Restart Revit to load this ribbon definition.</code></p>
 <h3 id="updates">Updates</h3>
 <p><code>AppUpdates</code> implements Core's <code>IUpdates</code>. It runs only when <code>dbtools.<wbr>Loader</code>
-started App. <code>SettingsFlags.<wbr>UpdateSource</code> names a folder with
+started App. <code>SettingsFlags.<wbr>UpdateSource</code> names a folder or a GitHub repository with
 <code>dbtools-&lt;version&gt;.<wbr>bundle.<wbr>zip</code> files, and <code>SettingsFlags.<wbr>UpdateMode</code> selects what
 the daily check does. One operation runs at a time; a request during another one
 does nothing.</p>
 <ul>
-<li><strong>Trust.</strong> <code>ReleasePackage</code> opens a ZIP only if <code>release.<wbr>sig</code> matches
+<li><p><strong>GitHub.</strong> <code>UpdateSource.<wbr>Classify</code> accepts a full path or <code>owner/<wbr>name</code>.
+<code>GitHubUpdates</code> checks the first 100 releases, skips drafts and prereleases,
+and compares versions from asset names. It downloads by asset ID and checks
+the byte count. Only the initial request to the GitHub API carries the saved
+sign-in. Up to five HTTPS redirects can follow.</p>
+</li>
+<li><p><strong>Sign-in.</strong> Set <code>GitHubUpdates.<wbr>ClientId</code> to the public client ID of a GitHub
+App with device flow enabled and read access to Contents. An empty ID hides
+sign-in. Windows Credential Manager stores both tokens in <code>dbtools/<wbr>GitHub</code>.
+All Revit years use <code>cache/<wbr>github.<wbr>lock</code> to serialize sign-in changes. Refresh
+rereads the entry under the lock and saves both replacements before use.
+A refresh that has been sent finishes even when Revit closes. Only a rejected
+refresh token or explicit sign-out removes the entry.</p>
+</li>
+<li><p><strong>Trust.</strong> <code>ReleasePackage</code> opens a ZIP only if <code>release.<wbr>sig</code> matches
 <code>release.<wbr>txt</code> under the certificate built into App, and the list names exactly
-the files in the ZIP. Windows trust and certificate dates do not count.</li>
-<li><strong>Choice.</strong> An offered version is newer than the running, the current and the
+the files in the ZIP. Windows trust and certificate dates do not count.</p>
+</li>
+<li><p><strong>Choice.</strong> An offered version is newer than the running, the current and the
 next one. The daily check skips a version that failed to start. <strong>Check now</strong>
-shows it and says so.</li>
-<li><strong>Added tools.</strong> Before the update, App lists the drop-in tools that work with
-the running version but not with the new one, and asks.</li>
-<li><strong>Locks.</strong> <code>staging.<wbr>lock</code> covers one download and preparation per Revit year.
+shows it and says so.</p>
+</li>
+<li><p><strong>Added tools.</strong> Before the update, App lists the drop-in tools that work with
+the running version but not with the new one, and asks.</p>
+</li>
+<li><p><strong>Locks.</strong> <code>staging.<wbr>lock</code> covers one download and preparation per Revit year.
 <code>update.<wbr>lock</code> covers changes to <code>current.<wbr>xml</code> and to version folders. The loader
-waits five seconds for it when Revit starts, so nothing is copied or hashed under it.</li>
-<li><strong>Interruption.</strong> <code>current.<wbr>xml</code> changes last, through the loader. Until then the
+waits five seconds for it when Revit starts, so nothing is copied or hashed under it.</p>
+</li>
+<li><p><strong>Interruption.</strong> <code>current.<wbr>xml</code> changes last, through the loader. Until then the
 next start uses the version it used before. The daily check removes leftovers
-from <code>staging/</code> and keeps the newest downloaded ZIP.</li>
+from <code>staging/</code> and keeps the newest downloaded ZIP.</p>
+</li>
 </ul>
 <p>See <a href="../architecture/assembly-loading.html">Assembly Loading Contract</a> for the
 version folders and the loader's return to an earlier version.</p>
 <h2 id="flow">FLOW</h2>
 <pre><code class="lang-mermaid">flowchart TD
   accTitle: Update at the next start
-  accDescr: A daily check or Check now finds a newer ZIP in the update folder. The user chooses Update at Next Start. App copies the ZIP to staging, checks its signature and extracts the files for its Revit year. If added tools do not work with the new version, App asks. The version folder moves into place and the loader records it as the next version.
-  U1[Daily check or Check now] --&gt; U2[Newer ZIP in the update folder]
+  accDescr: A daily check or Check now finds a newer ZIP in the folder or GitHub repository. The user chooses Update at Next Start. App copies the ZIP to staging, checks its signature and extracts the files for its Revit year. If added tools do not work with the new version, App asks. The version folder moves into place and the loader records it as the next version.
+  U1[Daily check or Check now] --&gt; U2[Newer ZIP in the folder or GitHub repository]
   U2 --&gt; U3[Update at Next Start]
   U3 --&gt; U4[Copy to staging, check signature]
   U4 --&gt; U5[Extract the files of this Revit year]
