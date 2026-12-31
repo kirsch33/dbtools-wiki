@@ -146,6 +146,10 @@ compiler guards around native APIs. Messages format as
 <code>Requires Revit &lt;minimum&gt; or later.</code> (<code>GetReason(subject)</code> inserts the subject)
 or <code>Revit does not allow &lt;operation&gt;.</code> Display the reason on disabled controls
 with <code>DisabledReasonBehavior.<wbr>ToolTip</code>.</p>
+<p>Every operation that depends on the Revit year uses this one mechanism. Show the
+operation in every year, and disable it with the reason where Revit lacks it.
+Planning, execution and the window read the same value, so a new Revit year needs
+one change to the capability and its adapter, not a year check in each feature.</p>
 <h3 id="tool-unload">Tool unload</h3>
 <pre><code class="lang-mermaid">stateDiagram-v2
   accTitle: Tool context retirement and unload proof
@@ -170,8 +174,8 @@ shutdown.</li>
 <li><strong>Cache release.</strong> Retirement flushes trace writers asynchronously and, on the
 WPF dispatcher, refreshes <code>TypeDescriptor</code> and clears private
 <code>TypeDescriptor</code>, <code>SafeSecurityHelper._<wbr>assemblies</code>, <code>DataBindEngine</code>
-(accessor, converter and inactive view tables) and <code>XamlReader</code> BAML caches
-for retiring assemblies. An unexpected shape skips only that cache. A failed
+(accessor, converter and inactive view tables) and the three shared schema
+contexts of <code>XamlReader</code> for retiring assemblies. An unexpected shape skips only that cache. A failed
 flush or cache release logs a warning and the unload continues.</li>
 <li><strong>Collection proof (<code>ToolUnloadProof</code>).</strong> Serialized through a single global
 collector slot (<code>s_<wbr>collector</code>). Runs up to 10 rounds (<code>GC.<wbr>Collect</code>,
@@ -258,9 +262,12 @@ commit (<code>Shared<wbr>Parameter<wbr>Migration<wbr>Tests</code>, <code>Shared<
 <h2 id="data">DATA</h2>
 <p>User data root (<code>AppPaths.<wbr>BaseDir</code>) holds <code>settings.<wbr>&lt;year&gt;.<wbr>json</code>, <code>logs/</code>,
 <code>cache/<wbr>&lt;tool&gt;/</code>, <code>&lt;tool&gt;/</code> and <code>tools/<wbr>&lt;year&gt;/</code> (lowercase tool IDs); tool
-scratch goes under <code>&lt;temp&gt;/<wbr>dbtools/<wbr>&lt;tool&gt;/</code>. <code>GetInstalledAppDirectory</code> and
-<code>GetBundleManifestPath</code> take a caller-supplied <code>roamingAppData</code> path and ignore
-<code>BaseDir</code> overrides. See <a href="core-logging.html">Core Logging</a>.</p>
+scratch goes under <code>&lt;temp&gt;/<wbr>dbtools/<wbr>&lt;tool&gt;/</code>. <code>GetInstalledAppDirectory</code> resolves
+the installed binaries from the caller's roaming application data path,
+independently of <code>BaseDir</code> overrides. See <a href="core-logging.html">Core Logging</a>.</p>
+<p>An older dbtools must leave newer data intact. When a format changes so that an
+older version would drop or misread it, raise the format number of data stored
+in the model, give a tool file a new name, and give a setting a new key.</p>
 <h2 id="tests">TESTS</h2>
 <pre><code class="lang-bash">dotnet test src/dbtools.Core/Tests/dbtools.Core.Portable.Pure.Tests.csproj
 dotnet test src/dbtools.Core/Tests/dbtools.Core.Pure.Tests.csproj
