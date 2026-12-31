@@ -124,6 +124,10 @@ discovery and the idle copy.</p>
 <td role="cell" data-label="Folder"><code>Lifecycle/</code>, <code>Shutdown/</code></td>
 <td role="cell" data-label="Responsibility">Startup rollback and synchronous shutdown.</td>
 </tr>
+<tr role="row">
+<td role="cell" data-label="Folder"><code>Updates/</code></td>
+<td role="cell" data-label="Responsibility">Checks for a newer dbtools and prepares it for the next start.</td>
+</tr>
 </tbody>
 </table>
 <h2 id="contracts">CONTRACTS</h2>
@@ -166,7 +170,45 @@ matching prefix (same order, types, bindings, stack boundaries and membership)
 and forbids clearing a retained <code>AvailabilityClassName</code>. Live commands keep
 their slot across placement changes; invalid changes report
 <code>Restart Revit to load this ribbon definition.</code></p>
+<h3 id="updates">Updates</h3>
+<p><code>AppUpdates</code> implements Core's <code>IUpdates</code>. It runs only when <code>dbtools.<wbr>Loader</code>
+started App. <code>SettingsFlags.<wbr>UpdateSource</code> names a folder with
+<code>dbtools-&lt;version&gt;.<wbr>bundle.<wbr>zip</code> files, and <code>SettingsFlags.<wbr>UpdateMode</code> selects what
+the daily check does. One operation runs at a time; a request during another one
+does nothing.</p>
+<ul>
+<li><strong>Trust.</strong> <code>ReleasePackage</code> opens a ZIP only if <code>release.<wbr>sig</code> matches
+<code>release.<wbr>txt</code> under the certificate built into App, and the list names exactly
+the files in the ZIP. Windows trust and certificate dates do not count.</li>
+<li><strong>Choice.</strong> An offered version is newer than the running, the current and the
+next one. The daily check skips a version that failed to start. <strong>Check now</strong>
+shows it and says so.</li>
+<li><strong>Added tools.</strong> Before the update, App lists the drop-in tools that work with
+the running version but not with the new one, and asks.</li>
+<li><strong>Locks.</strong> <code>staging.<wbr>lock</code> covers one download and preparation per Revit year.
+<code>update.<wbr>lock</code> covers changes to <code>current.<wbr>xml</code> and to version folders. The loader
+waits five seconds for it when Revit starts, so nothing is copied or hashed under it.</li>
+<li><strong>Interruption.</strong> <code>current.<wbr>xml</code> changes last, through the loader. Until then the
+next start uses the version it used before. The daily check removes leftovers
+from <code>staging/</code> and keeps the newest downloaded ZIP.</li>
+</ul>
+<p>See <a href="../architecture/assembly-loading.html">Assembly Loading Contract</a> for the
+version folders and the loader's return to an earlier version.</p>
 <h2 id="flow">FLOW</h2>
+<pre><code class="lang-mermaid">flowchart TD
+  accTitle: Update at the next start
+  accDescr: A daily check or Check now finds a newer ZIP in the update folder. The user chooses Update at Next Start. App copies the ZIP to staging, checks its signature and extracts the files for its Revit year. If added tools do not work with the new version, App asks. The version folder moves into place and the loader records it as the next version.
+  U1[Daily check or Check now] --&gt; U2[Newer ZIP in the update folder]
+  U2 --&gt; U3[Update at Next Start]
+  U3 --&gt; U4[Copy to staging, check signature]
+  U4 --&gt; U5[Extract the files of this Revit year]
+  U5 --&gt; U6{Do all added tools work with it?}
+  U6 --&gt;|No| U7[Ask the user]
+  U7 --&gt;|Cancel| U8[Nothing changes, the ZIP stays]
+  U6 --&gt;|Yes| U9[Move the version folder into place]
+  U7 --&gt;|Update| U9
+  U9 --&gt; U10[Loader records the next version]
+</code></pre>
 <pre><code class="lang-mermaid">flowchart TD
   accTitle: App startup and shutdown flow
   accDescr: Startup reads the Revit year, initializes logging and services, publishes tools and prepares ribbon slots, runs preparation and deferred startup. Shutdown cancels reloads and windows, waits up to 5 seconds for startup, disposes ribbon and retires tools, shuts down RevitTask, unloads contexts, disposes the runtime, resets the window runtime and clears App and Core caches.
@@ -199,7 +241,9 @@ thread. See <a href="../architecture/reloadable-addin-contract.html#shutdown">Sh
 <p><code>App<wbr>Startup<wbr>Preparation<wbr>Reporter</code> records the failing startup phase
 (<a href="../troubleshooting.html#runtime">Runtime failures</a>). The <strong>Tool contexts</strong>
 shutdown step counts retained failed retirements (using <code>FailureReport.<wbr>TryClaimLog</code>
-to avoid duplicate logs while still failing <code>OnShutdown</code>). See
+to avoid duplicate logs while still failing <code>OnShutdown</code>). A failed daily update
+check writes only a log line; a failed request of the user also sets
+<code>UpdateStatus.<wbr>Problem</code>. See
 <a href="core-logging.html#diagnostics">Core Logging</a> for post-teardown errors.</p>
 <h2 id="tests">TESTS</h2>
 <pre><code class="lang-bash">dotnet test src/dbtools.App/Tests/dbtools.App.Pure.Tests.csproj
@@ -207,7 +251,8 @@ dotnet test src/dbtools.App/Tests/dbtools.App.Local.Tests.csproj -p:RevitYear=20
 dotnet test src/dbtools.App/Tests/dbtools.App.HostedTurns.Local.Tests.csproj -p:RevitYear=2026
 </code></pre>
 <p><code>App<wbr>Tool<wbr>Module<wbr>Context<wbr>Tests</code> checks private resolution, slot exhaustion and
-retired-slot refusal. <code>Distribution<wbr>Composition<wbr>Tests</code> composes shipped tools.
+retired-slot refusal. <code>AppUpdatesTests</code> and <code>ReleasePackageTests</code> run updates on
+signed ZIPs in a temporary folder. <code>Distribution<wbr>Composition<wbr>Tests</code> composes shipped tools.
 <code>RibbonTestServices</code> wires product registrations with isolated settings and
 ribbon state.</p>
 <h3 id="hosted-composition">Hosted composition</h3>
