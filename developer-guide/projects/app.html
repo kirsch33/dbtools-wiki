@@ -126,7 +126,7 @@ discovery and the idle copy.</p>
 </tr>
 <tr role="row">
 <td role="cell" data-label="Folder"><code>Updates/</code></td>
-<td role="cell" data-label="Responsibility">Checks for a newer dbtools and prepares it for the next start.</td>
+<td role="cell" data-label="Responsibility">Checks for a newer dbtools and starts it now or at the next start.</td>
 </tr>
 </tbody>
 </table>
@@ -200,12 +200,33 @@ the files in the ZIP. Windows trust and certificate dates do not count.</p>
 next one. The daily check skips a version that failed to start. <strong>Check now</strong>
 shows it and says so.</p>
 </li>
-<li><p><strong>Added tools.</strong> Before the update, App lists the drop-in tools that work with
-the running version but not with the new one, and asks.</p>
+<li><p><strong>Dialog.</strong> App prepares the files, then asks for <strong>Update Now</strong>, <strong>Update at Next
+Start</strong> or <strong>Cancel</strong>. The dialog lists the drop-in tools that work with the running
+version but not with the new one.</p>
+</li>
+<li><p><strong>Update Now.</strong> The dialog leaves the button out and names the reason when a tool other
+than Settings has a window or work open (<code>LoaderEntry.<wbr>FindObstacle</code>), when the new
+version has a higher loader number than the running loader, or when the ribbon
+differs. App compares the <code>ToolFolder.<wbr>Ribbon</code> text of every tool with the text at
+the start of dbtools: Revit cannot remove a button. A button that Reload Tools
+creates adds <code>RibbonTarget.<wbr>ChangedLayout</code> to the loader's layout and also needs a
+restart. So does a changed added tool that would give the running version other
+buttons. App checks again after the choice.</p>
+</li>
+<li><p><strong>Switch.</strong> App records the version, then asks the loader for the switch. The loader
+waits until Settings has closed and calls <code>LoaderEntry.<wbr>CannotStop</code>. A tool that is
+still busy, or whose settings pack is still closing, keeps the running version, and
+the new one starts with the next Revit. The same happens when <code>RibbonComposition</code>
+finds other buttons than the layout has: it adds <code>RibbonTarget.<wbr>OtherLayout</code>, and the
+loader returns to the version before it without a mark that the new one failed.</p>
 </li>
 <li><p><strong>Locks.</strong> <code>staging.<wbr>lock</code> covers one download and preparation per Revit year.
 <code>update.<wbr>lock</code> covers changes to <code>current.<wbr>xml</code> and to version folders. The loader
 waits five seconds for it when Revit starts, so nothing is copied or hashed under it.</p>
+</li>
+<li><p><strong>Loader.</strong> A release with a higher loader number than the <code>.addin</code> of the year
+names also brings a loader. App puts it in <code>loader/<wbr>&lt;number&gt;/</code> and replaces the
+<code>.addin</code> under <code>staging.<wbr>lock</code>. Revit uses it from its next start.</p>
 </li>
 <li><p><strong>Interruption.</strong> <code>current.<wbr>xml</code> changes last, through the loader. Until then the
 next start uses the version it used before. The daily check removes leftovers
@@ -216,18 +237,17 @@ from <code>staging/</code> and keeps the newest downloaded ZIP.</p>
 version folders and the loader's return to an earlier version.</p>
 <h2 id="flow">FLOW</h2>
 <pre><code class="lang-mermaid">flowchart TD
-  accTitle: Update at the next start
-  accDescr: A daily check or Check now finds a newer ZIP in the folder or GitHub repository. The user chooses Update at Next Start. App copies the ZIP to staging, checks its signature and extracts the files for its Revit year. If added tools do not work with the new version, App asks. The version folder moves into place and the loader records it as the next version.
+  accTitle: Update of dbtools
+  accDescr: A daily check or Check now finds a newer ZIP in the folder or GitHub repository. The user clicks Update. App copies the ZIP to staging, checks its signature and extracts the files for its Revit year. The user chooses Update Now, Update at Next Start or Cancel. A newer loader is registered with Revit. The version folder moves into place and the loader records it as the next version. After Update Now the loader stops the running version and starts the new one.
   U1[Daily check or Check now] --&gt; U2[Newer ZIP in the folder or GitHub repository]
-  U2 --&gt; U3[Update at Next Start]
+  U2 --&gt; U3[Update]
   U3 --&gt; U4[Copy to staging, check signature]
   U4 --&gt; U5[Extract the files of this Revit year]
-  U5 --&gt; U6{Do all added tools work with it?}
-  U6 --&gt;|No| U7[Ask the user]
-  U7 --&gt;|Cancel| U8[Nothing changes, the ZIP stays]
-  U6 --&gt;|Yes| U9[Move the version folder into place]
-  U7 --&gt;|Update| U9
-  U9 --&gt; U10[Loader records the next version]
+  U5 --&gt; U6{Ask the user}
+  U6 --&gt;|Cancel| U7[Nothing changes, the ZIP stays]
+  U6 --&gt;|Update Now or at Next Start| U8[Register a newer loader, move the version folder into place]
+  U8 --&gt; U9[Loader records the next version]
+  U9 --&gt;|Update Now| U10[Loader switches when Settings has closed]
 </code></pre>
 <pre><code class="lang-mermaid">flowchart TD
   accTitle: App startup and shutdown flow
