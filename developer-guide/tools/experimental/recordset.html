@@ -138,7 +138,7 @@ Console integration, Xref repath, Bind All, and CAD tests.</p>
 </tr>
 <tr role="row">
 <td role="cell" data-label="Path"><code>Features/<wbr>Execution/</code></td>
-<td role="cell" data-label="Owner"><code>ExecutionPlanExecutor</code>, plus <code>PlanExecutionWorkflow</code> (overlay and result alert).</td>
+<td role="cell" data-label="Owner"><code>ExecutionPlanExecutor</code>, plus <code>PlanExecutionWorkflow</code> (replacement question, overlay and result alert).</td>
 </tr>
 <tr role="row">
 <td role="cell" data-label="Path"><code>Features/<wbr>Operations/</code></td>
@@ -169,6 +169,10 @@ from the compiled tool manifest.</p>
 twice or more goes under <code>Common Linked Files</code>
 (<code>TargetPathRules.<wbr>ComputeLinkTargetPath</code>). <code>PlanningWorkflowTests</code> and
 <code>TargetPathRulesTests</code> check this.</li>
+<li><strong>Linked hosts.</strong> <code>PreviewHostPlanner.<wbr>PlanHostsAndLinks</code> gives every allowed
+host its destination before it plans a link. An <code>Rvt</code> link to one of those
+hosts takes the destination of the host and adds no copy
+(<code>PreviewPlanBuilderTests</code>).</li>
 <li><strong>Destinations.</strong> <code>Preview<wbr>Destination<wbr>Allocator</code> keeps one source per
 destination; collisions get <code>name (n).<wbr>ext</code> starting at <code>2</code> and add a Warning
 (<code>Preview<wbr>Destination<wbr>Allocator<wbr>Tests</code>). Planners publish
@@ -195,6 +199,14 @@ host path immediately before each adapter call (separate from the write, so a
 concurrent path swap between check and write is not caught).
 <code>Safe<wbr>File<wbr>System<wbr>Operations<wbr>Tests</code> checks stubbed link targets and real Windows
 junctions and symlinks.</li>
+<li><strong>Existing models.</strong> <code>ExecutionPlanExecutor.<wbr>FindModelsToReplace</code> lists the
+<code>.rvt</code> destinations that exist, with the time each was last saved.
+<code>PlanExecutionWorkflow</code> shows them in an alert before the lock; any answer
+but <strong>Replace</strong> writes nothing. At each <code>.rvt</code> copy, the executor overwrites
+only a listed model whose time is unchanged. Any other existing model fails
+the run and stays intact. Copies of fallback Xref folders leave <code>.rvt</code> files out
+(<code>FilePolicyEvaluator.<wbr>IsCopied</code>). Other file types are overwritten without a
+question (<code>Plan<wbr>Execution<wbr>Workflow<wbr>Tests</code>).</li>
 <li><strong>Lock and manifest.</strong> Locking uses <code>FileMode.<wbr>CreateNew</code>. After acquiring the
 lock, the executor attempts to write a manifest (<code>ok</code>, <code>cancelled</code>, or
 <code>failed</code>) and always attempts lock release. Only cancellation of the
@@ -228,8 +240,8 @@ Core Console), <code>PreviewHostPlanner.<wbr>PlanHostsAndLinks</code>,
 host's CAD settings), <code>PlanRevitRepaths</code>, <code>PreviewPlanTotals.<wbr>CountCopyBytes</code>,
 <code>PredictOutputBytesAsync</code>, and <code>PreviewPlanTotals.<wbr>Complete</code> (limits,
 summary, fingerprint).</li>
-<li><code>PlanExecutionWorkflow.<wbr>ExecuteAsync</code> opens a non-cancelable progress
-overlay. <code>ExecutionPlanExecutor</code> writes the lock and sentinel, runs items in
+<li><code>PlanExecutionWorkflow.<wbr>ExecuteAsync</code> asks about existing models and opens a
+non-cancelable progress overlay. <code>ExecutionPlanExecutor</code> writes the lock and sentinel, runs items in
 order, verifies archived CAD drawings (<code>VerifyCadArchiveAsync</code>), writes the
 manifest, and releases the lock. Progress divides completed weight by total
 weight (sum of item weights plus 1 per <code>CadRepathItem</code> or <code>CadBindAllItem</code>
@@ -342,10 +354,11 @@ cancellation manifests through <code>IFileSystemOperations</code>.
 formatting. Pure <code>RevitOperationsTests</code> checks pre-canceled reads. Shell, CAD
 selection, and retirement tests run the production modal session with window
 activation disabled.</li>
-<li><strong>Hosted tests</strong> (<code>RevitOperationsTests</code>) use copies of
+<li><strong>Hosted tests</strong> (<code>RevitOperationsTests</code>, <code>Execution<wbr>Plan<wbr>Executor<wbr>Tests</code>) use copies of
 <code>dbtools_<wbr>test_<wbr>model.<wbr>rvt</code> and its linked model (see
 <a href="../../developing/test-fixtures.html#model-paths">Model paths</a>). They verify
-opening a transmitted copy loads the remapped Revit link, and that exporting
+opening a transmitted copy loads the remapped Revit link, that a copied host
+loads the copy of a linked model that is also a host, and that exporting
 and linking a DWG records a closed host's <code>CADLink</code> entry and resolved
 absolute path before discovery reports <code>LinkType.<wbr>Dwg</code>.</li>
 <li><strong>Sandbox tests</strong> open preview states and Manage Items.
